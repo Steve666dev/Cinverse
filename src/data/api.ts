@@ -191,28 +191,31 @@ export const formatImdbVoteCount = (count?: number | string): string | undefined
 };
 
 export const fetchLiveImdbRatingForMovie = async (
-  imdbId: string
+  imdbId: string,
+  forceFresh = false
 ): Promise<{ rating?: string; votes?: string; numericRating?: number } | null> => {
   if (!imdbId || !/^tt\d{7,10}$/.test(imdbId)) return null;
 
-  // 1. Check local static cache first (instant 0ms response)
-  try {
-    const cacheRes = await fetch('/data/cache/imdb_ratings_live.json').catch(() => null);
-    if (cacheRes && cacheRes.ok) {
-      const map = await cacheRes.json().catch(() => null);
-      if (map && map[imdbId] && map[imdbId].rating) {
-        return {
-          rating: map[imdbId].rating,
-          votes: map[imdbId].votes,
-          numericRating: map[imdbId].numericRating
-        };
+  // 1. Check local static cache first (instant 0ms response) unless forceFresh requested
+  if (!forceFresh) {
+    try {
+      const cacheRes = await fetch('/data/cache/imdb_ratings_live.json').catch(() => null);
+      if (cacheRes && cacheRes.ok) {
+        const map = await cacheRes.json().catch(() => null);
+        if (map && map[imdbId] && map[imdbId].rating && map[imdbId].numericRating > 0) {
+          return {
+            rating: map[imdbId].rating,
+            votes: map[imdbId].votes,
+            numericRating: map[imdbId].numericRating
+          };
+        }
       }
-    }
-  } catch {}
+    } catch {}
+  }
 
   // 2. Check serverless /api/imdb-rating endpoint
   try {
-    const res = await fetch(`/api/imdb-rating?id=${encodeURIComponent(imdbId)}`).catch(() => null);
+    const res = await fetch(`/api/imdb-rating?id=${encodeURIComponent(imdbId)}${forceFresh ? `&fresh=1&t=${Date.now()}` : ''}`).catch(() => null);
     if (res && res.ok) {
       const data = await res.json().catch(() => null);
       if (data && data.ok && data.rating) {

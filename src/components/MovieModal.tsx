@@ -90,7 +90,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
 
     // 2. Dynamic authentic IMDb rating resolution
     const resolveImdbRating = (targetImdbId: string) => {
-      fetchLiveImdbRatingForMovie(targetImdbId).then((live: any) => {
+      fetchLiveImdbRatingForMovie(targetImdbId, true).then((live: any) => {
         if (live && live.rating) {
           movie.imdbId = targetImdbId;
           movie.imdbRating = live.rating;

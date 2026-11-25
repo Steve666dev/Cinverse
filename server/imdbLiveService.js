@@ -1,6 +1,9 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { formatImdbVotes, lookupImdbDatasetRatings } from './imdbDataset.js';
+
+export { formatImdbVotes };
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -41,21 +44,6 @@ function saveCache() {
 
 loadCache();
 
-// Format vote counts nicely: 32848 -> "33K votes", 1005 -> "1K votes", 114 -> "114 votes"
-export function formatImdbVotes(count) {
-  if (typeof count !== 'number' || count <= 0) return '';
-  if (count >= 1000000) {
-    return `${(count / 1000000).toFixed(1).replace(/\.0$/, '')}M votes`;
-  }
-  if (count >= 10000) {
-    return `${Math.round(count / 1000)}K votes`;
-  }
-  if (count >= 1000) {
-    return `${(count / 1000).toFixed(1).replace(/\.0$/, '')}K votes`;
-  }
-  return `${count} votes`;
-}
-
 let browserInstance = null;
 let browserContext = null;
 
@@ -76,11 +64,11 @@ async function getBrowserContext() {
 export async function fetchLiveImdbRating(imdbId, { forceLive = false } = {}) {
   if (!imdbId || !/^tt\d{7,10}$/.test(imdbId)) return null;
 
-  // Check cache (TTL 6 hours) unless forceLive is explicitly requested
+  // Check cache (TTL 5 minutes) unless forceLive is explicitly requested or cached is unrated
   const cached = ratingsCache.get(imdbId);
   const now = Date.now();
-  if (!forceLive && cached) {
-    const ttl = 6 * 60 * 60 * 1000; // 6 hours
+  if (!forceLive && cached && cached.numericRating > 0) {
+    const ttl = 5 * 60 * 1000;
     if ((now - (cached.updatedAt || 0)) < ttl) {
       return cached;
     }
@@ -90,29 +78,37 @@ export async function fetchLiveImdbRating(imdbId, { forceLive = false } = {}) {
   const omdbKey = process.env.OMDB_API_KEY || process.env.VITE_OMDB_API_KEY || '';
   if (omdbKey) {
     try {
-      const omdbRes = await fetch(`https://www.omdbapi.com/?apikey=${omdbKey}&i=${imdbId}`);
-      if (omdbRes.ok) {
-        const omdb = await omdbRes.json();
-        if (omdb && omdb.Response !== 'False' && omdb.imdbRating && omdb.imdbRating !== 'N/A') {
-          const numRating = parseFloat(omdb.imdbRating);
-          let numVotes = 0;
-          if (omdb.imdbVotes && omdb.imdbVotes !== 'N/A') {
-            numVotes = parseInt(omdb.imdbVotes.replace(/,/g, ''), 10) || 0;
+      const urls = [
+        `http://www.omdbapi.com/?apikey=${omdbKey}&i=${imdbId}`,
+        `https://www.omdbapi.com/?apikey=${omdbKey}&i=${imdbId}`
+      ];
+      for (const url of urls) {
+        try {
+          const omdbRes = await fetch(url, { signal: AbortSignal.timeout(3000) });
+          if (omdbRes.ok) {
+            const omdb = await omdbRes.json();
+            if (omdb && omdb.Response !== 'False' && omdb.imdbRating && omdb.imdbRating !== 'N/A') {
+              const numRating = parseFloat(omdb.imdbRating);
+              let numVotes = 0;
+              if (omdb.imdbVotes && omdb.imdbVotes !== 'N/A') {
+                numVotes = parseInt(omdb.imdbVotes.replace(/,/g, ''), 10) || 0;
+              }
+              if (numRating > 0) {
+                const entry = {
+                  imdbId,
+                  rating: numRating.toFixed(1),
+                  votes: numVotes > 0 ? formatImdbVotes(numVotes) : undefined,
+                  numericRating: numRating,
+                  numericVotes: numVotes,
+                  updatedAt: now
+                };
+                ratingsCache.set(imdbId, entry);
+                saveCache();
+                return entry;
+              }
+            }
           }
-          if (numRating > 0) {
-            const entry = {
-              imdbId,
-              rating: numRating.toFixed(1),
-              votes: numVotes > 0 ? formatImdbVotes(numVotes) : undefined,
-              numericRating: numRating,
-              numericVotes: numVotes,
-              updatedAt: now
-            };
-            ratingsCache.set(imdbId, entry);
-            saveCache();
-            return entry;
-          }
-        }
+        } catch {}
       }
     } catch (e) {}
   }
@@ -187,11 +183,80 @@ export async function fetchLiveImdbRating(imdbId, { forceLive = false } = {}) {
     if (page) await page.close().catch(() => {});
   }
 
+  // 3. Fallback to official IMDb daily dataset if Playwright failed or unrated
+  try {
+    const dsMap = await lookupImdbDatasetRatings([imdbId], { forceRefresh: forceLive });
+    const ds = dsMap[imdbId];
+    if (ds && ds.numericRating > 0) {
+      if (!cached || (cached.updatedAt || 0) <= ds.updatedAt || cached.numericRating === 0) {
+        ratingsCache.set(imdbId, ds);
+        saveCache();
+        return ds;
+      }
+    }
+  } catch {}
+
   return cached || null;
+}
+
+/**
+ * Fast batch resolver using IMDb's daily public dataset (with ETag 304 caching)
+ * while preserving any newer local live-scraped entries.
+ */
+export async function fetchBatchLiveImdbRatings(ids, { forceLive = false } = {}) {
+  const cleanIds = [...new Set(
+    (Array.isArray(ids) ? ids : [])
+      .map(s => String(s || '').trim())
+      .filter(s => /^tt\d{7,10}$/.test(s))
+  )];
+  if (cleanIds.length === 0) return {};
+
+  const seedIds = [...new Set([...ratingsCache.keys(), ...cleanIds])];
+  const datasetRatings = await lookupImdbDatasetRatings(seedIds, { forceRefresh: forceLive });
+
+  const out = {};
+  let cacheChanged = false;
+
+  for (const id of cleanIds) {
+    const cached = ratingsCache.get(id);
+    const ds = datasetRatings[id];
+    const cachedValid = cached && cached.numericRating > 0 && cached.rating;
+    const dsValid = ds && ds.numericRating > 0 && ds.rating;
+
+    let chosen = null;
+    if (dsValid && cachedValid) {
+      chosen = (cached.updatedAt || 0) > (ds.updatedAt || 0) ? cached : ds;
+    } else if (dsValid) {
+      chosen = ds;
+    } else if (cachedValid) {
+      chosen = cached;
+    }
+
+    if (chosen && chosen.numericRating > 0) {
+      out[id] = chosen;
+      if (chosen === ds && (!cached || cached.rating !== ds.rating || cached.numericVotes !== ds.numericVotes || (cached.updatedAt || 0) < ds.updatedAt)) {
+        ratingsCache.set(id, ds);
+        cacheChanged = true;
+      }
+    }
+  }
+
+  if (cacheChanged) saveCache();
+  return out;
 }
 
 export async function enrichMoviesWithLiveImdb(movies, { allowBackground = true } = {}) {
   if (!Array.isArray(movies) || movies.length === 0) return movies;
+
+  const allIds = movies
+    .map(m => m.imdbId || (m.id && String(m.id).startsWith('tt') ? m.id : undefined))
+    .filter(Boolean);
+
+  if (allIds.length > 0 && !allowBackground) {
+    await fetchBatchLiveImdbRatings(allIds).catch(() => {});
+  } else if (allIds.length > 0) {
+    fetchBatchLiveImdbRatings(allIds).catch(() => {});
+  }
 
   const missingIds = [];
 

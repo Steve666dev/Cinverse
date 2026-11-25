@@ -21,7 +21,7 @@ import {
   sanitizeInput
 } from './cloudflareSecurity.js';
 import { CircuitBreaker, fetchWithFullJitterRetry } from './circuitBreaker.js';
-import { enrichMoviesWithLiveImdb, fetchLiveImdbRating } from './imdbLiveService.js';
+import { enrichMoviesWithLiveImdb, fetchLiveImdbRating, fetchBatchLiveImdbRatings } from './imdbLiveService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -516,6 +516,8 @@ export async function runMoviePipeline(todayStr, region = 'IN') {
  * GET /api/movies?today=YYYY-MM-DD&tz=<IANA>&debug=1
  */
 app.get('/api/movies', moviesLimiter, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+  res.setHeader('Pragma', 'no-cache');
   const isDebug = req.query.debug === '1';
   const rawRegion = req.query.region || 'IN';
   const region = sanitizeInput(rawRegion, 2).toUpperCase();
@@ -528,12 +530,33 @@ app.get('/api/movies', moviesLimiter, async (req, res) => {
   const parsedRequested = parseYMD(todayStr);
 
   const serverNow = new Date();
-  const serverYMD = {
+  let serverTodayStr = '';
+  try {
+    const tz = (req.query.tz && typeof req.query.tz === 'string')
+      ? req.query.tz
+      : (region === 'IN' ? 'Asia/Kolkata' : 'UTC');
+    serverTodayStr = new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(serverNow);
+  } catch {}
+  const serverYMD = parseYMD(serverTodayStr) || {
     y: serverNow.getFullYear(),
     m: serverNow.getMonth() + 1,
     d: serverNow.getDate()
   };
-  const serverTodayStr = formatYMD(serverYMD);
+  serverTodayStr = formatYMD(serverYMD);
+
+  const refreshMovieStatuses = (movies, refDate) =>
+    movies.reduce((acc, m) => {
+      const rel = getReleaseStatus(m.releaseDate, refDate);
+      if (rel && rel.diffDays !== undefined && (rel.diffDays < -20 || rel.diffDays > 45)) return acc;
+      const status = rel?.status || m.status;
+      acc.push({ ...m, status, releaseStatus: status });
+      return acc;
+    }, []);
 
   if (!parsedRequested) {
     todayStr = serverTodayStr;
@@ -618,6 +641,7 @@ app.get('/api/movies', moviesLimiter, async (req, res) => {
           const fallbackPath = path.join(CACHE_DIR, latestFile);
           const fallbackData = JSON.parse(fs.readFileSync(fallbackPath, 'utf8'));
           if (fallbackData && Array.isArray(fallbackData.movies)) {
+            fallbackData.movies = refreshMovieStatuses(fallbackData.movies, todayStr);
             fallbackData.meta = fallbackData.meta || {};
             fallbackData.meta.degraded = true;
             fallbackData.meta.circuitBreakerTripped = tmdbCircuitBreaker.isOpen();
@@ -682,6 +706,10 @@ app.get('/api/movies', moviesLimiter, async (req, res) => {
     } catch (err) {
       console.warn('[IMDb Live Service] Cached payload enrichment error:', err.message);
     }
+  }
+
+  if (cachedPayload && Array.isArray(cachedPayload.movies)) {
+    cachedPayload.movies = refreshMovieStatuses(cachedPayload.movies, todayStr);
   }
 
   cachedPayload.meta.clockSkewDays = clockSkewDays;
@@ -779,7 +807,10 @@ app.get('/api/trailer', trailerLimiter, async (req, res) => {
  * GET /api/imdb-rating?id=tt... or /api/imdb-rating?ids=tt1,tt2,tt3
  */
 app.get('/api/imdb-rating', async (req, res) => {
-  const { id, ids } = req.query;
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+  res.setHeader('Pragma', 'no-cache');
+  const { id, ids, fresh } = req.query;
+  const forceLive = fresh === '1';
 
   // Batch lookup support
   if (ids && typeof ids === 'string') {
@@ -787,15 +818,7 @@ app.get('/api/imdb-rating', async (req, res) => {
     if (list.length === 0) {
       return res.status(400).json({ ok: false, error: 'No valid IMDb IDs provided in ids parameter' });
     }
-    const ratings = {};
-    for (const singleId of list.slice(0, 30)) {
-      try {
-        const item = await fetchLiveImdbRating(singleId);
-        if (item && item.numericRating > 0) {
-          ratings[singleId] = item;
-        }
-      } catch (e) {}
-    }
+    const ratings = await fetchBatchLiveImdbRatings(list.slice(0, 30), { forceLive });
     return res.json({ ok: true, ratings });
   }
 
@@ -809,7 +832,7 @@ app.get('/api/imdb-rating', async (req, res) => {
   }
 
   try {
-    const data = await fetchLiveImdbRating(cleanId);
+    const data = await fetchLiveImdbRating(cleanId, { forceLive });
     if (!data) {
       return res.status(404).json({ ok: false, error: 'IMDb rating not found' });
     }

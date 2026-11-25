@@ -342,6 +342,11 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
           if (!film.industry || film.industry === 'Unknown' || film.industry.trim() === '') {
             film.industry = getFilmIndustry(film);
           }
+          const liveStatus = computeReleaseStatus(film.releaseDate, clientToday);
+          if (liveStatus) {
+            film.status = liveStatus;
+            film.releaseStatus = liveStatus;
+          }
           return film;
         })
         .filter((f: A24Film) => isInDisplayWindow(f.releaseDate, clientToday));
@@ -506,7 +511,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
 
       // 1. Primary: query backend /api/movies (Express server locally or Vercel serverless function)
       try {
-        const res = await fetch(`/api/movies?today=${deviceToday.iso}&tz=${encodeURIComponent(deviceToday.tz)}`);
+        const res = await fetch(`/api/movies?today=${deviceToday.iso}&tz=${encodeURIComponent(deviceToday.tz)}&t=${Date.now()}`);
         if (res.ok) {
           const contentType = res.headers.get('content-type') || '';
           if (contentType.includes('application/json')) {
@@ -527,6 +532,9 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       // 2. Secondary fallback: direct static CDN cache from /data/cache/
       try {
         let cacheRes = await fetch(`/data/cache/${deviceToday.iso}_IN_TMDB.json`).catch(() => null);
+        if (!cacheRes || !cacheRes.ok) {
+          cacheRes = await fetch('/data/cache/2026-11-16_IN_TMDB.json').catch(() => null);
+        }
         if (!cacheRes || !cacheRes.ok) {
           cacheRes = await fetch('/data/cache/2026-11-15_IN_TMDB.json').catch(() => null);
         }
@@ -636,54 +644,68 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
   }, [films]);
 
   // Batch resolve live authentic IMDb ratings and vote counts for all gallery movies globally
+  const filmIdsKey = films
+    .map(f => f.imdbId || (f.id && String(f.id).startsWith('tt') ? f.id : null))
+    .filter((id): id is string => Boolean(id))
+    .join(',');
+
   useEffect(() => {
-    if (!films || films.length === 0) return;
-    const ids = films
-      .map(f => f.imdbId || (f.id && String(f.id).startsWith('tt') ? f.id : null))
-      .filter((id): id is string => Boolean(id));
-    if (ids.length === 0) return;
+    if (!filmIdsKey) return;
+    const ids = filmIdsKey.split(',');
+
+    let isCancelled = false;
+    let liveApplied = false;
 
     const applyRatings = (ratings: Record<string, any>) => {
+      if (isCancelled) return;
       setFilms(prev => prev.map(f => {
         const filmId = f.imdbId || (f.id && String(f.id).startsWith('tt') ? f.id : null);
         if (filmId && ratings[filmId]) {
           const live = ratings[filmId];
-          return {
-            ...f,
-            imdbRating: live.rating || f.imdbRating,
-            imdbVotes: live.votes || f.imdbVotes,
-            rating: live.numericRating || f.rating
-          };
+          if (live.rating && (live.numericRating === undefined || live.numericRating > 0)) {
+            return {
+              ...f,
+              imdbRating: live.rating,
+              imdbVotes: live.votes || f.imdbVotes,
+              rating: live.numericRating || f.rating
+            };
+          }
         }
         return f;
       }));
     };
 
-    // Apply static cache immediately (instant 0ms response)
+    // Apply static cache immediately (instant 0ms response) only if live hasn't resolved yet
     fetch('/data/cache/imdb_ratings_live.json')
       .then(r => r.ok ? r.json() : null)
       .then(map => {
-        if (map && typeof map === 'object') applyRatings(map);
+        if (!liveApplied && map && typeof map === 'object') applyRatings(map);
       })
       .catch(() => {});
 
-    // Also query live endpoint for any dynamic updates
-    fetch(`/api/imdb-rating?ids=${encodeURIComponent(ids.join(','))}`)
+    // Query live endpoint for fresh authentic IMDb updates
+    fetch(`/api/imdb-rating?ids=${encodeURIComponent(ids.join(','))}&fresh=1&t=${Date.now()}`)
       .then(res => res.ok ? res.json() : null)
       .then(data => {
         if (data && data.ok && data.ratings) {
+          liveApplied = true;
           applyRatings(data.ratings);
         }
       })
       .catch(() => {});
-  }, [films.length]);
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [filmIdsKey]);
 
   // Connect existing IMDb API globally to ensure active film has live authentic score and votes
   useEffect(() => {
     if (!activeFilm || !activeFilm.imdbId) return;
     const targetId = activeFilm.imdbId;
-    fetchLiveImdbRatingForMovie(targetId).then((live: any) => {
-      if (live && live.rating) {
+    let isCancelled = false;
+    fetchLiveImdbRatingForMovie(targetId, true).then((live: any) => {
+      if (!isCancelled && live && live.rating) {
         setFilms(prev => prev.map(f => {
           if (f.id === activeFilm.id || f.imdbId === targetId) {
             return {
@@ -697,6 +719,9 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         }));
       }
     }).catch(() => {});
+    return () => {
+      isCancelled = true;
+    };
   }, [activeFilm?.id, activeFilm?.imdbId]);
 
   // Pre-warm official trailer for active film in background for 0-delay instant playback
@@ -1589,7 +1614,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
                         display: 'inline-block'
                       }}
                     />
-                    {activeFilm.releaseStatus || computeReleaseStatus(activeFilm.releaseDate)}
+                    {computeReleaseStatus(activeFilm.releaseDate, getDeviceToday()) || activeFilm.releaseStatus || activeFilm.status}
                   </p>
                 </div>
 

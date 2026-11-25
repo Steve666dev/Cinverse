@@ -5,6 +5,8 @@ import {
   parseYMD,
   toDayNumber
 } from '../server/verifyMovie.js';
+import { formatImdbVotes } from '../server/imdbDataset.js';
+import moviesHandler from '../api/movies.js';
 
 describe('Strict Theatrical Movie Verification Engine (Cineverse Part 8)', () => {
   const TODAY_STR = '2026-11-07';
@@ -337,5 +339,33 @@ describe('Strict Theatrical Movie Verification Engine (Cineverse Part 8)', () =>
 
     const future = getReleaseStatus('2026-11-14', '2026-11-07');
     expect(future.status).toBe('Releasing in 7 days • 14 Nov 2026');
+  });
+
+  // 8. Live IMDb vote formatting and serverless /api/movies status recalculation
+  it('8. formatImdbVotes formats counts cleanly and /api/movies recomputes live release status', async () => {
+    expect(formatImdbVotes(39324)).toBe('39K votes');
+    expect(formatImdbVotes(5243)).toBe('5.2K votes');
+    expect(formatImdbVotes(690)).toBe('690 votes');
+    expect(formatImdbVotes(1200000)).toBe('1.2M votes');
+
+    let payload = null;
+    await moviesHandler(
+      { method: 'GET', query: { today: '2026-11-25', region: 'IN' } },
+      {
+        setHeader: () => {},
+        status: () => ({
+          json: (d) => {
+            payload = d;
+          }
+        })
+      }
+    );
+    expect(payload?.ok).toBe(true);
+    expect(payload?.today).toBe('2026-11-25');
+    for (const m of payload.movies) {
+      const expected = getReleaseStatus(m.releaseDate, '2026-11-25').status;
+      expect(m.status).toBe(expected);
+      expect(m.releaseStatus).toBe(expected);
+    }
   });
 });
