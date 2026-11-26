@@ -1,12 +1,9 @@
 import { describe, it, expect } from 'vitest';
 import {
   verifyMovie,
-  getReleaseStatus,
-  parseYMD,
-  toDayNumber
+  getReleaseStatus
 } from '../server/verifyMovie.js';
-import { formatImdbVotes } from '../server/imdbDataset.js';
-import moviesHandler from '../api/movies.js';
+import { computeReleaseStatus, isInDisplayWindow } from '../src/utils/releaseStatus';
 
 describe('Strict Theatrical Movie Verification Engine (Cineverse Part 8)', () => {
   const TODAY_STR = '2026-11-07';
@@ -341,31 +338,29 @@ describe('Strict Theatrical Movie Verification Engine (Cineverse Part 8)', () =>
     expect(future.status).toBe('Releasing in 7 days • 14 Nov 2026');
   });
 
-  // 8. Live IMDb vote formatting and serverless /api/movies status recalculation
-  it('8. formatImdbVotes formats counts cleanly and /api/movies recomputes live release status', async () => {
-    expect(formatImdbVotes(39324)).toBe('39K votes');
-    expect(formatImdbVotes(5243)).toBe('5.2K votes');
-    expect(formatImdbVotes(690)).toBe('690 votes');
-    expect(formatImdbVotes(1200000)).toBe('1.2M votes');
+  // 8. Client-side dynamic day formatting & -20..+45 window boundaries
+  describe('8. Dynamic Day Labels & Client Boundaries (-21, -20, 0, +45, +46)', () => {
+    it('evaluates 2026-11-20 on 2026-11-24 as "Released 4 days ago • Now in Theaters"', () => {
+      expect(computeReleaseStatus('2026-11-20', '2026-11-24')).toBe('Released 4 days ago • Now in Theaters');
+      expect(computeReleaseStatus('2026-11-24', '2026-11-24')).toBe('Releasing Today');
+      expect(computeReleaseStatus('2026-11-28', '2026-11-24')).toBe('Releasing in 4 days • 28 Nov 2026');
+    });
 
-    let payload = null;
-    await moviesHandler(
-      { method: 'GET', query: { today: '2026-11-25', region: 'IN' } },
-      {
-        setHeader: () => {},
-        status: () => ({
-          json: (d) => {
-            payload = d;
-          }
-        })
-      }
-    );
-    expect(payload?.ok).toBe(true);
-    expect(payload?.today).toBe('2026-11-25');
-    for (const m of payload.movies) {
-      const expected = getReleaseStatus(m.releaseDate, '2026-11-25').status;
-      expect(m.status).toBe(expected);
-      expect(m.releaseStatus).toBe(expected);
-    }
+    it('enforces strict -20 to +45 boundaries on 2026-11-24', () => {
+      // -21 days (2026-11-03) -> out
+      expect(isInDisplayWindow('2026-11-03', '2026-11-24')).toBe(false);
+      expect(computeReleaseStatus('2026-11-03', '2026-11-24')).toBe('');
+      // -20 days (2026-11-04) -> in
+      expect(isInDisplayWindow('2026-11-04', '2026-11-24')).toBe(true);
+      expect(computeReleaseStatus('2026-11-04', '2026-11-24')).toBe('Released 20 days ago • Now in Theaters');
+      // 0 days (2026-11-24) -> in
+      expect(isInDisplayWindow('2026-11-24', '2026-11-24')).toBe(true);
+      // +45 days (2027-01-08) -> in
+      expect(isInDisplayWindow('2027-01-08', '2026-11-24')).toBe(true);
+      expect(computeReleaseStatus('2027-01-08', '2026-11-24')).toBe('Releasing in 45 days • 08 Jan 2027');
+      // +46 days (2027-01-09) -> out
+      expect(isInDisplayWindow('2027-01-09', '2026-11-24')).toBe(false);
+      expect(computeReleaseStatus('2027-01-09', '2026-11-24')).toBe('');
+    });
   });
 });

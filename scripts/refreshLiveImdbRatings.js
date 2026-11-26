@@ -8,16 +8,27 @@ const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 
 async function main() {
-  const cache16Path = path.join(ROOT_DIR, 'data', 'cache', '2026-11-16_IN_TMDB.json');
-  if (!fs.existsSync(cache16Path)) {
-    console.error('Cache file 2026-11-16_IN_TMDB.json not found');
+  const cacheDir = path.join(ROOT_DIR, 'data', 'cache');
+  const snapshotFiles = fs.existsSync(cacheDir)
+    ? fs.readdirSync(cacheDir)
+      .filter(f => f.endsWith('_IN_TMDB.json'))
+      .map(f => {
+        const m = f.match(/^(\d{4})-(\d{2})-(\d{2})_/);
+        const ts = m ? Date.UTC(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10)) : 0;
+        return { file: f, path: path.join(cacheDir, f), ts };
+      })
+      .sort((a, b) => b.ts - a.ts)
+    : [];
+
+  if (snapshotFiles.length === 0) {
+    console.error('No regional TMDB snapshot files found in data/cache');
     process.exit(1);
   }
 
-  const cache16 = JSON.parse(fs.readFileSync(cache16Path, 'utf8'));
-  const movies = cache16.movies || [];
+  const latestSnapshot = JSON.parse(fs.readFileSync(snapshotFiles[0].path, 'utf8'));
+  const movies = latestSnapshot.movies || [];
 
-  console.log(`Starting live IMDb rating refresh for ${movies.length} movies...`);
+  console.log(`Starting live IMDb rating refresh for ${movies.length} movies from ${snapshotFiles[0].file}...`);
 
   for (let i = 0; i < movies.length; i++) {
     const movie = movies[i];
@@ -43,26 +54,22 @@ async function main() {
 
   await closeBrowser();
 
-  // Save updated cache to all relevant files
   const liveMapPath = path.join(ROOT_DIR, 'data', 'cache', 'imdb_ratings_live.json');
   const pubLiveMapPath = path.join(ROOT_DIR, 'public', 'data', 'cache', 'imdb_ratings_live.json');
   if (fs.existsSync(liveMapPath)) {
     fs.copyFileSync(liveMapPath, pubLiveMapPath);
   }
 
-  const targets = [
-    path.join(ROOT_DIR, 'data', 'cache', '2026-11-16_IN_TMDB.json'),
-    path.join(ROOT_DIR, 'public', 'data', 'cache', '2026-11-16_IN_TMDB.json'),
-    path.join(ROOT_DIR, 'data', 'cache', '2026-11-15_IN_TMDB.json'),
-    path.join(ROOT_DIR, 'public', 'data', 'cache', '2026-11-15_IN_TMDB.json')
-  ];
-
-  for (const t of targets) {
-    if (fs.existsSync(t)) {
-      const orig = JSON.parse(fs.readFileSync(t, 'utf8'));
-      orig.movies = movies;
-      fs.writeFileSync(t, JSON.stringify(orig, null, 2), 'utf8');
-      console.log(`Updated ${path.relative(ROOT_DIR, t)}`);
+  for (const snap of snapshotFiles.slice(0, 2)) {
+    const dataTarget = path.join(ROOT_DIR, 'data', 'cache', snap.file);
+    const pubTarget = path.join(ROOT_DIR, 'public', 'data', 'cache', snap.file);
+    for (const t of [dataTarget, pubTarget]) {
+      if (fs.existsSync(t)) {
+        const orig = JSON.parse(fs.readFileSync(t, 'utf8'));
+        orig.movies = movies;
+        fs.writeFileSync(t, JSON.stringify(orig, null, 2), 'utf8');
+        console.log(`Updated ${path.relative(ROOT_DIR, t)}`);
+      }
     }
   }
 

@@ -4,6 +4,8 @@
   perspective: 1000px;
   padding: 10px;
   user-select: none;
+  scroll-snap-align: start;
+  contain: layout style paint;
 }
 
 .poster-inner {
@@ -14,21 +16,16 @@
   overflow: hidden;
   background: #0d1117;
   border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.12);
-  isolation: isolate;
-  -webkit-mask-image: -webkit-radial-gradient(white, black);
-  mask-image: radial-gradient(white, black);
-  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.3s ease, border-color 0.3s ease;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.6);
+  transform: translate3d(0, 0, 0);
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s ease;
   cursor: pointer;
 }
 
 .poster-inner:hover {
   will-change: transform;
   border-color: rgba(96, 165, 250, 0.6);
-  box-shadow: 
-    0 20px 40px rgba(0, 0, 0, 0.8),
-    0 0 25px rgba(59, 130, 246, 0.35),
-    inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  box-shadow: 0 18px 36px rgba(0, 0, 0, 0.78);
 }
 
 /* Poster Loading Shimmer Skeleton */
@@ -56,8 +53,7 @@
   object-position: center top;
   display: block;
   opacity: 1;
-  will-change: transform;
-  transition: transform 0.3s ease, filter 0.25s ease;
+  transition: transform 0.3s ease;
 }
 
 .poster-img.loaded {

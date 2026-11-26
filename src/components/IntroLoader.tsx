@@ -77,13 +77,10 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
       }
       startAnimation();
 
-      // 2. Load cached theatrical posters (resolves in ~2ms from local static cache)
+      // 2. Load live theatrical posters (fallback gracefully if API unavailable)
       const loadPosters = async () => {
         try {
-          let cRes = await fetch('/data/cache/2026-11-16_IN_TMDB.json').catch(() => null);
-          if (!cRes || !cRes.ok) {
-            cRes = await fetch('/data/cache/2026-11-15_IN_TMDB.json').catch(() => null);
-          }
+          const cRes = await fetch('/api/movies', { cache: 'no-store' }).catch(() => null);
           if (cRes && cRes.ok) {
             const cData = await cRes.json().catch(() => null);
             if (Array.isArray(cData?.movies) && cData.movies.length > 0) {

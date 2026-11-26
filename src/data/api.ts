@@ -215,7 +215,10 @@ export const fetchLiveImdbRatingForMovie = async (
 
   // 2. Check serverless /api/imdb-rating endpoint
   try {
-    const res = await fetch(`/api/imdb-rating?id=${encodeURIComponent(imdbId)}${forceFresh ? `&fresh=1&t=${Date.now()}` : ''}`).catch(() => null);
+    const res = await fetch(
+      `/api/imdb-rating?id=${encodeURIComponent(imdbId)}${forceFresh ? `&fresh=1&t=${Date.now()}` : ''}`,
+      { cache: 'no-store' }
+    ).catch(() => null);
     if (res && res.ok) {
       const data = await res.json().catch(() => null);
       if (data && data.ok && data.rating) {
@@ -619,10 +622,10 @@ let isLiveCacheLoaded = false;
 export const loadStaticImdbCache = async (): Promise<void> => {
   if (isLiveCacheLoaded) return;
   try {
+    const { todayStr } = getCurrentDateTracking();
     const [liveRes, dailyRes] = await Promise.all([
       fetch('/data/cache/imdb_ratings_live.json').catch(() => null),
-      fetch('/data/cache/2026-11-16_IN_TMDB.json').catch(() => null)
-        .then(async r => (r && r.ok) ? r : fetch('/data/cache/2026-11-15_IN_TMDB.json').catch(() => null))
+      fetch(`/api/movies?today=${todayStr}&t=${Date.now()}`, { cache: 'no-store' }).catch(() => null)
     ]);
 
     if (liveRes && liveRes.ok) {

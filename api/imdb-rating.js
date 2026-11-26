@@ -1,6 +1,60 @@
 import fs from 'fs';
 import path from 'path';
-import { lookupImdbDatasetRatings } from '../server/imdbDataset.js';
+import { formatImdbVotes, lookupImdbDatasetRatings } from '../server/imdbDataset.js';
+
+function loadStaticRatingsMap() {
+  const possiblePaths = [
+    new URL('../data/cache/imdb_ratings_live.json', import.meta.url),
+    path.join(process.cwd(), 'data', 'cache', 'imdb_ratings_live.json'),
+    path.join(process.cwd(), 'public', 'data', 'cache', 'imdb_ratings_live.json')
+  ];
+
+  for (const filePath of possiblePaths) {
+    try {
+      if (typeof filePath === 'object' || fs.existsSync(filePath)) {
+        const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch {}
+  }
+  return {};
+}
+
+async function fetchOmdbLive(queryParam, apiKey) {
+  if (!apiKey) return null;
+  const urls = [
+    `https://www.omdbapi.com/?apikey=${apiKey}&${queryParam}`,
+    `http://www.omdbapi.com/?apikey=${apiKey}&${queryParam}`
+  ];
+
+  for (const url of urls) {
+    try {
+      const oRes = await fetch(url, { signal: AbortSignal.timeout(2500) });
+      if (oRes.ok) {
+        const oData = await oRes.json();
+        if (oData && oData.Response !== 'False' && oData.imdbRating && oData.imdbRating !== 'N/A') {
+          const numRating = parseFloat(oData.imdbRating) || 0;
+          if (numRating > 0) {
+            let numVotes = 0;
+            if (oData.imdbVotes && oData.imdbVotes !== 'N/A') {
+              numVotes = parseInt(String(oData.imdbVotes).replace(/,/g, ''), 10) || 0;
+            }
+            return {
+              imdbId: oData.imdbID,
+              rating: numRating.toFixed(1),
+              votes: numVotes > 0 ? formatImdbVotes(numVotes) : undefined,
+              numericRating: numRating,
+              numericVotes: numVotes,
+              source: 'omdb-live',
+              updatedAt: Date.now()
+            };
+          }
+        }
+      }
+    } catch {}
+  }
+  return null;
+}
 
 export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
@@ -14,140 +68,114 @@ export default async function handler(req, res) {
   }
 
   const { id, ids, title, year } = req.query || {};
-  const OMDB_KEY = process.env.OMDB_API_KEY || process.env.VITE_OMDB_API_KEY || 'a7d0a9ca';
+  const OMDB_KEY = (process.env.OMDB_API_KEY || process.env.VITE_OMDB_API_KEY || '').trim();
   const isFresh = req.query?.fresh === '1';
 
-  const possiblePaths = [
-    new URL('../data/cache/imdb_ratings_live.json', import.meta.url),
-    path.join(process.cwd(), 'data', 'cache', 'imdb_ratings_live.json'),
-    path.join(process.cwd(), 'public', 'data', 'cache', 'imdb_ratings_live.json')
-  ];
-
-  let ratingsMap = {};
-  for (const filePath of possiblePaths) {
-    try {
-      if (typeof filePath === 'object' || fs.existsSync(filePath)) {
-        ratingsMap = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-        break;
-      }
-    } catch {}
-  }
-
-  async function fetchOmdbLive(imdbId, apiKey) {
-    try {
-      const urls = [
-        `http://www.omdbapi.com/?apikey=${apiKey}&i=${encodeURIComponent(imdbId)}`,
-        `https://www.omdbapi.com/?apikey=${apiKey}&i=${encodeURIComponent(imdbId)}`
-      ];
-      for (const url of urls) {
-        try {
-          const oRes = await fetch(url, { signal: AbortSignal.timeout(2500) });
-          if (oRes.ok) {
-            const oData = await oRes.json();
-            if (oData && oData.Response !== 'False' && oData.imdbRating && oData.imdbRating !== 'N/A') {
-              const numRating = parseFloat(oData.imdbRating) || 0;
-              let numVotes = 0;
-              if (oData.imdbVotes && oData.imdbVotes !== 'N/A') {
-                numVotes = parseInt(oData.imdbVotes.replace(/,/g, ''), 10) || 0;
-              }
-              return {
-                imdbId,
-                rating: oData.imdbRating,
-                votes: oData.imdbVotes && oData.imdbVotes !== 'N/A' ? `${oData.imdbVotes} votes` : undefined,
-                numericRating: numRating,
-                numericVotes: numVotes,
-                updatedAt: Date.now()
-              };
-            }
-          }
-        } catch {}
-      }
-    } catch {}
-    return null;
-  }
-
-  function pickNewestRating(cachedEntry, datasetEntry) {
-    const cachedValid = cachedEntry && cachedEntry.numericRating > 0 && cachedEntry.rating;
-    const datasetValid = datasetEntry && datasetEntry.numericRating > 0 && datasetEntry.rating;
-    // Prefer whichever authoritative IMDb snapshot is newer
-    if (datasetValid && cachedValid) {
-      return (cachedEntry.updatedAt || 0) > (datasetEntry.updatedAt || 0) ? cachedEntry : datasetEntry;
-    }
-    if (datasetValid) return datasetEntry;
-    if (cachedValid) return cachedEntry;
-    return datasetEntry || cachedEntry || null;
-  }
-
+  // Batch lookup: query OMDb live first, falling back to dataset / static cache per failed/unrated ID
   if (ids && typeof ids === 'string') {
-    const list = ids.split(',').map(s => s.trim()).filter(s => /^tt\d{7,10}$/.test(s));
-    const seedIds = [...new Set([...Object.keys(ratingsMap), ...list])];
-    const datasetRatings = await lookupImdbDatasetRatings(seedIds, { forceRefresh: isFresh });
+    const list = ids.split(',').map(s => s.trim()).filter(s => /^tt\d{7,10}$/.test(s)).slice(0, 30);
+    if (list.length === 0) {
+      return res.status(400).json({ ok: false, error: 'Missing valid IMDb IDs' });
+    }
 
     const ratings = {};
-    const needsOmdbFallback = [];
+    const fallbackIds = [];
 
-    for (const singleId of list) {
-      const best = pickNewestRating(ratingsMap[singleId], datasetRatings[singleId]);
-      if (best && best.numericRating > 0 && best.rating) {
-        ratings[singleId] = best;
-      } else {
-        if (best) ratings[singleId] = best;
-        needsOmdbFallback.push(singleId);
+    if (OMDB_KEY) {
+      const omdbResults = await Promise.allSettled(
+        list.map(async (singleId) => {
+          const live = await fetchOmdbLive(`i=${encodeURIComponent(singleId)}`, OMDB_KEY);
+          return { singleId, live };
+        })
+      );
+      for (const r of omdbResults) {
+        if (r.status === 'fulfilled' && r.value.live) {
+          ratings[r.value.singleId] = r.value.live;
+        }
       }
     }
 
-    if (needsOmdbFallback.length > 0) {
-      await Promise.allSettled(
-        needsOmdbFallback.slice(0, 10).map(async (singleId) => {
-          const live = await fetchOmdbLive(singleId, OMDB_KEY);
-          if (live && live.numericRating > 0) {
-            ratings[singleId] = live;
-          }
-        })
-      );
+    for (const singleId of list) {
+      if (!ratings[singleId]) fallbackIds.push(singleId);
+    }
+
+    if (fallbackIds.length > 0) {
+      const ratingsMap = loadStaticRatingsMap();
+      let datasetRatings = {};
+      try {
+        datasetRatings = await lookupImdbDatasetRatings(
+          [...new Set([...Object.keys(ratingsMap), ...fallbackIds])],
+          { forceRefresh: isFresh }
+        );
+      } catch {}
+
+      for (const singleId of fallbackIds) {
+        const cached = ratingsMap[singleId];
+        const ds = datasetRatings[singleId];
+        const cachedValid = cached && cached.numericRating > 0 && cached.rating;
+        const dsValid = ds && ds.numericRating > 0 && ds.rating;
+
+        if (dsValid && cachedValid) {
+          ratings[singleId] = (cached.updatedAt || 0) > (ds.updatedAt || 0) ? cached : ds;
+        } else if (dsValid) {
+          ratings[singleId] = ds;
+        } else if (cachedValid) {
+          ratings[singleId] = cached;
+        }
+      }
     }
 
     return res.status(200).json({ ok: true, ratings });
   }
 
+  // Single IMDb ID lookup: OMDb live first, fall back cleanly to dataset / static cache
   if (id && typeof id === 'string') {
     const cleanId = id.trim();
-    const datasetRatings = await lookupImdbDatasetRatings([cleanId], { forceRefresh: isFresh });
-    const best = pickNewestRating(ratingsMap[cleanId], datasetRatings[cleanId]);
-
-    if (best && best.numericRating > 0 && best.rating) {
-      return res.status(200).json({ ok: true, ...best });
+    if (!/^tt\d{7,10}$/.test(cleanId)) {
+      return res.status(400).json({ ok: false, error: 'Invalid IMDb ID format' });
     }
 
-    const live = await fetchOmdbLive(cleanId, OMDB_KEY);
-    if (live) {
-      return res.status(200).json({ ok: true, ...live });
+    if (OMDB_KEY) {
+      const live = await fetchOmdbLive(`i=${encodeURIComponent(cleanId)}`, OMDB_KEY);
+      if (live) {
+        return res.status(200).json({ ok: true, ...live });
+      }
     }
-    if (best) {
-      return res.status(200).json({ ok: true, ...best });
+
+    const ratingsMap = loadStaticRatingsMap();
+    let ds = null;
+    try {
+      const dsMap = await lookupImdbDatasetRatings([cleanId], { forceRefresh: isFresh });
+      ds = dsMap[cleanId] || null;
+    } catch {}
+
+    const cached = ratingsMap[cleanId];
+    const cachedValid = cached && cached.numericRating > 0 && cached.rating;
+    const dsValid = ds && ds.numericRating > 0 && ds.rating;
+
+    if (dsValid && cachedValid) {
+      const chosen = (cached.updatedAt || 0) > (ds.updatedAt || 0) ? cached : ds;
+      return res.status(200).json({ ok: true, ...chosen, fallback: true });
     }
-    return res.status(404).json({ ok: false, error: 'IMDb rating not available' });
+    if (dsValid) return res.status(200).json({ ok: true, ...ds, fallback: true });
+    if (cachedValid) return res.status(200).json({ ok: true, ...cached, fallback: true });
+
+    return res.status(404).json({ ok: false, error: 'IMDb rating unavailable' });
   }
 
+  // Title lookup: OMDb live
   if (title && typeof title === 'string') {
     const cleanTitle = title.trim();
-    try {
-      const oRes = await fetch(`http://www.omdbapi.com/?apikey=${OMDB_KEY}&t=${encodeURIComponent(cleanTitle)}&y=${year || ''}`, { signal: AbortSignal.timeout(2500) });
-      if (oRes.ok) {
-        const oData = await oRes.json();
-        if (oData && oData.Response !== 'False' && oData.imdbRating && oData.imdbRating !== 'N/A') {
-          const numRating = parseFloat(oData.imdbRating) || 0;
-          return res.status(200).json({
-            ok: true,
-            rating: oData.imdbRating,
-            votes: oData.imdbVotes && oData.imdbVotes !== 'N/A' ? `${oData.imdbVotes} votes` : undefined,
-            numericRating: numRating,
-            imdbId: oData.imdbID
-          });
-        }
+    if (OMDB_KEY) {
+      const live = await fetchOmdbLive(
+        `t=${encodeURIComponent(cleanTitle)}&y=${encodeURIComponent(String(year || ''))}`,
+        OMDB_KEY
+      );
+      if (live) {
+        return res.status(200).json({ ok: true, ...live });
       }
-    } catch {}
-    return res.status(404).json({ ok: false, error: 'Movie not found on IMDb/OMDb' });
+    }
+    return res.status(404).json({ ok: false, error: 'Movie rating not available on IMDb/OMDb' });
   }
 
   return res.status(400).json({ ok: false, error: 'Missing id, ids, or title parameter' });

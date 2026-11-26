@@ -21,42 +21,48 @@ export function LocomotiveScrollProvider({ children }: { children: React.ReactNo
   const containerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    let instance: LocomotiveScroll | null = null;
+    let isDisposed = false;
 
-    // Small delay so the DOM is fully painted before LS measures heights
     const timer = setTimeout(() => {
-      const isTouch = typeof window !== 'undefined' && ('ontouchstart' in window || navigator.maxTouchPoints > 0);
+      if (isDisposed || typeof window === 'undefined') return;
+      const isCoarsePointer = window.matchMedia('(pointer: coarse)').matches;
+      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
       const options: ILocomotiveScrollOptions = {
         autoStart: true,
         lenisOptions: {
-          duration: 0.8,
+          duration: 0.75,
           orientation: 'vertical',
           gestureOrientation: 'vertical',
-          smoothWheel: true,
+          // Let touch/coarse devices and reduced-motion users keep 100% native OS compositor scrolling
+          smoothWheel: !isCoarsePointer && !reduceMotion,
           syncTouch: false,
           wheelMultiplier: 1.0,
-          touchMultiplier: isTouch ? 1.0 : 1.1,
-        }
+          touchMultiplier: 1.0,
+          prevent: (node: HTMLElement) =>
+            Boolean(
+              node?.closest?.(
+                '[data-lenis-prevent], [data-scroll-ignore], .reel-track, .a24-index-list, [role="dialog"], #modalBackdrop'
+              )
+            ),
+        } as any,
       };
 
-      const ls = new LocomotiveScroll(options);
-      setLocoScroll(ls);
-
-      return () => {
-        ls.destroy();
-      };
+      instance = new LocomotiveScroll(options);
+      setLocoScroll(instance);
     }, 100);
 
     return () => {
+      isDisposed = true;
       clearTimeout(timer);
+      if (instance) {
+        instance.destroy();
+        instance = null;
+      }
+      setLocoScroll(null);
     };
   }, []);
-
-  // Clean up on unmount
-  useEffect(() => {
-    return () => {
-      locoScroll?.destroy();
-    };
-  }, [locoScroll]);
 
   const scrollTo = (
     target: string | HTMLElement | number,

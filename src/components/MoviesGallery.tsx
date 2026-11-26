@@ -223,6 +223,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
   });
   const filmsRef = useRef<A24Film[]>(films);
   filmsRef.current = films;
+  const filmsSignatureRef = useRef<string>('');
   const buildDiscsRef = useRef<((filmList: A24Film[]) => void) | null>(null);
 
   const [activeIndex, setActiveIndex] = useState(0);
@@ -335,25 +336,33 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       });
     };
 
+    const computeFilmSignature = (list: A24Film[]): string =>
+      list
+        .map(f => `${f.id}:${f.releaseDate}:${f.status}:${f.imdbRating || ''}:${f.imdbVotes || ''}`)
+        .join('|');
+
     const applyFilmList = (moviesList: A24Film[], clientToday: ReturnType<typeof getDeviceToday>): boolean => {
       const valid = moviesList
         .map((f: A24Film) => {
-          const film = { ...f };
-          if (!film.industry || film.industry === 'Unknown' || film.industry.trim() === '') {
-            film.industry = getFilmIndustry(film);
-          }
-          const liveStatus = computeReleaseStatus(film.releaseDate, clientToday);
-          if (liveStatus) {
-            film.status = liveStatus;
-            film.releaseStatus = liveStatus;
-          }
+          const liveStatus = computeReleaseStatus(f.releaseDate, clientToday);
+          if (!liveStatus) return null;
+          const film: A24Film = {
+            ...f,
+            industry: (!f.industry || f.industry === 'Unknown' || f.industry.trim() === '') ? getFilmIndustry(f) : f.industry,
+            status: liveStatus,
+            releaseStatus: liveStatus
+          };
           return film;
         })
-        .filter((f: A24Film) => isInDisplayWindow(f.releaseDate, clientToday));
+        .filter((f: A24Film | null): f is A24Film => Boolean(f) && isInDisplayWindow(f!.releaseDate, clientToday));
 
       const sorted = sortTheatricalFilms(valid);
       if (sorted.length > 0) {
-        setFilms(sorted);
+        const nextSig = computeFilmSignature(sorted);
+        if (nextSig !== filmsSignatureRef.current) {
+          filmsSignatureRef.current = nextSig;
+          setFilms(sorted);
+        }
         setApiError(null);
         try {
           localStorage.setItem('cinverse_last_device_date', clientToday.iso);
@@ -505,110 +514,134 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       }
     };
 
-    const loadDailyTheatricalFilms = async () => {
-      setIsApiLoading(true);
+    let isRefreshing = false;
+    let lastRefreshAt = 0;
+    const REFRESH_DEBOUNCE_MS = 15000;
+    const POLL_INTERVAL_MS = 5 * 60 * 1000;
+
+    const loadDailyTheatricalFilms = async ({ background = false } = {}) => {
+      if (isRefreshing) return;
+      isRefreshing = true;
+      lastRefreshAt = Date.now();
+      if (!background && filmsRef.current.length === 0) {
+        setIsApiLoading(true);
+      }
+
       const deviceToday = getDeviceToday();
 
-      // 1. Primary: query backend /api/movies (Express server locally or Vercel serverless function)
       try {
-        const res = await fetch(`/api/movies?today=${deviceToday.iso}&tz=${encodeURIComponent(deviceToday.tz)}&t=${Date.now()}`);
-        if (res.ok) {
-          const contentType = res.headers.get('content-type') || '';
-          if (contentType.includes('application/json')) {
-            const data = await res.json();
-            if (!isCancelled && data?.ok && Array.isArray(data.movies) && data.movies.length > 0) {
-              const applied = applyFilmList(data.movies, deviceToday);
-              if (applied) {
-                setIsApiLoading(false);
-                return;
+        // 1. Primary: query live /api/movies backend with cache-busting & no-store
+        try {
+          const res = await fetch(
+            `/api/movies?today=${deviceToday.iso}&tz=${encodeURIComponent(deviceToday.tz)}&t=${Date.now()}`,
+            { cache: 'no-store' }
+          );
+          if (res.ok) {
+            const contentType = res.headers.get('content-type') || '';
+            if (contentType.includes('application/json')) {
+              const data = await res.json();
+              if (!isCancelled && data?.ok && Array.isArray(data.movies) && data.movies.length > 0) {
+                const applied = applyFilmList(data.movies, deviceToday);
+                if (applied) {
+                  setIsApiLoading(false);
+                  return;
+                }
               }
             }
           }
+        } catch (err) {
+          console.warn('/api/movies backend unreachable:', err);
         }
-      } catch (err) {
-        console.warn('/api/movies backend unreachable:', err);
-      }
 
-      // 2. Secondary fallback: direct static CDN cache from /data/cache/
-      try {
-        let cacheRes = await fetch(`/data/cache/${deviceToday.iso}_IN_TMDB.json`).catch(() => null);
-        if (!cacheRes || !cacheRes.ok) {
-          cacheRes = await fetch('/data/cache/2026-11-16_IN_TMDB.json').catch(() => null);
-        }
-        if (!cacheRes || !cacheRes.ok) {
-          cacheRes = await fetch('/data/cache/2026-11-15_IN_TMDB.json').catch(() => null);
-        }
-        if (cacheRes && cacheRes.ok) {
-          const data = await cacheRes.json();
-          if (!isCancelled && data?.ok && Array.isArray(data.movies) && data.movies.length > 0) {
-            const applied = applyFilmList(data.movies, deviceToday);
+        // 2. Fallback: client-side dynamic TMDB discovery (only when key is configured)
+        try {
+          const directFilms = await fetchClientDirectTheatricalFilms(deviceToday);
+          if (!isCancelled && directFilms.length > 0) {
+            const applied = applyFilmList(directFilms, deviceToday);
             if (applied) {
               setIsApiLoading(false);
               return;
             }
           }
+        } catch (err) {
+          console.warn('Client direct TMDB discovery:', err);
         }
-      } catch (err) {
-        console.warn('Static cache fallback unreachable:', err);
-      }
 
-      // 3. Tertiary fallback: client-side dynamic TMDB discovery
-      try {
-        const directFilms = await fetchClientDirectTheatricalFilms(deviceToday);
-        if (!isCancelled && directFilms.length > 0) {
-          const applied = applyFilmList(directFilms, deviceToday);
-          if (applied) {
-            setIsApiLoading(false);
-            return;
-          }
+        if (!isCancelled && filmsRef.current.length === 0) {
+          setFilms([]);
+          setApiError("Couldn't load verified releases");
+          onHeroReadyRef.current?.();
+          setIsApiLoading(false);
         }
-      } catch (err) {
-        console.warn('Client direct TMDB discovery:', err);
-      }
-
-      if (!isCancelled) {
-        setFilms([]);
-        setApiError("Couldn't load verified releases");
-        onHeroReadyRef.current?.();
-        setIsApiLoading(false);
+      } finally {
+        isRefreshing = false;
       }
     };
 
-    // Load films on mount
+    // Initial load on mount
     loadDailyTheatricalFilms();
 
-    // Watch for date rollover (tab left open past midnight: check on visibilitychange or focus)
-    const checkDailyRollover = () => {
+    let lastCalendarIso = getDeviceToday().iso;
+
+    const handleVisibilityOrPoll = ({ forceFetch = false } = {}) => {
       const curToday = getDeviceToday();
-      const lastDateStr = localStorage.getItem('cinverse_last_device_date');
-      setTheatricalDate(getTheatricalDateInfo(curToday));
-      if (lastDateStr && lastDateStr !== curToday.iso) {
-        console.log(`[Daily Update] Date rollover detected (${lastDateStr} -> ${curToday.iso}). Refreshing movies...`);
-        loadDailyTheatricalFilms();
+      const rolledOver = curToday.iso !== lastCalendarIso;
+
+      if (rolledOver) {
+        lastCalendarIso = curToday.iso;
+        setTheatricalDate(getTheatricalDateInfo(curToday));
+        // Immediately recompute labels & window for the new calendar day without waiting on network
+        if (filmsRef.current.length > 0) {
+          applyFilmList(filmsRef.current, curToday);
+        }
+      }
+
+      const elapsed = Date.now() - lastRefreshAt;
+      if (rolledOver || forceFetch || elapsed >= REFRESH_DEBOUNCE_MS) {
+        loadDailyTheatricalFilms({ background: true });
       }
     };
 
     const handleVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
-        checkDailyRollover();
+        handleVisibilityOrPoll();
       }
     };
 
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    window.addEventListener('focus', checkDailyRollover);
+    const handleWindowFocus = () => {
+      handleVisibilityOrPoll();
+    };
 
-    // Midnight rollover timer to auto-refresh right as the local date changes
-    const deviceToday = getDeviceToday();
-    const nextMidnight = new Date(deviceToday.y, deviceToday.m - 1, deviceToday.d + 1, 0, 0, 5);
-    const msUntilMidnight = Math.max(1000, nextMidnight.getTime() - Date.now());
-    const midnightTimer = setTimeout(() => {
-      checkDailyRollover();
-    }, msUntilMidnight);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('focus', handleWindowFocus);
+
+    // Background polling every 5 minutes while mounted
+    const pollTimer = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+        handleVisibilityOrPoll({ forceFetch: true });
+      }
+    }, POLL_INTERVAL_MS);
+
+    // Midnight rollover timer to re-evaluate right when the local date changes
+    let midnightTimer: ReturnType<typeof setTimeout>;
+    const scheduleMidnightCheck = () => {
+      const nowToday = getDeviceToday();
+      const nextMidnight = new Date(nowToday.y, nowToday.m - 1, nowToday.d + 1, 0, 0, 5);
+      const msUntilMidnight = Math.max(1000, nextMidnight.getTime() - Date.now());
+      midnightTimer = setTimeout(() => {
+        if (!isCancelled) {
+          handleVisibilityOrPoll({ forceFetch: true });
+          scheduleMidnightCheck();
+        }
+      }, msUntilMidnight);
+    };
+    scheduleMidnightCheck();
 
     return () => {
       isCancelled = true;
       document.removeEventListener('visibilitychange', handleVisibilityChange);
-      window.removeEventListener('focus', checkDailyRollover);
+      window.removeEventListener('focus', handleWindowFocus);
+      clearInterval(pollTimer);
       clearTimeout(midnightTimer);
     };
   }, []);
@@ -625,7 +658,6 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
   const isSpinningRef = useRef(false);
   const spinningDiscIdxRef = useRef<number | null>(null);
   const activeIndexRef = useRef(0);
-  activeIndexRef.current = activeIndex;
   const targetIndexRef = useRef(0);
   const prevProgressRef = useRef(0);
 
@@ -636,11 +668,22 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
 
   const activeFilm = films[activeIndex] || films[0] || null;
 
-  // Dynamically update discs in 3D scene when API films update
+  // Rebuild 3D discs ONLY when film list IDs/posters change (never tear down textures on rating ticks)
+  const filmStructureKey = films.map(f => `${f.id}:${f.posterUrl}`).join('|');
+
   useEffect(() => {
     if (buildDiscsRef.current) {
-      buildDiscsRef.current(films);
+      buildDiscsRef.current(filmsRef.current);
     }
+  }, [filmStructureKey]);
+
+  // Sync updated film metadata to existing disc userData cleanly without rebuilding WebGL meshes
+  useEffect(() => {
+    discsRef.current.forEach((dg, idx) => {
+      if (dg && films[idx]) {
+        dg.userData.film = films[idx];
+      }
+    });
   }, [films]);
 
   // Batch resolve live authentic IMDb ratings and vote counts for all gallery movies globally
@@ -654,45 +697,54 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     const ids = filmIdsKey.split(',');
 
     let isCancelled = false;
-    let liveApplied = false;
 
     const applyRatings = (ratings: Record<string, any>) => {
       if (isCancelled) return;
-      setFilms(prev => prev.map(f => {
-        const filmId = f.imdbId || (f.id && String(f.id).startsWith('tt') ? f.id : null);
-        if (filmId && ratings[filmId]) {
-          const live = ratings[filmId];
-          if (live.rating && (live.numericRating === undefined || live.numericRating > 0)) {
-            return {
-              ...f,
-              imdbRating: live.rating,
-              imdbVotes: live.votes || f.imdbVotes,
-              rating: live.numericRating || f.rating
-            };
+      setFilms(prev => {
+        let changed = false;
+        const next = prev.map(f => {
+          const filmId = f.imdbId || (f.id && String(f.id).startsWith('tt') ? f.id : null);
+          const live = filmId ? ratings[filmId] : null;
+          if (live && live.rating && (live.numericRating === undefined || live.numericRating > 0)) {
+            const nextVotes = live.votes || f.imdbVotes;
+            const nextNum = live.numericRating || f.rating;
+            if (f.imdbRating !== live.rating || f.imdbVotes !== nextVotes || f.rating !== nextNum) {
+              changed = true;
+              return { ...f, imdbRating: live.rating, imdbVotes: nextVotes, rating: nextNum };
+            }
           }
-        }
-        return f;
-      }));
+          return f;
+        });
+        if (!changed) return prev;
+        filmsSignatureRef.current = next
+          .map(f => `${f.id}:${f.releaseDate}:${f.status}:${f.imdbRating || ''}:${f.imdbVotes || ''}`)
+          .join('|');
+        return next;
+      });
     };
 
-    // Apply static cache immediately (instant 0ms response) only if live hasn't resolved yet
-    fetch('/data/cache/imdb_ratings_live.json')
-      .then(r => r.ok ? r.json() : null)
-      .then(map => {
-        if (!liveApplied && map && typeof map === 'object') applyRatings(map);
-      })
-      .catch(() => {});
-
-    // Query live endpoint for fresh authentic IMDb updates
-    fetch(`/api/imdb-rating?ids=${encodeURIComponent(ids.join(','))}&fresh=1&t=${Date.now()}`)
+    // Query live OMDb/IMDb endpoint first with cache: 'no-store'; fall back to static cache only if unavailable
+    fetch(`/api/imdb-rating?ids=${encodeURIComponent(ids.join(','))}&fresh=1&t=${Date.now()}`, { cache: 'no-store' })
       .then(res => res.ok ? res.json() : null)
       .then(data => {
         if (data && data.ok && data.ratings) {
-          liveApplied = true;
           applyRatings(data.ratings);
+        } else {
+          return fetch('/data/cache/imdb_ratings_live.json')
+            .then(r => r.ok ? r.json() : null)
+            .then(map => {
+              if (map && typeof map === 'object') applyRatings(map);
+            });
         }
       })
-      .catch(() => {});
+      .catch(() => {
+        fetch('/data/cache/imdb_ratings_live.json')
+          .then(r => r.ok ? r.json() : null)
+          .then(map => {
+            if (map && typeof map === 'object') applyRatings(map);
+          })
+          .catch(() => {});
+      });
 
     return () => {
       isCancelled = true;
@@ -706,17 +758,25 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     let isCancelled = false;
     fetchLiveImdbRatingForMovie(targetId, true).then((live: any) => {
       if (!isCancelled && live && live.rating) {
-        setFilms(prev => prev.map(f => {
-          if (f.id === activeFilm.id || f.imdbId === targetId) {
-            return {
-              ...f,
-              imdbRating: live.rating,
-              imdbVotes: live.votes || f.imdbVotes,
-              rating: live.numericRating || f.rating
-            };
-          }
-          return f;
-        }));
+        setFilms(prev => {
+          let changed = false;
+          const next = prev.map(f => {
+            if (f.id === activeFilm.id || f.imdbId === targetId) {
+              const nextVotes = live.votes || f.imdbVotes;
+              const nextNum = live.numericRating || f.rating;
+              if (f.imdbRating !== live.rating || f.imdbVotes !== nextVotes || f.rating !== nextNum) {
+                changed = true;
+                return { ...f, imdbRating: live.rating, imdbVotes: nextVotes, rating: nextNum };
+              }
+            }
+            return f;
+          });
+          if (!changed) return prev;
+          filmsSignatureRef.current = next
+            .map(f => `${f.id}:${f.releaseDate}:${f.status}:${f.imdbRating || ''}:${f.imdbVotes || ''}`)
+            .join('|');
+          return next;
+        });
       }
     }).catch(() => {});
     return () => {
@@ -798,9 +858,20 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     const total = filmsRef.current.length || 1;
     const clamped = Math.max(0, Math.min(total - 1, targetIdx));
     targetIndexRef.current = clamped;
+    activeIndexRef.current = clamped;
 
     const currentProgress = animStateRef.current.progress;
     if (Math.abs(clamped - currentProgress) < 0.001) {
+      setActiveIndex(clamped);
+      isAnimatingRef.current = false;
+      return;
+    }
+
+    const reduceMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduceMotion) {
+      gsap.killTweensOf(animStateRef.current);
+      animStateRef.current.progress = clamped;
+      setActiveIndex(clamped);
       isAnimatingRef.current = false;
       return;
     }
@@ -810,17 +881,8 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     gsap.killTweensOf(animStateRef.current);
     gsap.to(animStateRef.current, {
       progress: clamped,
-      duration: 0.38,
+      duration: 0.36,
       ease: 'power2.out',
-      onUpdate: () => {
-        const p = animStateRef.current.progress;
-        if (Math.abs(clamped - p) < 0.25) {
-          if (activeIndexRef.current !== clamped) {
-            activeIndexRef.current = clamped;
-            setActiveIndex(clamped);
-          }
-        }
-      },
       onComplete: () => {
         activeIndexRef.current = clamped;
         targetIndexRef.current = clamped;
@@ -1129,17 +1191,49 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
 
     animate();
 
-    // 8. Event Listeners: Resize, Pointer/Touch, Wheel, Parallax (throttled via requestAnimationFrame)
+    const prefersReducedMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const tempVec3 = new THREE.Vector3();
+    const tempEdge = new THREE.Vector3();
+    const raycaster = new THREE.Raycaster();
+    const mouseVector = new THREE.Vector2();
+
+    // Cache bounding rect & projected center disc coordinates to avoid synchronous layout reads during scroll/mousemove
+    let cachedRect: DOMRect | null = null;
+    let cachedCircle = { cx: 0, cy: 0, r: 0 };
+    let boundsDirty = true;
+
+    const refreshCachedBounds = () => {
+      if (!domEl || !cameraRef.current) return;
+      const rect = domEl.getBoundingClientRect();
+      cachedRect = rect;
+      tempVec3.set(0, 0.28, 0);
+      tempVec3.project(cameraRef.current);
+      const cx = rect.left + (tempVec3.x * 0.5 + 0.5) * rect.width;
+      const cy = rect.top + (-tempVec3.y * 0.5 + 0.5) * rect.height;
+
+      tempEdge.set(1.22, 0.28, 0);
+      tempEdge.project(cameraRef.current);
+      const edgeX = rect.left + (tempEdge.x * 0.5 + 0.5) * rect.width;
+      cachedCircle = { cx, cy, r: Math.abs(edgeX - cx) };
+      boundsDirty = false;
+    };
+
+    const markBoundsDirty = () => { boundsDirty = true; };
+
     let resizeRafId: number | null = null;
     let lastRenderW = 0;
     let lastRenderH = 0;
     const handleResize = () => {
+      boundsDirty = true;
       if (resizeRafId !== null) cancelAnimationFrame(resizeRafId);
       resizeRafId = requestAnimationFrame(() => {
         if (!canvasMountRef.current || !rendererRef.current || !cameraRef.current) return;
         const w = canvasMountRef.current.clientWidth || window.innerWidth;
         const h = canvasMountRef.current.clientHeight || window.innerHeight;
-        if (Math.abs(w - lastRenderW) < 3 && Math.abs(h - lastRenderH) < 3) return;
+        if (Math.abs(w - lastRenderW) < 3 && Math.abs(h - lastRenderH) < 3) {
+          refreshCachedBounds();
+          return;
+        }
         lastRenderW = w;
         lastRenderH = h;
         resetIdle();
@@ -1151,91 +1245,85 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         cam.position.y = camConfig.y;
         cam.updateProjectionMatrix();
         rendererRef.current.setSize(w, h);
+        refreshCachedBounds();
       });
     };
 
     window.addEventListener('resize', handleResize, { passive: true });
+    window.addEventListener('scroll', markBoundsDirty, { passive: true });
+    refreshCachedBounds();
 
-    // Precise CD Circle Detection:
-    // Calculates the exact 2D projected screen circle of the active CD disc.
-    // Returns true ONLY when cursor is on or inside the circular CD disc!
-    // Returns false when cursor is outside the CD's circle (above, below, left, right, info panel, or empty space),
-    // allowing the webpage to scroll down/up naturally without interception!
-    const tempVec3 = new THREE.Vector3();
-    const tempEdge = new THREE.Vector3();
-
-    const raycaster = new THREE.Raycaster();
-    const mouseVector = new THREE.Vector2();
-
-    // Precise CD Detection:
-    // Returns true ONLY when cursor is actually ON the CD (center circular disc or any visible side disc).
-    // Returns false when cursor is OUTSIDE the CD, allowing natural webpage scrolling!
-    const checkIsOverCd = (clientX: number, clientY: number): boolean => {
+    const checkIsOverCd = (clientX: number, clientY: number, allowMeshRaytest = true): boolean => {
       if (!domEl || !cameraRef.current) return false;
-      const rect = domEl.getBoundingClientRect();
-      if (rect.bottom <= 50 || rect.top >= window.innerHeight - 50) return false;
+      if (boundsDirty || !cachedRect) refreshCachedBounds();
+      const rect = cachedRect;
+      if (!rect || rect.bottom <= 50 || rect.top >= window.innerHeight - 50) return false;
       if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return false;
 
-      // 1. Precise center CD circle: exact projected 2D disc
-      tempVec3.set(0, 0.28, 0);
-      tempVec3.project(cameraRef.current);
-      const centerScreenX = rect.left + (tempVec3.x * 0.5 + 0.5) * rect.width;
-      const centerScreenY = rect.top + (-tempVec3.y * 0.5 + 0.5) * rect.height;
-
-      tempEdge.set(1.22, 0.28, 0);
-      tempEdge.project(cameraRef.current);
-      const edgeScreenX = rect.left + (tempEdge.x * 0.5 + 0.5) * rect.width;
-      const cdRadiusPx = Math.abs(edgeScreenX - centerScreenX);
-
-      const dx = clientX - centerScreenX;
-      const dy = clientY - centerScreenY;
-      if (Math.hypot(dx, dy) <= cdRadiusPx) {
+      if (Math.hypot(clientX - cachedCircle.cx, clientY - cachedCircle.cy) <= cachedCircle.r) {
         return true;
       }
 
-      // 2. Exact 3D mesh hit test for visible side discs
-      if (galleryGroupRef.current && cameraRef.current) {
+      if (allowMeshRaytest && galleryGroupRef.current && cameraRef.current) {
         mouseVector.x = ((clientX - rect.left) / rect.width) * 2 - 1;
         mouseVector.y = -((clientY - rect.top) / rect.height) * 2 + 1;
         raycaster.setFromCamera(mouseVector, cameraRef.current);
         const hits = raycaster.intersectObjects(galleryGroupRef.current.children, true);
-        if (hits.length > 0) {
-          return true;
-        }
+        if (hits.length > 0) return true;
       }
 
       return false;
     };
 
-    const handleMouseMove = (e: MouseEvent) => {
-      if (document.hidden || document.body.style.overflow === 'hidden' || !isGalleryVisible) return;
-      if (window.matchMedia('(pointer: coarse)').matches) return;
-      resetIdle();
-      const nx = (e.clientX / window.innerWidth) * 2 - 1;
-      const ny = (e.clientY / window.innerHeight) * 2 - 1;
-      mousePosRef.current = { x: nx, y: ny };
-      targetTiltRef.current = {
-        x: -0.15 - ny * 0.12,
-        y: nx * 0.16
-      };
+    let mouseRafId: number | null = null;
+    let lastMouseClientX = 0;
+    let lastMouseClientY = 0;
+    let lastCursorStyle = '';
 
-      if (!isDraggingRef.current && domEl) {
-        const isOver = checkIsOverCd(e.clientX, e.clientY);
-        domEl.style.cursor = isOver ? 'grab' : 'default';
+    const setCanvasCursor = (next: string) => {
+      if (domEl && lastCursorStyle !== next) {
+        lastCursorStyle = next;
+        domEl.style.cursor = next;
       }
     };
 
-    window.addEventListener('mousemove', handleMouseMove, { passive: true });
+    const handleMouseMove = (e: MouseEvent) => {
+      if (prefersReducedMotion || document.hidden || document.body.style.overflow === 'hidden' || !isGalleryVisible) return;
+      if (window.matchMedia('(pointer: coarse)').matches) return;
+      lastMouseClientX = e.clientX;
+      lastMouseClientY = e.clientY;
+      if (mouseRafId !== null) return;
 
-    // Precise Cursor-Aware Scrolling:
-    // Strictly advances ONE disc per scroll gesture, absorbing high-force momentum or rapid trackpad flings.
+      mouseRafId = requestAnimationFrame(() => {
+        mouseRafId = null;
+        if (document.hidden || !isGalleryVisible) return;
+        resetIdle();
+        const nx = (lastMouseClientX / (window.innerWidth || 1)) * 2 - 1;
+        const ny = (lastMouseClientY / (window.innerHeight || 1)) * 2 - 1;
+        mousePosRef.current = { x: nx, y: ny };
+        targetTiltRef.current = {
+          x: -0.15 - ny * 0.12,
+          y: nx * 0.16
+        };
+
+        if (!isDraggingRef.current) {
+          const isOver = checkIsOverCd(lastMouseClientX, lastMouseClientY, true);
+          setCanvasCursor(isOver ? 'grab' : 'default');
+        }
+      });
+    };
+
+    const heroContainer = (containerRef.current || domEl) as HTMLElement;
+    heroContainer.addEventListener('mousemove', handleMouseMove, { passive: true });
+
+    // Precise Cursor-Aware Scrolling scoped strictly to the hero container (never blocking rest of page):
+    // Strictly advances ONE disc per scroll gesture, normalizing pixel/line/page wheel units across OS/trackpads.
     let isGestureLocked = false;
     let wheelDeltaAccumulator = 0;
-    let gestureIdleTimer: any = null;
+    let gestureIdleTimer: ReturnType<typeof setTimeout> | null = null;
     let lastScrollDirection = 0;
 
     const handleWheel = (e: WheelEvent) => {
-      // If any modal, dialog, or overlay is open on the page, DO NOT INTERCEPT WHEEL!
       if (
         document.body.style.overflow === 'hidden' ||
         document.getElementById('modalCard') ||
@@ -1243,48 +1331,41 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         document.querySelector('.header-motion-search-overlay.open') ||
         document.querySelector('.trailer-lightbox') ||
         document.querySelector('[role="dialog"]') ||
-        (e.target as HTMLElement)?.closest('#modalCard, #modalBackdrop, .header-motion-search-overlay, .trailer-lightbox, [role="dialog"]')
+        (e.target as HTMLElement)?.closest('#modalCard, #modalBackdrop, .header-motion-search-overlay, .trailer-lightbox, [role="dialog"], .a24-index-drawer')
       ) {
         return;
       }
 
-      const isOverCd = checkIsOverCd(e.clientX, e.clientY);
-
-      // If cursor is outside the CD carousel zone, do NOT intercept -> natural page scroll!
-      if (!isOverCd) {
+      // Only intercept wheel events when pointer is directly on a CD; otherwise let native/Lenis scroll pass through
+      if (!checkIsOverCd(e.clientX, e.clientY, true)) {
         return;
       }
 
-      // Cursor is ON or INSIDE the CD carousel -> prevent page scroll and step the CDs one by one
       e.preventDefault();
       e.stopPropagation();
-      e.stopImmediatePropagation();
       resetIdle();
 
       let delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
       if (e.deltaMode === 1) {
-        delta *= 28; // Normalize Firefox DOM_DELTA_LINE
+        delta *= 28; // Normalize DOM_DELTA_LINE (Firefox / older browsers)
       } else if (e.deltaMode === 2) {
-        delta *= 400; // Normalize DOM_DELTA_PAGE
+        delta *= (window.innerHeight || 600) * 0.5; // Normalize DOM_DELTA_PAGE
       }
       if (Math.abs(delta) < 1.0) return;
 
       const direction = delta > 0 ? 1 : -1;
 
-      // Gesture idle timer: 120ms without wheel ticks means user lifted finger / ended the scroll stroke
-      clearTimeout(gestureIdleTimer);
+      if (gestureIdleTimer) clearTimeout(gestureIdleTimer);
       gestureIdleTimer = setTimeout(() => {
         isGestureLocked = false;
         wheelDeltaAccumulator = 0;
       }, 120);
 
-      // If user clearly reversed scroll direction, allow immediate direction reversal
       if (isGestureLocked && direction !== lastScrollDirection && Math.abs(delta) > 8) {
         isGestureLocked = false;
         wheelDeltaAccumulator = 0;
       }
 
-      // If locked from advancing a disc OR currently gliding to the next CD, drop trailing momentum!
       if (isGestureLocked || isAnimatingRef.current) {
         return;
       }
@@ -1307,24 +1388,31 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       }
     };
 
-    window.addEventListener('wheel', handleWheel, { passive: false, capture: true });
+    heroContainer.addEventListener('wheel', handleWheel, { passive: false });
 
-    // Unified Drag / Swipe Interaction (Mouse, Touch, Stylus across Desktop, Tablets & Mobile)
+    // Unified Drag / Swipe Interaction (Mouse drag + passive Touch swipe without trapping iOS/Android vertical scroll)
     let pointerStartX = 0;
     let pointerStartY = 0;
     let pointerStartTime = 0;
+    let activePointerId: number | null = null;
+    let activePointerType = 'mouse';
     let pointerDirection: 'none' | 'horizontal' | 'vertical' = 'none';
+    let dragResetTimer: ReturnType<typeof setTimeout> | null = null;
 
     const handlePointerDown = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
       if (
         document.body.style.overflow === 'hidden' ||
         document.getElementById('modalCard') ||
         document.querySelector('.header-motion-search-overlay.open') ||
-        document.querySelector('.trailer-lightbox')
+        document.querySelector('.trailer-lightbox') ||
+        (e.target as HTMLElement)?.closest('.a24-index-drawer, .a24-experience-info button, .a24-experience-info a, .a24-carousel-controls button, .a24-hero-top button')
       ) {
         return;
       }
       resetIdle();
+      activePointerId = e.pointerId;
+      activePointerType = e.pointerType || 'mouse';
       isDraggingRef.current = true;
       hasDraggedRef.current = false;
       pointerStartX = e.clientX;
@@ -1335,7 +1423,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     };
 
     const handlePointerMove = (e: PointerEvent) => {
-      if (!isDraggingRef.current) return;
+      if (!isDraggingRef.current || (activePointerId !== null && e.pointerId !== activePointerId)) return;
       resetIdle();
       const dx = e.clientX - pointerStartX;
       const dy = e.clientY - pointerStartY;
@@ -1344,22 +1432,23 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
 
       if (pointerDirection === 'none') {
         if (absDy > 10 && absDy > absDx) {
-          // Vertical page scroll -> release drag immediately so browser handles natural scroll
+          // Release immediately so browser compositor handles vertical page scroll natively
           pointerDirection = 'vertical';
           isDraggingRef.current = false;
           hasDraggedRef.current = false;
+          activePointerId = null;
           return;
-        } else if (absDx > 7 && absDx > absDy) {
+        } else if (absDx > 8 && absDx > absDy) {
           pointerDirection = 'horizontal';
           hasDraggedRef.current = true;
           gsap.killTweensOf(animStateRef.current);
-          if (domEl) domEl.style.cursor = 'grabbing';
+          if (activePointerType === 'mouse') setCanvasCursor('grabbing');
         }
       }
 
       if (pointerDirection === 'horizontal') {
-        if (e.cancelable) e.preventDefault();
-        // Damped horizontal CD scrub locked strictly to one-disc range (±1.0) for calm 1-by-1 control
+        // Never preventDefault on touch gestures so native compositor scroll momentum is never trapped on mobile/tablet
+        if (activePointerType === 'mouse' && e.cancelable) e.preventDefault();
         const screenFactor = Math.max(340, Math.min(window.innerWidth, 560));
         const rawScrub = -dx / (screenFactor * 0.75);
         const clampedScrub = Math.max(-1.0, Math.min(1.0, rawScrub));
@@ -1369,64 +1458,61 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       }
     };
 
-    const handlePointerUp = (e: PointerEvent) => {
+    const finishDrag = (endX?: number) => {
       if (!isDraggingRef.current && pointerDirection !== 'horizontal') return;
       resetIdle();
       isDraggingRef.current = false;
-      if (domEl) domEl.style.cursor = 'grab';
+      activePointerId = null;
+      if (activePointerType === 'mouse') setCanvasCursor('grab');
 
-      if (pointerDirection === 'horizontal' && hasDraggedRef.current) {
+      if (pointerDirection === 'horizontal' && hasDraggedRef.current && typeof endX === 'number') {
         const elapsed = Math.max(1, performance.now() - pointerStartTime);
-        const dx = e.clientX - pointerStartX;
+        const dx = endX - pointerStartX;
         const vx = dx / elapsed;
 
-        // Strictly advance ONE disc at a time (forward or backward) smoothly
         const baseIndex = Math.round(startProgressRef.current);
         let targetIndex = baseIndex;
         if (Math.abs(vx) > 0.14 || Math.abs(dx) > 22) {
-          const step = dx < 0 ? 1 : -1;
-          targetIndex = baseIndex + step;
+          targetIndex = baseIndex + (dx < 0 ? 1 : -1);
         }
 
         const total = filmsRef.current.length || 1;
         targetIndex = Math.max(0, Math.min(total - 1, targetIndex));
         glideToIndex(targetIndex);
-
-        setTimeout(() => {
-          hasDraggedRef.current = false;
-        }, 60);
+      } else if (pointerDirection === 'horizontal') {
+        glideToIndex(Math.round(animStateRef.current.progress));
       }
-      pointerDirection = 'none';
-    };
 
-    const handlePointerCancel = () => {
-      if (!isDraggingRef.current) return;
-      isDraggingRef.current = false;
-      if (domEl) domEl.style.cursor = 'grab';
-      const nearest = Math.round(animStateRef.current.progress);
-      glideToIndex(nearest);
-      setTimeout(() => {
+      if (dragResetTimer) clearTimeout(dragResetTimer);
+      dragResetTimer = setTimeout(() => {
         hasDraggedRef.current = false;
       }, 60);
       pointerDirection = 'none';
     };
 
-    const heroContainer = (containerRef.current || domEl) as HTMLElement;
-    heroContainer.addEventListener('pointerdown', handlePointerDown);
-    window.addEventListener('pointermove', handlePointerMove);
-    window.addEventListener('pointerup', handlePointerUp);
-    window.addEventListener('pointercancel', handlePointerCancel);
+    const handlePointerUp = (e: PointerEvent) => {
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
+      finishDrag(e.clientX);
+    };
 
-    
+    const handlePointerCancel = (e: PointerEvent) => {
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
+      finishDrag();
+    };
+
+    heroContainer.addEventListener('pointerdown', handlePointerDown);
+    window.addEventListener('pointermove', handlePointerMove, { passive: true });
+    window.addEventListener('pointerup', handlePointerUp, { passive: true });
+    window.addEventListener('pointercancel', handlePointerCancel, { passive: true });
 
     const handleClick = (e: MouseEvent) => {
-      // If user dragged/scrubbed the carousel, do not treat as a spin click
       if (hasDraggedRef.current) {
         hasDraggedRef.current = false;
         return;
       }
 
-      const rect = domEl.getBoundingClientRect();
+      refreshCachedBounds();
+      const rect = cachedRect || domEl.getBoundingClientRect();
       mouseVector.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       mouseVector.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
@@ -1438,7 +1524,6 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       let targetIndex: number | null = null;
 
       if (intersects.length > 0) {
-        // Find ancestor group with userData
         let obj: THREE.Object3D | null = intersects[0].object;
         while (obj && !obj.userData?.film && obj.parent) {
           obj = obj.parent;
@@ -1451,8 +1536,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         }
       }
 
-      // Fallback: projected circle bounds check
-      if (!targetFilm && checkIsOverCd(e.clientX, e.clientY)) {
+      if (!targetFilm && checkIsOverCd(e.clientX, e.clientY, false)) {
         const curIdx = activeIndexRef.current;
         targetIndex = curIdx;
         targetDiscGroup = discsRef.current[curIdx] || null;
@@ -1464,12 +1548,10 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         const discToSpin = targetDiscGroup || discsRef.current[resolvedIdx];
         const filmToPlay = targetFilm;
 
-        // If clicking a side CD, glide it to active center while it spins
         if (targetIndex !== null && targetIndex !== activeIndexRef.current) {
           glideToIndex(targetIndex);
         }
 
-        // 1. One full 360-degree rotation for every CD clicked, and AFTER rotation completes, play the trailer!
         if (discToSpin) {
           triggerSpinRef.current(targetFilm, discToSpin, resolvedIdx, () => {
             setSelectedFilmForTrailer(filmToPlay);
@@ -1484,8 +1566,10 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
 
     domEl.addEventListener('click', handleClick);
 
-    // Keyboard navigation
     const handleKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target as HTMLElement)?.isContentEditable) return;
+      if (document.body.style.overflow === 'hidden' || document.querySelector('[role="dialog"]')) return;
       if (e.key === 'ArrowRight') {
         handleNext();
       } else if (e.key === 'ArrowLeft') {
@@ -1495,21 +1579,23 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
 
     window.addEventListener('keydown', handleKeyDown);
 
-    // Cleanup on unmount
     return () => {
       galleryObserver?.disconnect();
       cancelAnimationFrame(reqId);
       if (resizeRafId !== null) cancelAnimationFrame(resizeRafId);
+      if (mouseRafId !== null) cancelAnimationFrame(mouseRafId);
+      if (gestureIdleTimer) clearTimeout(gestureIdleTimer);
+      if (dragResetTimer) clearTimeout(dragResetTimer);
       window.removeEventListener('resize', handleResize);
-      window.removeEventListener('mousemove', handleMouseMove);
-      const heroContainer = (containerRef.current || domEl) as HTMLElement;
+      window.removeEventListener('scroll', markBoundsDirty);
+      heroContainer.removeEventListener('mousemove', handleMouseMove);
+      heroContainer.removeEventListener('wheel', handleWheel);
       heroContainer.removeEventListener('pointerdown', handlePointerDown);
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerCancel);
       domEl.removeEventListener('click', handleClick);
       window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('wheel', handleWheel, { capture: true });
 
       if (mount.contains(domEl)) {
         mount.removeChild(domEl);
@@ -1614,7 +1700,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
                         display: 'inline-block'
                       }}
                     />
-                    {computeReleaseStatus(activeFilm.releaseDate, getDeviceToday()) || activeFilm.releaseStatus || activeFilm.status}
+                    {computeReleaseStatus(activeFilm.releaseDate, getDeviceToday()) || 'Not currently showing'}
                   </p>
                 </div>
 
@@ -1718,7 +1804,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
           </button>
         </div>
 
-        <div className="a24-index-list">
+        <div className="a24-index-list" data-lenis-prevent>
           {films.map((film, idx) => (
             <button
               key={film.id}

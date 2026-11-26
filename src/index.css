@@ -86,11 +86,12 @@ img, video {
 
 /* ── Viewport Scaling & Global Overflow Containment ── */
 html {
-  scrollbar-gutter: stable;
+  margin: 0;
+  padding: 0;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   overflow-x: clip;
-  max-width: 100vw;
+  max-width: 100%;
   width: 100%;
   scroll-behavior: auto !important; /* Let LS handle smooth scroll, not the browser */
 }
@@ -99,6 +100,8 @@ html {
 }
 
 body {
+  margin: 0;
+  padding: 0;
   background: var(--bg);
   color: var(--cream);
   font-family: var(--font-body);
@@ -107,7 +110,7 @@ body {
   font-weight: 400;
   overflow-x: clip;
   width: 100%;
-  max-width: 100vw;
+  max-width: 100%;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
@@ -298,15 +301,4 @@ mark { background: var(--blue); color: #fff; padding: 0 4px; border-radius: 3px;
     scroll-behavior: auto !important;
   }
   .reveal { opacity: 1 !important; transform: none !important; }
-}
-
-@keyframes shimmer-wave {
-  0%, 100% {
-    transform: translateZ(0) scale(1) rotateY(0);
-    color: var(--base-color, #ffffff);
-  }
-  50% {
-    transform: translateZ(var(--z-distance, 0)) scale(var(--scale-distance, 1)) rotateY(var(--rotate-y-distance, 0));
-    color: var(--base-gradient-color, #a8a8a8);
-  }
 }

@@ -7,7 +7,7 @@ export interface ScrollAreaProps extends React.HTMLAttributes<HTMLDivElement> {
 }
 
 export function ScrollArea({
-  type,
+  type: _type,
   className = "",
   children,
   style,
@@ -15,9 +15,12 @@ export function ScrollArea({
 }: ScrollAreaProps) {
   return (
     <div
+      data-lenis-prevent
       className={`overflow-y-auto ${className}`}
       style={{
         overflowY: "auto",
+        WebkitOverflowScrolling: "touch",
+        overscrollBehavior: "contain",
         scrollbarWidth: "thin",
         ...style,
       }}

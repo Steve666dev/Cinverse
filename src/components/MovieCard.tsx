@@ -9,33 +9,49 @@ interface MovieCardProps {
   movie: Movie;
   onClick: () => void;
   isHidden?: boolean;
+  priority?: boolean;
 }
 
 // Global in-memory set of loaded image URLs to guarantee 0ms instant display across all reels
 const globalLoadedPosters = new Set<string>();
 
-const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false }) => {
+const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false, priority = false }) => {
   const { watchlist, toggleWatch } = useWatchlist();
   const isSaved = watchlist.has(movie.id);
   const cardRef = useRef<HTMLDivElement>(null);
+  const hoverRectRef = useRef<DOMRect | null>(null);
+  const hoverRafRef = useRef<number | null>(null);
   const [isClicked, setIsClicked] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (hoverRafRef.current !== null) cancelAnimationFrame(hoverRafRef.current);
+    };
+  }, []);
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (!cardRef.current || (typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches)) return;
-    const rect = cardRef.current.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
-    
-    const centerX = rect.width / 2;
-    const centerY = rect.height / 2;
-    
-    const tiltX = (y - centerY) / 8;
-    const tiltY = (centerX - x) / 8;
-
-    cardRef.current.style.transform = `perspective(1000px) rotateX(${tiltX}deg) rotateY(${tiltY}deg) scale3d(1.02, 1.02, 1.02)`;
+    const { clientX, clientY } = e;
+    if (hoverRafRef.current !== null) return;
+    hoverRafRef.current = requestAnimationFrame(() => {
+      hoverRafRef.current = null;
+      const el = cardRef.current;
+      if (!el) return;
+      const rect = hoverRectRef.current || (hoverRectRef.current = el.getBoundingClientRect());
+      const centerX = rect.width / 2;
+      const centerY = rect.height / 2;
+      const tiltX = ((clientY - rect.top) - centerY) / 8;
+      const tiltY = (centerX - (clientX - rect.left)) / 8;
+      el.style.transform = `perspective(1000px) rotateX(${tiltX}deg) rotateY(${tiltY}deg) scale3d(1.02, 1.02, 1.02)`;
+    });
   };
 
   const handleMouseOut = () => {
+    hoverRectRef.current = null;
+    if (hoverRafRef.current !== null) {
+      cancelAnimationFrame(hoverRafRef.current);
+      hoverRafRef.current = null;
+    }
     if (cardRef.current) {
       cardRef.current.style.transform = 'perspective(1000px) rotateX(0deg) rotateY(0deg) scale3d(1, 1, 1)';
     }
@@ -161,9 +177,12 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false 
             ref={handleImgRef}
             src={currentSrc} 
             alt={movie.t} 
+            width={200}
+            height={300}
             className={`poster-img ${isLoaded ? 'loaded' : 'loading'}`}
-            loading="eager"
-            decoding="auto"
+            loading={priority ? 'eager' : 'lazy'}
+            decoding="async"
+            draggable={false}
             referrerPolicy="no-referrer"
             onLoad={handleLoadSuccess}
             onError={handleImgError}
