@@ -1,18 +1,7 @@
 import type { Movie, CastMember, ActorDetails, WatchProvider, Review } from '../types';
-import CryptoJS from 'crypto-js';
 
 // ─── API Config ───────────────────────────────────────────────────────────────
-const SECRET = 'CINEMATIX_SECURE_KEY_2026';
-const decryptKey = (encrypted: string) => {
-  try {
-    const bytes = CryptoJS.AES.decrypt(encrypted, SECRET);
-    return bytes.toString(CryptoJS.enc.Utf8);
-  } catch {
-    return '';
-  }
-};
-
-const OMDB_KEY = import.meta.env.VITE_OMDB_API_KEY || (import.meta.env.VITE_OMDB_API_KEY_ENC ? decryptKey(import.meta.env.VITE_OMDB_API_KEY_ENC) : '');
+const OMDB_KEY = import.meta.env.VITE_OMDB_API_KEY || '';
 const OMDB_URL = 'https://www.omdbapi.com/';
 
 export const TMDB_KEY = import.meta.env.VITE_TMDB_API_KEY || '';

@@ -58,3 +58,7 @@ test_index_loaded.mjs
 test_perfect_render.mjs
 verify_*.js
 verify_*.mjs
+
+# Private user feedback data (never commit)
+data/cache/user_feedback.json
+public/data/cache/user_feedback.json
