@@ -22,6 +22,8 @@ import {
 } from './cloudflareSecurity.js';
 import { CircuitBreaker, fetchWithFullJitterRetry } from './circuitBreaker.js';
 import { enrichMoviesWithLiveImdb, fetchLiveImdbRating, fetchBatchLiveImdbRatings } from './imdbLiveService.js';
+import tmdbProxyHandler from '../api/tmdb.js';
+import omdbProxyHandler from '../api/omdb.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -866,6 +868,9 @@ app.post('/api/feedback', express.json(), (req, res) => {
     return res.status(500).json({ ok: false, error: err.message });
   }
 });
+
+app.get('/api/tmdb', (req, res) => tmdbProxyHandler(req, res));
+app.get('/api/omdb', (req, res) => omdbProxyHandler(req, res));
 
 /**
  * Health check endpoint with Cloudflare provenance & Google Cloud production observability telemetry (Question 8)

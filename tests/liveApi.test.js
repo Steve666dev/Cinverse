@@ -3,6 +3,8 @@ import { getReleaseStatus } from '../server/verifyMovie.js';
 import { formatImdbVotes } from '../server/imdbDataset.js';
 import moviesHandler from '../api/movies.js';
 import imdbRatingHandler from '../api/imdb-rating.js';
+import tmdbProxyHandler from '../api/tmdb.js';
+import omdbProxyHandler from '../api/omdb.js';
 
 describe('Live TMDB / OMDb Serverless Endpoints & Fallback Behavior', () => {
   const origTmdb = process.env.TMDB_KEY;
@@ -124,5 +126,60 @@ describe('Live TMDB / OMDb Serverless Endpoints & Fallback Behavior', () => {
     expect(fbRes.body.ok).toBe(true);
     expect(fbRes.body.fallback).toBe(true);
     expect(parseFloat(fbRes.body.rating)).toBeGreaterThan(0);
+  });
+
+  it('api/tmdb enforces path allowlist, rejects non-GET, and strips client api_key', async () => {
+    process.env.TMDB_KEY = 'server_secret_tmdb';
+    let capturedUrl = '';
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      capturedUrl = String(url);
+      return new Response(JSON.stringify({ results: [] }), { status: 200 });
+    }));
+
+    const badPath = await invokeHandler(tmdbProxyHandler, { path: 'account/details' });
+    expect(badPath.statusCode).toBe(400);
+
+    const traversal = await invokeHandler(tmdbProxyHandler, { path: 'movie/123/../account' });
+    expect(traversal.statusCode).toBe(400);
+
+    let postStatus = 0;
+    await tmdbProxyHandler(
+      { method: 'POST', query: { path: 'discover/movie' } },
+      { setHeader: () => {}, status: (c) => { postStatus = c; return { json: () => {}, end: () => {} }; } }
+    );
+    expect(postStatus).toBe(405);
+
+    const okRes = await invokeHandler(tmdbProxyHandler, {
+      path: 'discover/movie',
+      api_key: 'CLIENT_EVIL_KEY',
+      page: '1'
+    });
+    expect(okRes.statusCode).toBe(200);
+    expect(capturedUrl).toContain('api_key=server_secret_tmdb');
+    expect(capturedUrl).not.toContain('CLIENT_EVIL_KEY');
+  });
+
+  it('api/omdb enforces i=/t=/y= allowlist and injects server OMDB_API_KEY', async () => {
+    process.env.OMDB_API_KEY = 'server_secret_omdb';
+    let capturedUrl = '';
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      capturedUrl = String(url);
+      return new Response(JSON.stringify({ Response: 'True', Title: 'Test' }), { status: 200 });
+    }));
+
+    const rejectSearch = await invokeHandler(omdbProxyHandler, { s: 'batman' });
+    expect(rejectSearch.statusCode).toBe(400);
+
+    const rejectBadId = await invokeHandler(omdbProxyHandler, { i: 'notanid' });
+    expect(rejectBadId.statusCode).toBe(400);
+
+    const okByTitle = await invokeHandler(omdbProxyHandler, {
+      t: 'Interstellar',
+      y: '2014',
+      apikey: 'CLIENT_EVIL_OMDB'
+    });
+    expect(okByTitle.statusCode).toBe(200);
+    expect(capturedUrl).toContain('apikey=server_secret_omdb');
+    expect(capturedUrl).not.toContain('CLIENT_EVIL_OMDB');
   });
 });

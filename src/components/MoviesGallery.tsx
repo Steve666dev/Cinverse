@@ -12,7 +12,7 @@ import {
   computeReleaseStatus,
   isInDisplayWindow
 } from '../utils/releaseStatus';
-import { TMDB_KEY, pickCleanTrailerKey, fetchLiveImdbRatingForMovie } from '../data/api';
+import { fetchLiveImdbRatingForMovie } from '../data/api';
 import { A24TrailerLightbox } from './A24TrailerLightbox';
 import { ChevronLeft, ChevronRight, Play, Info, List, ExternalLink } from 'lucide-react';
 
@@ -372,148 +372,6 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       return false;
     };
 
-    const fetchClientDirectTheatricalFilms = async (deviceToday: ReturnType<typeof getDeviceToday>): Promise<A24Film[]> => {
-      const tmdbKey = (import.meta.env.VITE_TMDB_API_KEY || TMDB_KEY || '').trim();
-      const omdbKey = (import.meta.env.VITE_OMDB_API_KEY || '').trim();
-
-      const todayYMD = { y: deviceToday.y, m: deviceToday.m, d: deviceToday.d };
-      const minDate = new Date(Date.UTC(todayYMD.y, todayYMD.m - 1, todayYMD.d - 20));
-      const maxDate = new Date(Date.UTC(todayYMD.y, todayYMD.m - 1, todayYMD.d + 45));
-
-      const pad = (n: number) => String(n).padStart(2, '0');
-      const fromDateStr = `${minDate.getUTCFullYear()}-${pad(minDate.getUTCMonth() + 1)}-${pad(minDate.getUTCDate())}`;
-      const toDateStr = `${maxDate.getUTCFullYear()}-${pad(maxDate.getUTCMonth() + 1)}-${pad(maxDate.getUTCDate())}`;
-
-      try {
-        const discoverUrl = `https://api.themoviedb.org/3/discover/movie?api_key=${tmdbKey}&region=IN&with_release_type=2|3&release_date.gte=${fromDateStr}&release_date.lte=${toDateStr}&sort_by=popularity.desc&page=1`;
-        const res = await fetch(discoverUrl).catch(() => null);
-        if (!res || !res.ok) return [];
-        const data = await res.json().catch(() => null);
-        if (!data || !Array.isArray(data.results)) return [];
-
-        const candidates = data.results.filter((m: any) => m && m.id && m.title && m.poster_path).slice(0, 16);
-
-        const resolvedMovies = await Promise.all(
-          candidates.map(async (candidate: any) => {
-            try {
-              const detailUrl = `https://api.themoviedb.org/3/movie/${candidate.id}?api_key=${tmdbKey}&append_to_response=release_dates,external_ids,credits,videos`;
-              const dRes = await fetch(detailUrl).catch(() => null);
-              if (!dRes || !dRes.ok) return null;
-              const tmdbMovie = await dRes.json().catch(() => null);
-              if (!tmdbMovie) return null;
-
-              const inReleases = tmdbMovie.release_dates?.results?.find((r: any) => r.iso_3166_1 === 'IN');
-              const inTheatrical = inReleases?.release_dates?.find((r: any) => (r.type === 2 || r.type === 3) && r.release_date);
-              const rawDateISO = inTheatrical?.release_date ? inTheatrical.release_date.slice(0, 10) : (tmdbMovie.release_date || candidate.release_date || '').slice(0, 10);
-              if (!rawDateISO) return null;
-
-              const status = computeReleaseStatus(rawDateISO, deviceToday);
-              if (!status) return null;
-
-              const imdbId = tmdbMovie.external_ids?.imdb_id;
-              const videos = tmdbMovie.videos?.results || [];
-              const trailerKey = pickCleanTrailerKey(videos) || (videos.find((v: any) => v.site === 'YouTube')?.key) || '';
-
-              const director = tmdbMovie.credits?.crew?.find((c: any) => c.job === 'Director')?.name || 'Director';
-              const starring = Array.isArray(tmdbMovie.credits?.cast)
-                ? tmdbMovie.credits.cast.slice(0, 4).map((c: any) => c.name)
-                : [];
-
-              let omdbRating: string | undefined = undefined;
-              let omdbVotes: string | undefined = undefined;
-              let runtime = tmdbMovie.runtime ? `${tmdbMovie.runtime} min` : undefined;
-              let genre = tmdbMovie.genres?.[0]?.name;
-
-              if (imdbId && /^tt\d{7,10}$/.test(imdbId)) {
-                // 1. Direct verified static cache resolution for zero latency
-                try {
-                  const staticRes = await fetch('/data/cache/imdb_ratings_live.json').catch(() => null);
-                  if (staticRes && staticRes.ok) {
-                    const cacheMap = await staticRes.json().catch(() => null);
-                    if (cacheMap && cacheMap[imdbId]) {
-                      omdbRating = cacheMap[imdbId].rating;
-                      omdbVotes = cacheMap[imdbId].votes;
-                    }
-                  }
-                } catch {}
-
-                // 2. Query OMDb API if key provided and not resolved yet
-                if (!omdbRating && omdbKey) {
-                  try {
-                    const oRes = await fetch(`https://www.omdbapi.com/?apikey=${omdbKey}&i=${imdbId}&plot=full`).catch(() => null);
-                    if (oRes && oRes.ok) {
-                      const omdb = await oRes.json().catch(() => null);
-                      if (omdb && omdb.Response !== 'False') {
-                        if (omdb.imdbRating && omdb.imdbRating !== 'N/A') omdbRating = omdb.imdbRating;
-                        if (omdb.imdbVotes && omdb.imdbVotes !== 'N/A') omdbVotes = omdb.imdbVotes;
-                        if (omdb.Runtime && omdb.Runtime !== 'N/A') runtime = omdb.Runtime;
-                        if (omdb.Genre && omdb.Genre !== 'N/A') genre = omdb.Genre;
-                      }
-                    }
-                  } catch {}
-                }
-
-                // 3. Fallback to serverless API endpoint
-                if (!omdbRating) {
-                  try {
-                    const lRes = await fetch(`/api/imdb-rating?id=${encodeURIComponent(imdbId)}`).catch(() => null);
-                    if (lRes && lRes.ok) {
-                      const lData = await lRes.json().catch(() => null);
-                      if (lData && lData.ok && lData.rating) {
-                        omdbRating = lData.rating;
-                        if (lData.votes) omdbVotes = lData.votes;
-                      }
-                    }
-                  } catch {}
-                }
-              }
-
-              const releaseYear = parseInt(rawDateISO.slice(0, 4), 10) || new Date().getFullYear();
-              const posterUrl = `https://image.tmdb.org/t/p/w780${tmdbMovie.poster_path || candidate.poster_path}`;
-
-              const film: A24Film = {
-                id: imdbId || String(tmdbMovie.id),
-                imdbId: imdbId || undefined,
-                title: tmdbMovie.title || candidate.title,
-                year: releaseYear,
-                releaseDate: rawDateISO,
-                rawDate: rawDateISO,
-                dateSource: 'TMDB (IN Theatrical)',
-                dateCountry: 'IN',
-                dateType: inTheatrical?.type || 3,
-                fetchedAt: new Date().toISOString(),
-                status,
-                releaseStatus: status,
-                director,
-                starring,
-                language: tmdbMovie.original_language || candidate.original_language || 'hi',
-                posterUrl,
-                discArtUrl: posterUrl,
-                rating: omdbRating ? parseFloat(omdbRating) : (tmdbMovie.vote_average ? parseFloat(tmdbMovie.vote_average.toFixed(1)) : 0),
-                imdbRating: omdbRating,
-                imdbVotes: omdbVotes,
-                overview: tmdbMovie.overview || candidate.overview || '',
-                runtime,
-                genre,
-                imdbUrl: imdbId ? `https://www.imdb.com/title/${imdbId}/` : undefined,
-                trailerUrl: trailerKey ? `https://www.youtube.com/watch?v=${trailerKey}` : undefined,
-                trailerYoutubeId: trailerKey,
-                popularity: tmdbMovie.popularity || candidate.popularity || 0,
-                countriesCount: Array.isArray(tmdbMovie.release_dates?.results) ? tmdbMovie.release_dates.results.length : 1,
-              };
-              return film;
-            } catch {
-              return null;
-            }
-          })
-        );
-
-        return resolvedMovies.filter((f): f is A24Film => f !== null);
-      } catch {
-        return [];
-      }
-    };
-
     let isRefreshing = false;
     let lastRefreshAt = 0;
     const REFRESH_DEBOUNCE_MS = 15000;
@@ -551,20 +409,6 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
           }
         } catch (err) {
           console.warn('/api/movies backend unreachable:', err);
-        }
-
-        // 2. Fallback: client-side dynamic TMDB discovery (only when key is configured)
-        try {
-          const directFilms = await fetchClientDirectTheatricalFilms(deviceToday);
-          if (!isCancelled && directFilms.length > 0) {
-            const applied = applyFilmList(directFilms, deviceToday);
-            if (applied) {
-              setIsApiLoading(false);
-              return;
-            }
-          }
-        } catch (err) {
-          console.warn('Client direct TMDB discovery:', err);
         }
 
         if (!isCancelled && filmsRef.current.length === 0) {
