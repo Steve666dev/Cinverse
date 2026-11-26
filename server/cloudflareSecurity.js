@@ -24,22 +24,25 @@ setInterval(() => {
 }, CLEANUP_INTERVAL).unref();
 
 /**
- * Resolves real client IP using Cloudflare headers when available
+ * Resolves real client IP strictly from Express req.ip (with explicit trust proxy hop count).
+ * Never trusts client-spoofable headers like cf-connecting-ip or raw x-forwarded-for.
  */
 export function getClientIp(req) {
-  const cfIp = req.headers['cf-connecting-ip'];
-  if (cfIp && typeof cfIp === 'string') return cfIp.trim();
-
-  const trueClientIp = req.headers['true-client-ip'];
-  if (trueClientIp && typeof trueClientIp === 'string') return trueClientIp.trim();
-
-  const forwarded = req.headers['x-forwarded-for'];
-  if (forwarded && typeof forwarded === 'string') {
-    return forwarded.split(',')[0].trim();
-  }
-
   return req.ip || req.socket?.remoteAddress || '127.0.0.1';
 }
+
+export const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://api.fontshare.com",
+  "font-src 'self' https://fonts.gstatic.com https://cdn.fontshare.com",
+  "img-src 'self' data: blob: https://image.tmdb.org https://wsrv.nl https://i.ytimg.com https://m.media-amazon.com",
+  "frame-src https://www.youtube-nocookie.com https://www.youtube.com",
+  "connect-src 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'"
+].join('; ');
 
 /**
  * Cloudflare Edge Security Headers Middleware
@@ -57,27 +60,10 @@ export function cloudflareHeadersMiddleware(req, res, next) {
   // Security Headers
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-  res.setHeader('X-XSS-Protection', '1; mode=block');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
   res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
-
-  // Content Security Policy (allows self, TMDB CDN, Amazon/IMDb images, YouTube embeds, and Fontshare/Google fonts)
-  res.setHeader(
-    'Content-Security-Policy',
-    [
-      "default-src 'self'",
-      "script-src 'self' 'unsafe-inline'",
-      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://api.fontshare.com",
-      "font-src 'self' https://fonts.gstatic.com https://cdn.fontshare.com",
-      "img-src 'self' data: blob: https: https://wsrv.nl https://images.weserv.nl https://image.tmdb.org https://m.media-amazon.com https://ia.media-imdb.com https://i.ytimg.com",
-      "frame-src 'self' https://www.youtube.com https://www.youtube-nocookie.com",
-      "connect-src 'self' https://api.themoviedb.org https://www.omdbapi.com http://localhost:* ws://localhost:*",
-      "object-src 'none'",
-      "base-uri 'self'",
-      "form-action 'self'"
-    ].join('; ')
-  );
+  res.setHeader('Content-Security-Policy', CONTENT_SECURITY_POLICY);
 
   next();
 }
@@ -91,7 +77,7 @@ export function botSafeguardMiddleware(req, res, next) {
   // Signature list of automated attack tools and vulnerability scanners
   const badBots = [
     'sqlmap', 'nikto', 'acunetix', 'masscan', 'nmap', 'zgrab',
-    'wprecon', 'dirbuster', 'gobuster', 'fuzz', 'qualys', 'nessus'
+    'wprecon', 'dirbuster', 'gobuster', 'qualys', 'nessus'
   ];
 
   for (const bot of badBots) {

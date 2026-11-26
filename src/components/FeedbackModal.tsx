@@ -18,6 +18,7 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
   const [description, setDescription] = useState('');
   const [submitted, setSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   // Trigger side cannons confetti effect on submit
   const triggerSideCannons = () => {
@@ -52,39 +53,47 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
     frame();
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email.trim() || !subject.trim() || !description.trim()) return;
 
+    setSubmitError(null);
     setIsSubmitting(true);
 
+    // Save local draft so user doesn't lose text if offline or server fails
     try {
-      const stored = JSON.parse(localStorage.getItem('cineverse_feedback') || '[]');
+      const stored = JSON.parse(localStorage.getItem('cineverse_feedback_drafts') || '[]');
       stored.unshift({
         email: email.trim(),
         subject: subject.trim(),
         description: description.trim(),
         timestamp: new Date().toISOString()
       });
-      localStorage.setItem('cineverse_feedback', JSON.stringify(stored));
+      localStorage.setItem('cineverse_feedback_drafts', JSON.stringify(stored.slice(0, 10)));
     } catch {}
 
-    fetch('/api/feedback', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: email.trim(),
-        subject: subject.trim(),
-        description: description.trim()
-      })
-    }).catch(() => {});
-
-    triggerSideCannons();
-
-    setTimeout(() => {
+    try {
+      const res = await fetch('/api/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: email.trim(),
+          subject: subject.trim(),
+          description: description.trim()
+        })
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.ok === true) {
+        triggerSideCannons();
+        setSubmitted(true);
+      } else {
+        setSubmitError(data?.error || 'Could not send feedback right now. Please try again later.');
+      }
+    } catch {
+      setSubmitError('Network error while sending feedback. Your draft was saved locally.');
+    } finally {
       setIsSubmitting(false);
-      setSubmitted(true);
-    }, 250);
+    }
   };
 
   return (
@@ -336,6 +345,24 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
                 onBlur={(e) => (e.target.style.borderColor = '#2e2e2e')}
               />
             </div>
+
+            {submitError && (
+              <div
+                role="alert"
+                style={{
+                  fontSize: '12px',
+                  lineHeight: 1.45,
+                  color: '#fca5a5',
+                  background: 'rgba(127, 29, 29, 0.35)',
+                  border: '1px solid rgba(248, 113, 113, 0.45)',
+                  borderRadius: '8px',
+                  padding: '9px 12px',
+                  fontFamily: COMMON_FONT
+                }}
+              >
+                {submitError}
+              </div>
+            )}
 
             {/* Submit Button */}
             <div style={{ paddingTop: '4px' }}>

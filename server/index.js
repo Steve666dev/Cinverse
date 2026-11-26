@@ -3,6 +3,7 @@ import cors from 'cors';
 import dotenv from 'dotenv';
 import path from 'path';
 import fs from 'fs';
+import os from 'node:os';
 import { fileURLToPath } from 'url';
 import cron from 'node-cron';
 import {
@@ -14,7 +15,6 @@ import {
   toDayNumber
 } from './verifyMovie.js';
 import {
-  getClientIp,
   cloudflareHeadersMiddleware,
   botSafeguardMiddleware,
   createRateLimiter,
@@ -22,6 +22,8 @@ import {
 } from './cloudflareSecurity.js';
 import { CircuitBreaker, fetchWithFullJitterRetry } from './circuitBreaker.js';
 import { enrichMoviesWithLiveImdb, fetchLiveImdbRating, fetchBatchLiveImdbRatings } from './imdbLiveService.js';
+import { resolveTmdbTrailerId } from '../lib/trailer.js';
+import { validateFeedbackPayload } from '../lib/feedback.js';
 import tmdbProxyHandler from '../api/tmdb.js';
 import omdbProxyHandler from '../api/omdb.js';
 
@@ -46,7 +48,7 @@ const OMDB_KEY = process.env.OMDB_API_KEY || process.env.VITE_OMDB_API_KEY || ''
 
 // ── Cloudflare Edge Safeguards ──
 app.disable('x-powered-by');
-app.set('trust proxy', true);
+app.set('trust proxy', 1);
 
 // 1. Cloudflare Security Headers & Provenance
 app.use(cloudflareHeadersMiddleware);
@@ -79,11 +81,20 @@ const trailerLimiter = createRateLimiter({
   message: 'Trailer search rate limit exceeded. Protected by Cloudflare Safeguard.'
 });
 
-// 5. Hardened CORS & Request Limits
+// 5. Hardened CORS & Request Limits (explicit allowlist from ALLOWED_ORIGINS)
+const allowedOrigins = new Set(
+  (process.env.ALLOWED_ORIGINS || '')
+    .split(',')
+    .map((o) => o.trim())
+    .filter(Boolean)
+);
 app.use(cors({
-  origin: true,
-  methods: ['GET', 'HEAD', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'CF-Connecting-IP', 'CF-Ray', 'CF-IPCountry']
+  origin(origin, cb) {
+    if (!origin) return cb(null, false);
+    return cb(null, allowedOrigins.has(origin));
+  },
+  methods: ['GET', 'POST', 'HEAD', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'Accept']
 }));
 app.use(express.json({ limit: '10kb' }));
 
@@ -155,7 +166,7 @@ async function asyncPool(limit, array, iteratorFn) {
 }
 
 /**
- * Fast YouTube search scraper to resolve authentic official trailer ID when TMDB video results are empty
+ * Resolve official trailer YouTube key strictly via TMDB Videos API
  */
 async function fetchYoutubeTrailerId(title, year, tmdbId) {
   if (!title && !tmdbId) return null;
@@ -164,81 +175,11 @@ async function fetchYoutubeTrailerId(title, year, tmdbId) {
     return trailerCache.get(cacheKey);
   }
 
-  // 1. Ultra-fast authenticated TMDB Videos lookup (40-70ms, official, zero lag, zero scraping)
-  if (tmdbId && TMDB_KEY) {
-    try {
-      const tmdbUrl = `https://api.themoviedb.org/3/movie/${encodeURIComponent(String(tmdbId))}/videos?api_key=${TMDB_KEY}`;
-      const res = await fetch(tmdbUrl);
-      if (res.ok) {
-        const data = await res.json();
-        const results = data.results || [];
-        const official = results.find(v => v.site === 'YouTube' && v.type === 'Trailer' && v.key);
-        const anyTrailer = results.find(v => v.site === 'YouTube' && (v.type === 'Trailer' || v.type === 'Teaser' || v.type === 'Clip') && v.key);
-        const anyYt = results.find(v => v.site === 'YouTube' && v.key);
-        const chosen = official || anyTrailer || anyYt;
-        if (chosen?.key) {
-          trailerCache.set(cacheKey, chosen.key);
-          return chosen.key;
-        }
-      }
-    } catch (err) {}
+  const key = await resolveTmdbTrailerId({ title, year, tmdbId, tmdbKey: TMDB_KEY });
+  if (key) {
+    trailerCache.set(cacheKey, key);
   }
-
-  const cleanTitle = title ? title.replace(/[^\w\s]/gi, ' ').replace(/\s+/g, ' ').trim() : '';
-
-  // 2. TMDB Search query lookup (~80ms, authentic official database)
-  if (TMDB_KEY && cleanTitle) {
-    try {
-      const searchUrl = `https://api.themoviedb.org/3/search/movie?api_key=${TMDB_KEY}&query=${encodeURIComponent(cleanTitle)}${year ? `&year=${year}` : ''}`;
-      const sRes = await fetch(searchUrl);
-      if (sRes.ok) {
-        const sData = await sRes.json();
-        const firstMovie = sData.results?.[0];
-        if (firstMovie?.id) {
-          const vRes = await fetch(`https://api.themoviedb.org/3/movie/${firstMovie.id}/videos?api_key=${TMDB_KEY}`);
-          if (vRes.ok) {
-            const vData = await vRes.json();
-            const results = vData.results || [];
-            const official = results.find(v => v.site === 'YouTube' && v.type === 'Trailer' && v.key);
-            const anyYt = results.find(v => v.site === 'YouTube' && v.key);
-            const chosen = official || anyYt;
-            if (chosen?.key) {
-              trailerCache.set(cacheKey, chosen.key);
-              return chosen.key;
-            }
-          }
-        }
-      }
-    } catch (err) {}
-  }
-
-  // 3. Fast single-query fallback (2.5s strict timeout to prevent hangs)
-  if (cleanTitle) {
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 2500);
-      const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(`${cleanTitle} ${year || ''} official trailer`.trim())}`;
-      const res = await fetch(url, {
-        signal: controller.signal,
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
-          'Accept-Language': 'en-US,en;q=0.9',
-          'Cookie': 'SOCS=CAESEwgDEgk2MTQ1NzU4NjEaAmVuIAEaBgiA_LyaBg; PREF=tz=UTC&hl=en;'
-        }
-      });
-      clearTimeout(timeoutId);
-      if (res.ok) {
-        const html = await res.text();
-        const m = /"videoId":"([a-zA-Z0-9_-]{11})"/g.exec(html) || /\/watch\?v=([a-zA-Z0-9_-]{11})/g.exec(html);
-        if (m && m[1] && m[1] !== 'dQw4w9WgXcQ') {
-          trailerCache.set(cacheKey, m[1]);
-          return m[1];
-        }
-      }
-    } catch (e) {}
-  }
-
-  return null;
+  return key || null;
 }
 
 /**
@@ -754,16 +695,28 @@ app.get('/api/poster-proxy', async (req, res) => {
   }
 
   try {
-    // Fetch upstream with exponential backoff & Full Jitter (retries: 3, base: 400ms)
-    const upstreamRes = await fetchWithRetry(targetUrl, {}, 3, 400);
+    // Fetch upstream without following redirects
+    const upstreamRes = await fetchWithRetry(targetUrl, { redirect: 'error' }, 3, 400);
     if (!upstreamRes.ok) {
-      console.warn(`[Poster Proxy] Upstream returned HTTP ${upstreamRes.status} for ${targetUrl}`);
       return res.status(upstreamRes.status).send('Upstream image error');
     }
 
-    const contentType = upstreamRes.headers.get('content-type') || 'image/jpeg';
+    const contentType = (upstreamRes.headers.get('content-type') || '').toLowerCase();
+    if (!contentType.startsWith('image/')) {
+      return res.status(502).send('Upstream response is not an image');
+    }
+
+    const maxBytes = 2 * 1024 * 1024;
+    const declaredLength = Number(upstreamRes.headers.get('content-length') || 0);
+    if (declaredLength > maxBytes) {
+      return res.status(413).send('Upstream image exceeds 2 MB limit');
+    }
+
     const arrayBuffer = await upstreamRes.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
+    if (buffer.byteLength > maxBytes) {
+      return res.status(413).send('Upstream image exceeds 2 MB limit');
+    }
 
     // LRU eviction: maintain maximum 150 items
     if (posterMemoryCache.size >= 150) {
@@ -776,7 +729,7 @@ app.get('/api/poster-proxy', async (req, res) => {
     res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
     res.setHeader('X-Proxy-Cache', 'MISS');
     return res.send(buffer);
-  } catch (err) {
+  } catch {
     return res.status(502).send('Proxy error');
   }
 });
@@ -846,26 +799,33 @@ app.get('/api/imdb-rating', async (req, res) => {
 });
 
 /**
- * User feedback submission endpoint
+ * User feedback submission endpoint (validated, outside repo)
  * POST /api/feedback
  */
-app.post('/api/feedback', express.json(), (req, res) => {
+const feedbackLimiter = createRateLimiter({
+  name: 'api-feedback',
+  max: 5,
+  windowMs: 60 * 1000,
+  message: 'Too many feedback submissions. Please try again shortly.'
+});
+
+app.post('/api/feedback', feedbackLimiter, (req, res) => {
+  const validation = validateFeedbackPayload(req.body);
+  if (!validation.ok) {
+    return res.status(400).json({ ok: false, error: validation.error });
+  }
+
   try {
-    const feedbackFile = path.join(CACHE_DIR, 'user_feedback.json');
+    const feedbackFile = path.join(os.tmpdir(), 'cineverse_user_feedback.json');
     let list = [];
     if (fs.existsSync(feedbackFile)) {
       list = JSON.parse(fs.readFileSync(feedbackFile, 'utf8'));
     }
-    const item = {
-      id: Date.now(),
-      ...req.body,
-      receivedAt: new Date().toISOString()
-    };
-    list.unshift(item);
+    list.unshift(validation.entry);
     fs.writeFileSync(feedbackFile, JSON.stringify(list.slice(0, 50), null, 2), 'utf8');
-    return res.json({ ok: true, id: item.id });
-  } catch (err) {
-    return res.status(500).json({ ok: false, error: err.message });
+    return res.json({ ok: true, id: validation.entry.id });
+  } catch {
+    return res.status(500).json({ ok: false, error: 'Could not save feedback' });
   }
 });
 
@@ -873,37 +833,12 @@ app.get('/api/tmdb', (req, res) => tmdbProxyHandler(req, res));
 app.get('/api/omdb', (req, res) => omdbProxyHandler(req, res));
 
 /**
- * Health check endpoint with Cloudflare provenance & Google Cloud production observability telemetry (Question 8)
+ * Health check endpoint (minimal surface)
  */
-app.get('/api/health', (req, res) => {
-  const mem = process.memoryUsage();
+app.get('/api/health', (_req, res) => {
   const isHealthy = !tmdbCircuitBreaker.isOpen();
-
   res.json({
-    status: isHealthy ? 'ok' : 'degraded',
-    serverTime: new Date().toISOString(),
-    uptimeSeconds: Math.floor(process.uptime()),
-    clientIp: getClientIp(req),
-    cfCountry: req.headers['cf-ipcountry'] || 'local',
-    cfRay: req.headers['cf-ray'] || null,
-    tmdbConfigured: Boolean(TMDB_KEY && TMDB_KEY.length > 5),
-    omdbConfigured: Boolean(OMDB_KEY && OMDB_KEY.length > 3),
-    circuitBreaker: tmdbCircuitBreaker.getMetrics(),
-    memory: {
-      rssMb: Math.round(mem.rss / 1024 / 1024),
-      heapUsedMb: Math.round(mem.heapUsed / 1024 / 1024),
-      heapTotalMb: Math.round(mem.heapTotal / 1024 / 1024)
-    },
-    caches: {
-      omdbEntries: omdbCache.size,
-      trailerEntries: trailerCache.size,
-      posterProxyEntries: posterMemoryCache.size
-    },
-    governance: {
-      rateLimitingActive: true,
-      botSafeguardActive: true,
-      maxPayloadKb: 10
-    }
+    status: isHealthy ? 'ok' : 'degraded'
   });
 });
 
