@@ -77,7 +77,7 @@ function scanFile(filePath) {
     // Rule 3: Hardcoded external poster/media image URLs (.jpg/.png/.webp)
     // Note: Dynamically interpolated templates (containing ${...}) are dynamic, not hardcoded
     if (!line.includes('${')) {
-      const remoteImageRegex = /(['"`])https?:\/\/[^'"`\s]+?\.(jpg|jpeg|png|webp)([\?#][^'"`\s]*)?\1/i;
+      const remoteImageRegex = /(['"`])https?:\/\/[^'"`\s]+?\.(jpg|jpeg|png|webp)([?#][^'"`\s]*)?\1/i;
       if (remoteImageRegex.test(line)) {
         console.error(`[VIOLATION: HARDCODED_IMAGE_URL] ${filePath}:${lineNum}`);
         console.error(`  Line: ${trimmed}\n`);

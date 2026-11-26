@@ -1,5 +1,4 @@
 import { chromium } from 'playwright';
-import path from 'path';
 import fs from 'fs';
 
 async function generate() {

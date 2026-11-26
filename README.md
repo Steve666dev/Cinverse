@@ -38,3 +38,35 @@ Default test runs (`npm test`) run completely offline with mocked network respon
 ```bash
 LIVE_TESTS=1 npm test
 ```
+
+## CHANGELOG
+
+### Phase 0 — Stop Credential & Data Leaks
+- Deleted committed `data/cache/user_feedback.json` and `public/data/cache/user_feedback.json` and gitignored both paths.
+- Deleted `encrypt-keys.js` and removed the fake client-side AES obfuscation (`SECRET` / `decryptKey` / `VITE_OMDB_API_KEY_ENC`) from `src/data/api.ts`.
+- Added `SECURITY-TODO.md` documenting key rotation (`a7d0a9ca` and prior `VITE_*` keys) and git history purge steps via `git filter-repo`.
+
+### Phase 1 — Keys Off the Client
+- Added Vercel serverless proxy endpoints `api/tmdb.js` and `api/omdb.js` (GET-only, strict path/query allowlists, client key stripping, `redirect: 'error'`, 6s timeout, zero URL secret logging), and mounted them in `server/index.js`.
+- Migrated all TMDB/OMDb client calls in `src/data/api.ts` and `src/components/MoviesGallery.tsx` onto `/api/tmdb` and `/api/omdb`, removing direct upstream fetches, `VITE_*` API key env vars from `.env.example`/`server/.env.example`, and TMDB API preconnect hints from `index.html`.
+- Added `tests/noClientKeys.test.js` proving `vite build` with dummy `VITE_TMDB_API_KEY` / `VITE_OMDB_API_KEY` leaves zero secret strings in built assets.
+
+### Phase 2 — Missing Serverless Endpoints & Abuse Protection
+- Added Vercel endpoints `api/feedback.js` (strict validation, Upstash/Vercel KV or HTTPS webhook sink, 503 when unconfigured, same-origin CORS), `api/trailer.js` (TMDB `videos` API only, removing YouTube HTML scraping & consent cookies), and `api/poster-proxy.js` (HTTPS `image.tmdb.org` allowlist, `redirect: 'error'`, `image/*` check, 2 MB limit, immutable caching).
+- Added shared `lib/rateLimit.js` (trusting only `x-vercel-forwarded-for` / `x-real-ip`) and `lib/feedback.js`; applied limits across `/api/feedback` (5/min), `/api/trailer` (30/min), `/api/poster-proxy` (120/min), and `/api/movies` (30/min).
+- Fixed `?cb=` cache-busting in `api/movies.js` with a 120s in-process cache keyed solely by `todayStr` plus in-flight request deduplication.
+- Updated `FeedbackModal.tsx` to require `ok: true` before showing confirmation while retaining a local draft on failure.
+- Hardened `server/cloudflareSecurity.js`, `server/index.js` (`trust proxy` hop count `1`, `ALLOWED_ORIGINS` CORS allowlist, minimal `/api/health`), `vercel.json` (HSTS, `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, strict CSP), and removed ineffective `<meta http-equiv>` headers from `index.html`.
+
+### Phase 3 — Correctness & Single Source of Truth
+- Added `lib/releaseWindow.js` (plain ES module with strict calendar `parseYMD`, `toDayNumber`, `daysUntil`, `inWindow`, `statusLabel`, and IST `getIndiaToday()`) and wired `server/verifyMovie.js`, `api/movies.js`, `src/utils/releaseStatus.ts`, and `src/utils/deviceDate.ts` to it cleanly, eliminating `"Not currently showing"`.
+- Stopped baking `status` and `releaseStatus` into JSON snapshots and `/api/movies` responses; labels derive dynamically on render.
+- Collapsed duplicate `data/cache` and `public/data/cache` into `public/data/cache` only, updated `IntroLoader.tsx`, and moved shared discovery/verification/fallback into `lib/moviesPipeline.js` for parity across Vercel and Express (with cap-5 parallel Express IMDb lookups).
+- Enforced OMDb-first ratings in `fetchLiveImdbRatingForMovie`, `loadStaticImdbCache`, and `MoviesGallery.tsx` so static JSON never overwrites live scores.
+- Gated `tests/liveGroundTruth.test.js` behind `LIVE_TESTS=1`.
+
+### Phase 4 — Code Hygiene, Splitting & CI
+- Resolved all `oxlint` warnings (React hook/compiler rules, Fast Refresh component exports, unused vars) without introducing idle network loops.
+- Typed `src/data/api.ts` TMDB/OMDb response shapes, removing `any` casts and `@ts-ignore`.
+- Code-split `MoviesGallery` (Three.js carousel), `MovieModal`, `ActorModal`, and `FeedbackModalContent` via `React.lazy` plus Vite vendor chunks so no minified JS chunk exceeds 500 kB.
+- Removed obsolete root debug/fix scratch scripts and PNG screenshots, added `.github/workflows/ci.yml`, and replaced Playwright scraping in `server/imdbLiveService.js` with OMDb/dataset lookups while removing `playwright` from `package.json`.

@@ -202,7 +202,6 @@ function getResponsiveCameraConfig(w: number, h: number) {
 
 export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, onHeroReady }) => {
   const onHeroReadyRef = useRef(onHeroReady);
-  onHeroReadyRef.current = onHeroReady;
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasMountRef = useRef<HTMLDivElement>(null);
 
@@ -222,9 +221,16 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     return [];
   });
   const filmsRef = useRef<A24Film[]>(films);
-  filmsRef.current = films;
   const filmsSignatureRef = useRef<string>('');
   const buildDiscsRef = useRef<((filmList: A24Film[]) => void) | null>(null);
+
+  useEffect(() => {
+    onHeroReadyRef.current = onHeroReady;
+  }, [onHeroReady]);
+
+  useEffect(() => {
+    filmsRef.current = films;
+  }, [films]);
 
   const [activeIndex, setActiveIndex] = useState(0);
   const [selectedFilmForTrailer, setSelectedFilmForTrailer] = useState<A24Film | null>(null);
@@ -596,17 +602,22 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     };
   }, [filmIdsKey]);
 
+  const activeFilmId = activeFilm?.id;
+  const activeImdbId = activeFilm?.imdbId;
+  const activeTrailerMissing = Boolean(activeFilm && !activeFilm.trailerYoutubeId);
+  const activeFilmTitle = activeFilm?.title;
+  const activeFilmReleaseYear = (activeFilm?.releaseDate || '').slice(0, 4) || activeFilm?.year;
+
   // Connect existing IMDb API globally to ensure active film has live authentic score and votes
   useEffect(() => {
-    if (!activeFilm || !activeFilm.imdbId) return;
-    const targetId = activeFilm.imdbId;
+    if (!activeFilmId || !activeImdbId) return;
     let isCancelled = false;
-    fetchLiveImdbRatingForMovie(targetId, true).then((live: any) => {
+    fetchLiveImdbRatingForMovie(activeImdbId, true).then((live) => {
       if (!isCancelled && live && live.rating) {
         setFilms(prev => {
           let changed = false;
           const next = prev.map(f => {
-            if (f.id === activeFilm.id || f.imdbId === targetId) {
+            if (f.id === activeFilmId || f.imdbId === activeImdbId) {
               const nextVotes = live.votes || f.imdbVotes;
               const nextNum = live.numericRating || f.rating;
               if (f.imdbRating !== live.rating || f.imdbVotes !== nextVotes || f.rating !== nextNum) {
@@ -627,23 +638,29 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     return () => {
       isCancelled = true;
     };
-  }, [activeFilm?.id, activeFilm?.imdbId]);
+  }, [activeFilmId, activeImdbId]);
 
   // Pre-warm official trailer for active film in background for 0-delay instant playback
   useEffect(() => {
-    if (!activeFilm || activeFilm.trailerYoutubeId) return;
-    const releaseYear = (activeFilm.releaseDate || '').slice(0, 4) || activeFilm.year;
-    const tmdbIdParam = activeFilm.id ? `&tmdbId=${activeFilm.id}` : '';
-    fetch(`/api/trailer?title=${encodeURIComponent(activeFilm.title)}&year=${encodeURIComponent(String(releaseYear || ''))}${tmdbIdParam}`)
+    if (!activeFilmId || !activeTrailerMissing || !activeFilmTitle) return;
+    let isCancelled = false;
+    const tmdbIdParam = `&tmdbId=${activeFilmId}`;
+    fetch(`/api/trailer?title=${encodeURIComponent(activeFilmTitle)}&year=${encodeURIComponent(String(activeFilmReleaseYear || ''))}${tmdbIdParam}`)
       .then(r => r.json())
       .then(data => {
-        if (data?.ok && data.videoId) {
-          activeFilm.trailerYoutubeId = data.videoId;
-          activeFilm.trailerUrl = `https://www.youtube.com/watch?v=${data.videoId}`;
+        if (!isCancelled && data?.ok && data.videoId) {
+          setFilms(prev => prev.map(f => (
+            f.id === activeFilmId && !f.trailerYoutubeId
+              ? { ...f, trailerYoutubeId: data.videoId, trailerUrl: `https://www.youtube.com/watch?v=${data.videoId}` }
+              : f
+          )));
         }
       })
       .catch(() => {});
-  }, [activeFilm?.id]);
+    return () => {
+      isCancelled = true;
+    };
+  }, [activeFilmId, activeTrailerMissing, activeFilmTitle, activeFilmReleaseYear]);
 
   // Circle active or clicked disc 360 degrees
   const triggerDiscSpin = useCallback((_film: A24Film, targetDisc?: THREE.Group, discIndex?: number, onFinish?: () => void) => {
@@ -694,7 +711,9 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
   }, []);
 
   const triggerSpinRef = useRef<(film: A24Film, disc?: THREE.Group, discIndex?: number, onFinish?: () => void) => void>(() => {});
-  triggerSpinRef.current = triggerDiscSpin;
+  useEffect(() => {
+    triggerSpinRef.current = triggerDiscSpin;
+  }, [triggerDiscSpin]);
 
   // Glide to specific index smoothly & cleanly one-by-one with GSAP
   const isAnimatingRef = useRef(false);
@@ -757,10 +776,15 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     }
   }, [glideToIndex]);
 
+  const glideToIndexRef = useRef(glideToIndex);
   const handleNextRef = useRef(handleNext);
-  handleNextRef.current = handleNext;
   const handlePrevRef = useRef(handlePrev);
-  handlePrevRef.current = handlePrev;
+
+  useEffect(() => {
+    glideToIndexRef.current = glideToIndex;
+    handleNextRef.current = handleNext;
+    handlePrevRef.current = handlePrev;
+  }, [glideToIndex, handleNext, handlePrev]);
 
   // Text animation on active index change
   useEffect(() => {
@@ -1323,9 +1347,9 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
 
         const total = filmsRef.current.length || 1;
         targetIndex = Math.max(0, Math.min(total - 1, targetIndex));
-        glideToIndex(targetIndex);
+        glideToIndexRef.current(targetIndex);
       } else if (pointerDirection === 'horizontal') {
-        glideToIndex(Math.round(animStateRef.current.progress));
+        glideToIndexRef.current(Math.round(animStateRef.current.progress));
       }
 
       if (dragResetTimer) clearTimeout(dragResetTimer);
@@ -1394,7 +1418,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         const filmToPlay = targetFilm;
 
         if (targetIndex !== null && targetIndex !== activeIndexRef.current) {
-          glideToIndex(targetIndex);
+          glideToIndexRef.current(targetIndex);
         }
 
         if (discToSpin) {
@@ -1416,9 +1440,9 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target as HTMLElement)?.isContentEditable) return;
       if (document.body.style.overflow === 'hidden' || document.querySelector('[role="dialog"]')) return;
       if (e.key === 'ArrowRight') {
-        handleNext();
+        handleNextRef.current();
       } else if (e.key === 'ArrowLeft') {
-        handlePrev();
+        handlePrevRef.current();
       }
     };
 

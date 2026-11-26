@@ -6,8 +6,9 @@ export function CineverseDoodleLogo() {
   const text = "CINEVERSE";
 
   useEffect(() => {
+    const letters = lettersRef.current;
     // Intro Animation: Letters stagger in from below
-    gsap.fromTo(lettersRef.current, 
+    gsap.fromTo(letters, 
       { 
         y: 30, 
         opacity: 0,
@@ -25,7 +26,7 @@ export function CineverseDoodleLogo() {
     );
 
     return () => {
-      gsap.killTweensOf(lettersRef.current);
+      gsap.killTweensOf(letters);
     };
   }, []);
 

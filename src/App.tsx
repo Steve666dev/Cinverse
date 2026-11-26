@@ -1,8 +1,6 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
 import Header from './components/Header';
-import { MoviesGallery } from './components/MoviesGallery';
 import FeedbackButton from './components/FeedbackButton';
-import { FeedbackModalContent } from './components/FeedbackModal';
 import { BorderBeam } from './components/ui/border-beam';
 import {
   MorphingDialog,
@@ -14,16 +12,23 @@ import { ScrollArea } from './components/website/scroll-area';
 import MovieReel from './components/MovieReel';
 import Footer from './components/Footer';
 import MovieCard from './components/MovieCard';
-import MovieModal from './components/MovieModal';
-import ActorModal from './components/ActorModal';
 import { fetchMoviesFromAPI, fetchIndiaTrendingMovies, fetchTrendingMovies, fetchScifiMovies, fetchRomanceDramaMovies, fetchByGenreAndLanguage, fetchForYouMovies } from './data/api';
-import { useWatchlist } from './context/WatchlistContext';
-import { useRef } from 'react';
+import { useWatchlist } from './context/watchlistStore';
 import { GlowEffectButton } from './components/GlowEffectButton';
 import IntroLoader from './components/IntroLoader';
 import type { Movie, CastMember } from './types';
-import { LocomotiveScrollProvider, useLocomotiveScroll } from './context/LocomotiveScrollContext';
+import { LocomotiveScrollProvider } from './context/LocomotiveScrollContext';
+import { useLocomotiveScroll } from './context/locomotiveStore';
 import { getTopTastes, getTopActors, recordTaste, recordActor } from './utils/tasteTracker';
+
+const MoviesGallery = lazy(() =>
+  import('./components/MoviesGallery').then((m) => ({ default: m.MoviesGallery }))
+);
+const MovieModal = lazy(() => import('./components/MovieModal'));
+const ActorModal = lazy(() => import('./components/ActorModal'));
+const FeedbackModalContent = lazy(() =>
+  import('./components/FeedbackModal').then((m) => ({ default: m.FeedbackModalContent }))
+);
 
 function AppInner() {
   const { locoScroll } = useLocomotiveScroll();
@@ -44,7 +49,7 @@ function AppInner() {
   const [isIntroFadingOut, setIsIntroFadingOut] = useState(false);
   const heroReadyRef = useRef(false);
   const reelsReadyRef = useRef(false);
-  const introStartTimeRef = useRef(Date.now());
+  const introStartTimeRef = useRef<number>(0);
   const hasTriggeredFadeRef = useRef(false);
   const [selectedMovie, setSelectedMovie] = useState<Movie | null>(null);
   const [selectedActor, setSelectedActor] = useState<CastMember | null>(null);
@@ -63,28 +68,31 @@ function AppInner() {
     });
   };
 
-  const loadForYou = useCallback(async () => {
-    const topTastes = getTopTastes();
-    const topActors = getTopActors();
-    try {
-      const movies = await fetchForYouMovies(topTastes, topActors);
-      if (movies && movies.length > 0) {
-        setForYouMovies(movies);
-        preloadReelPosters(movies);
-      }
-    } catch (e) {
-      console.error('Failed to load For You:', e);
-    }
-  }, []);
-
   useEffect(() => {
-    // Load initial "For You"
-    loadForYou();
+    if (!introStartTimeRef.current) {
+      introStartTimeRef.current = Date.now();
+    }
+    let cancelled = false;
+    const syncForYou = () => {
+      const topTastes = getTopTastes();
+      const topActors = getTopActors();
+      fetchForYouMovies(topTastes, topActors)
+        .then((movies) => {
+          if (!cancelled && movies && movies.length > 0) {
+            setForYouMovies(movies);
+            preloadReelPosters(movies);
+          }
+        })
+        .catch((e) => console.error('Failed to load For You:', e));
+    };
 
-    // Listen for updates
-    window.addEventListener('taste_updated', loadForYou);
-    return () => window.removeEventListener('taste_updated', loadForYou);
-  }, [loadForYou]);
+    syncForYou();
+    window.addEventListener('taste_updated', syncForYou);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('taste_updated', syncForYou);
+    };
+  }, []);
 
   const triggerReveal = useCallback(() => {
     if (hasTriggeredFadeRef.current) return;
@@ -97,10 +105,15 @@ function AppInner() {
 
   const checkReadiness = useCallback(() => {
     if (hasTriggeredFadeRef.current) return;
-    const elapsed = Date.now() - introStartTimeRef.current;
+    const startedAt = introStartTimeRef.current || Date.now();
+    const elapsed = Date.now() - startedAt;
     const MIN_INTRO_DURATION = 2800; // Calibrated to allow user to experience the full cinematic intro animation and poster vortex
     if (elapsed < MIN_INTRO_DURATION) {
-      setTimeout(checkReadiness, MIN_INTRO_DURATION - elapsed);
+      setTimeout(() => {
+        if (!hasTriggeredFadeRef.current && heroReadyRef.current && reelsReadyRef.current) {
+          triggerReveal();
+        }
+      }, MIN_INTRO_DURATION - elapsed);
       return;
     }
     if (heroReadyRef.current && reelsReadyRef.current) {
@@ -196,12 +209,14 @@ function AppInner() {
   };
 
   // Build a combined deduplicated movie map for modal lookups
-  const allKnownMovies = [
-    ...indiaTrendingMovies, ...trendingMovies, ...scifiMovies,
-    ...romanceMovies, ...searchResults, ...exploredMovies
-  ];
-  const uniqueMoviesMap = new Map<number, Movie>();
-  allKnownMovies.forEach(m => uniqueMoviesMap.set(m.id, m));
+  const uniqueMoviesMap = useMemo(() => {
+    const map = new Map<number, Movie>();
+    [
+      ...indiaTrendingMovies, ...trendingMovies, ...scifiMovies,
+      ...romanceMovies, ...searchResults, ...exploredMovies
+    ].forEach(m => map.set(m.id, m));
+    return map;
+  }, [indiaTrendingMovies, trendingMovies, scifiMovies, romanceMovies, searchResults, exploredMovies]);
 
   const watchlistMovies = Array.from(watchlist)
     .map(id => uniqueMoviesMap.get(id))
@@ -293,10 +308,12 @@ function AppInner() {
         onDiscover={handleDiscover}
       />
       <main id="top">
-        <MoviesGallery
-          onOpenMovieModal={handleOpenA24Details}
-          onHeroReady={handleHeroReady}
-        />
+        <Suspense fallback={<section id="upcoming-theaters" className="a24-disc-hero" style={{ minHeight: '72vh' }} />}>
+          <MoviesGallery
+            onOpenMovieModal={handleOpenA24Details}
+            onHeroReady={handleHeroReady}
+          />
+        </Suspense>
 
         {/* Search Results Section */}
         {hasSearched && (
@@ -486,7 +503,9 @@ function AppInner() {
                   }}
                 >
                   <ScrollArea className="h-full max-h-[92vh] max-h-[92dvh]" type="scroll">
-                    <FeedbackModalContent onClose={() => setIsFeedbackModalOpen(false)} />
+                    <Suspense fallback={null}>
+                      <FeedbackModalContent onClose={() => setIsFeedbackModalOpen(false)} />
+                    </Suspense>
                   </ScrollArea>
                   <BorderBeam duration={8} size={100} />
                 </MorphingDialogContent>
@@ -496,19 +515,25 @@ function AppInner() {
         </section>
       </main>
       <Footer />
-      <MovieModal
-        movie={selectedMovie}
-        onClose={handleCloseModal}
-        onSelectActor={(actor) => handleOpenActor(actor)}
-      />
-      <ActorModal
-        actor={selectedActor}
-        onClose={handleCloseActor}
-        onSelectMovie={(movie) => {
-          handleCloseActor();
-          handleOpenModal(movie);
-        }}
-      />
+      <Suspense fallback={null}>
+        {selectedMovie && (
+          <MovieModal
+            movie={selectedMovie}
+            onClose={handleCloseModal}
+            onSelectActor={(actor) => handleOpenActor(actor)}
+          />
+        )}
+        {selectedActor && (
+          <ActorModal
+            actor={selectedActor}
+            onClose={handleCloseActor}
+            onSelectMovie={(movie) => {
+              handleCloseActor();
+              handleOpenModal(movie);
+            }}
+          />
+        )}
+      </Suspense>
     </>
   );
 }

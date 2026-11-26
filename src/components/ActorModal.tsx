@@ -12,23 +12,26 @@ interface ActorModalProps {
 }
 
 const ActorModal: React.FC<ActorModalProps> = ({ actor, onClose, onSelectMovie }) => {
-  const [details, setDetails] = useState<ActorDetails | null>(null);
+  const actorKey = actor ? `${actor.id ?? ''}:${actor.name}` : null;
+  const [resolved, setResolved] = useState<{ key: string; data: ActorDetails | null } | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const bodyRef = useRef<HTMLDivElement>(null);
 
+  const details = actorKey && resolved?.key === actorKey ? resolved.data : null;
+
   useEffect(() => {
-    if (!actor) {
-      setDetails(null);
-      return;
-    }
+    if (!actor || !actorKey) return;
 
     let isMounted = true;
-    setIsLoading(true);
+    const loader = Promise.resolve().then(() => {
+      if (isMounted) setIsLoading(true);
+    });
 
-    fetchActorFilmography(actor.id || actor.name)
+    loader
+      .then(() => fetchActorFilmography(actor.id || actor.name))
       .then((res) => {
         if (isMounted) {
-          setDetails(res);
+          setResolved({ key: actorKey, data: res });
           setIsLoading(false);
         }
       })
@@ -40,7 +43,7 @@ const ActorModal: React.FC<ActorModalProps> = ({ actor, onClose, onSelectMovie }
     return () => {
       isMounted = false;
     };
-  }, [actor]);
+  }, [actor, actorKey]);
 
   // Handle ESC key to close
   useEffect(() => {

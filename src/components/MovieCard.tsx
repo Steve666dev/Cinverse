@@ -1,6 +1,6 @@
 import React, { useRef, useState, useCallback, useEffect } from 'react';
 import type { Movie } from '../types';
-import { useWatchlist } from '../context/WatchlistContext';
+import { useWatchlist } from '../context/watchlistStore';
 import { BookmarkIcon } from './BookmarkIcon';
 import { fetchTMDBMovieById } from '../data/api';
 import './MovieCard.css';
@@ -79,37 +79,59 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
   };
 
   const initialUrl = resolvePosterUrl(movie.img);
-  const [currentSrc, setCurrentSrc] = useState<string>(initialUrl);
-  const [imgFailed, setImgFailed] = useState(false);
-  const [isLoaded, setIsLoaded] = useState<boolean>(() => globalLoadedPosters.has(initialUrl));
+  const [srcOverride, setSrcOverride] = useState<{ base: string; src: string; failed: boolean; loaded: boolean }>(() => ({
+    base: initialUrl,
+    src: initialUrl,
+    failed: false,
+    loaded: globalLoadedPosters.has(initialUrl)
+  }));
 
-  // Synchronous probe for memory cache so preloaded images display with 0ms delay
+  const isSameBase = srcOverride.base === initialUrl;
+  const currentSrc = isSameBase ? srcOverride.src : initialUrl;
+  const imgFailed = isSameBase ? srcOverride.failed : false;
+  const isLoaded = isSameBase ? srcOverride.loaded : globalLoadedPosters.has(initialUrl);
+
+  const setCurrentSrc = useCallback((nextSrc: string) => {
+    setSrcOverride({ base: initialUrl, src: nextSrc, failed: false, loaded: globalLoadedPosters.has(nextSrc) });
+  }, [initialUrl]);
+
+  const setImgFailed = useCallback((failed: boolean) => {
+    setSrcOverride((prev) => ({
+      base: initialUrl,
+      src: prev.base === initialUrl ? prev.src : initialUrl,
+      failed,
+      loaded: prev.base === initialUrl ? prev.loaded : false
+    }));
+  }, [initialUrl]);
+
+  const setIsLoaded = useCallback((loaded: boolean) => {
+    setSrcOverride((prev) => ({
+      base: initialUrl,
+      src: prev.base === initialUrl ? prev.src : initialUrl,
+      failed: prev.base === initialUrl ? prev.failed : false,
+      loaded
+    }));
+  }, [initialUrl]);
+
+  // Async probe for memory cache so preloaded images display without synchronous setState in effect
   useEffect(() => {
-    const nextUrl = resolvePosterUrl(movie.img);
-    if (nextUrl !== currentSrc) {
-      setCurrentSrc(nextUrl);
-      setImgFailed(false);
-    }
-
-    if (!nextUrl) return;
-
-    if (globalLoadedPosters.has(nextUrl)) {
-      setIsLoaded(true);
-      return;
-    }
-
+    if (!currentSrc || globalLoadedPosters.has(currentSrc)) return;
+    let isCancelled = false;
     const probe = new Image();
-    probe.src = nextUrl;
+    probe.src = currentSrc;
     if (probe.complete && probe.naturalWidth > 0) {
-      globalLoadedPosters.add(nextUrl);
-      setIsLoaded(true);
-      return;
+      globalLoadedPosters.add(currentSrc);
+      queueMicrotask(() => {
+        if (!isCancelled) setIsLoaded(true);
+      });
+      return () => { isCancelled = true; };
     }
     probe.onload = () => {
-      globalLoadedPosters.add(nextUrl);
-      setIsLoaded(true);
+      globalLoadedPosters.add(currentSrc);
+      if (!isCancelled) setIsLoaded(true);
     };
-  }, [movie.img, movie.id, currentSrc]);
+    return () => { isCancelled = true; };
+  }, [currentSrc, setIsLoaded]);
 
   // Ref callback to detect when browser already rendered image without firing onLoad
   const handleImgRef = useCallback((el: HTMLImageElement | null) => {
@@ -117,7 +139,7 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
       if (currentSrc) globalLoadedPosters.add(currentSrc);
       setIsLoaded(true);
     }
-  }, [currentSrc]);
+  }, [currentSrc, setIsLoaded]);
 
   const handleLoadSuccess = () => {
     if (currentSrc) globalLoadedPosters.add(currentSrc);

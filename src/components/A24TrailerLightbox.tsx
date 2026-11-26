@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useCallback } from 'react';
 import gsap from 'gsap';
 import './A24TrailerLightbox.css';
 import type { A24Film } from '../data/a24Films';
@@ -10,7 +10,7 @@ interface A24TrailerLightboxProps {
 }
 
 // Cleanly extracts pure 11-character YouTube video ID directly from API data
-export const extractYoutubeId = (raw?: string): string => {
+const extractYoutubeId = (raw?: string): string => {
   if (!raw) return '';
   const clean = String(raw).trim();
   const match = clean.match(/(?:embed\/|v=|vi\/|youtu\.be\/|\/v\/|^|\/)([a-zA-Z0-9_-]{11})(?:[?&#]|$)/);
@@ -21,42 +21,57 @@ export const extractYoutubeId = (raw?: string): string => {
 export const A24TrailerLightbox: React.FC<A24TrailerLightboxProps> = ({ film, isOpen, onClose }) => {
   const backdropRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
-  const [dynamicVideoId, setDynamicVideoId] = React.useState<string | null>(null);
-  const [activePlayingId, setActivePlayingId] = React.useState<string | null>(null);
-  const [isLoadingDynamic, setIsLoadingDynamic] = React.useState<boolean>(false);
+  const [resolvedFor, setResolvedFor] = React.useState<{ key: string; videoId: string | null }>({ key: '', videoId: null });
 
-  // Sync initial video ID or fetch dynamically if missing
-  useEffect(() => {
-    if (!isOpen || !film) {
-      setDynamicVideoId(null);
-      setActivePlayingId(null);
-      setIsLoadingDynamic(false);
+  const filmKey = film ? `${film.id}:${film.trailerYoutubeId || film.trailerUrl || ''}` : '';
+  const directId = film ? extractYoutubeId(film.trailerYoutubeId || film.trailerUrl) : '';
+  const dynamicVideoId = isOpen && film && !directId && resolvedFor.key === filmKey ? resolvedFor.videoId : null;
+  const activePlayingId = isOpen && film ? (directId || dynamicVideoId) : null;
+  const isLoadingDynamic = Boolean(isOpen && film && !directId && resolvedFor.key !== filmKey);
+
+  const handleClose = useCallback(() => {
+    if (!backdropRef.current || !cardRef.current) {
+      onClose();
       return;
     }
 
-    const directId = extractYoutubeId(film.trailerYoutubeId || film.trailerUrl);
-    if (directId) {
-      setDynamicVideoId(directId);
-      setActivePlayingId(directId);
-      setIsLoadingDynamic(false);
-    } else {
-      setIsLoadingDynamic(true);
-      const queryYear = film.year ? String(film.year) : '';
-      const tmdbIdParam = film.id ? `&tmdbId=${film.id}` : '';
-      fetch(`/api/trailer?title=${encodeURIComponent(film.title)}&year=${encodeURIComponent(queryYear)}${tmdbIdParam}`)
-        .then((r) => r.json())
-        .then((data) => {
-          if (data?.videoId) {
-            setDynamicVideoId((prev) => prev || data.videoId);
-            setActivePlayingId((prev) => prev || data.videoId);
-          }
-        })
-        .catch(() => {})
-        .finally(() => {
-          setIsLoadingDynamic(false);
-        });
-    }
-  }, [isOpen, film]);
+    gsap.to(cardRef.current, {
+      opacity: 0,
+      scale: 0.95,
+      y: 10,
+      duration: 0.2,
+      ease: 'power2.in'
+    });
+    gsap.to(backdropRef.current, {
+      opacity: 0,
+      duration: 0.22,
+      ease: 'power2.in',
+      onComplete: onClose
+    });
+  }, [onClose]);
+
+  // Fetch trailer dynamically only when missing on opened film (no sync setState)
+  useEffect(() => {
+    if (!isOpen || !film || directId) return;
+    let isCancelled = false;
+    const queryYear = film.year ? String(film.year) : '';
+    const tmdbIdParam = film.id ? `&tmdbId=${film.id}` : '';
+    fetch(`/api/trailer?title=${encodeURIComponent(film.title)}&year=${encodeURIComponent(queryYear)}${tmdbIdParam}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (!isCancelled) {
+          setResolvedFor({ key: filmKey, videoId: data?.videoId || null });
+        }
+      })
+      .catch(() => {
+        if (!isCancelled) {
+          setResolvedFor({ key: filmKey, videoId: null });
+        }
+      });
+    return () => {
+      isCancelled = true;
+    };
+  }, [isOpen, film, filmKey, directId]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -88,28 +103,7 @@ export const A24TrailerLightbox: React.FC<A24TrailerLightboxProps> = ({ film, is
       document.body.style.overflow = '';
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen]);
-
-  const handleClose = () => {
-    if (!backdropRef.current || !cardRef.current) {
-      onClose();
-      return;
-    }
-
-    gsap.to(cardRef.current, {
-      opacity: 0,
-      scale: 0.95,
-      y: 10,
-      duration: 0.2,
-      ease: 'power2.in'
-    });
-    gsap.to(backdropRef.current, {
-      opacity: 0,
-      duration: 0.22,
-      ease: 'power2.in',
-      onComplete: onClose
-    });
-  };
+  }, [isOpen, handleClose]);
 
   if (!isOpen || !film) return null;
 

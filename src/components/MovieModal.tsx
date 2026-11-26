@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { Movie, Review, CastMember } from '../types';
-import { useWatchlist } from '../context/WatchlistContext';
+import { useWatchlist } from '../context/watchlistStore';
 import { ScrollProgress } from '@/components/core/scroll-progress';
 import { GlowEffect } from '@/components/core/glow-effect';
 import { TextShimmerWave } from '@/components/core/text-shimmer-wave';
@@ -53,91 +53,112 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
   const [, setEnrichTick] = useState(0);
   const { watchlist, toggleWatch } = useWatchlist();
   const contentRef = useRef<HTMLDivElement>(null);
-
-  // Reset trailer dynamic state & automatically enrich full details (cast, director, providers, reviews, trailer)
+  const movieRef = useRef<Movie | null>(movie);
   useEffect(() => {
-    if (!movie?.id) {
-      setDynamicTrailerId(null);
-      setActivePlayingTrailerId(null);
-      setIsResolvingTrailer(false);
-      return;
-    }
+    movieRef.current = movie;
+  });
 
-    // 1. Immediately check if movie already has trailer ID
-    const existingId = getYouTubeVideoId(movie);
-    if (existingId) {
-      setDynamicTrailerId(existingId);
-      setIsResolvingTrailer(false);
-    } else {
-      setDynamicTrailerId(null);
-      setActivePlayingTrailerId(null);
-      setIsResolvingTrailer(true);
-      fetch(`/api/trailer?title=${encodeURIComponent(movie.t)}&year=${encodeURIComponent(String(movie.y || ''))}&tmdbId=${movie.id}`)
-        .then((r) => r.json())
-        .then((data) => {
-          if (data?.videoId) {
-            setDynamicTrailerId((prev) => prev || data.videoId);
-            setActivePlayingTrailerId((prev) => prev || data.videoId);
-            (movie as any).trailerYoutubeId = data.videoId;
-            movie.trailerUrl = `https://www.youtube.com/watch?v=${data.videoId}`;
-          }
-        })
-        .catch(() => {})
-        .finally(() => {
+  const movieId = movie?.id;
+  const movieTitle = movie?.t || '';
+  const movieYear = movie?.y || '';
+  const movieImdbId = movie?.imdbId;
+
+  // Reset trailer dynamic state & automatically enrich full details without sync setState in effect
+  useEffect(() => {
+    const targetMovie = movieRef.current;
+    let isCancelled = false;
+
+    if (!movieId || !targetMovie) {
+      queueMicrotask(() => {
+        if (!isCancelled) {
+          setDynamicTrailerId(null);
+          setActivePlayingTrailerId(null);
           setIsResolvingTrailer(false);
-        });
+        }
+      });
+      return () => { isCancelled = true; };
     }
 
-    // 2. Dynamic authentic IMDb rating resolution
+    const existingId = getYouTubeVideoId(targetMovie);
+    queueMicrotask(() => {
+      if (isCancelled) return;
+      if (existingId) {
+        setDynamicTrailerId(existingId);
+        setIsResolvingTrailer(false);
+      } else {
+        setDynamicTrailerId(null);
+        setActivePlayingTrailerId(null);
+        setIsResolvingTrailer(true);
+        fetch(`/api/trailer?title=${encodeURIComponent(movieTitle)}&year=${encodeURIComponent(String(movieYear))}&tmdbId=${movieId}`)
+          .then((r) => r.json())
+          .then((data) => {
+            if (!isCancelled && data?.videoId && movieRef.current) {
+              setDynamicTrailerId((prev) => prev || data.videoId);
+              setActivePlayingTrailerId((prev) => prev || data.videoId);
+              (movieRef.current as Movie & { trailerYoutubeId?: string }).trailerYoutubeId = data.videoId;
+              movieRef.current.trailerUrl = `https://www.youtube.com/watch?v=${data.videoId}`;
+            }
+          })
+          .catch(() => {})
+          .finally(() => {
+            if (!isCancelled) setIsResolvingTrailer(false);
+          });
+      }
+    });
+
     const resolveImdbRating = (targetImdbId: string) => {
-      fetchLiveImdbRatingForMovie(targetImdbId, true).then((live: any) => {
-        if (live && live.rating) {
-          movie.imdbId = targetImdbId;
-          movie.imdbRating = live.rating;
-          if (live.votes) movie.imdbVotes = live.votes;
-          if (live.numericRating) movie.r = live.numericRating;
-          setEnrichTick(v => v + 1);
+      fetchLiveImdbRatingForMovie(targetImdbId, true).then((live) => {
+        if (!isCancelled && live && live.rating && movieRef.current) {
+          movieRef.current.imdbId = targetImdbId;
+          movieRef.current.imdbRating = live.rating;
+          if (live.votes) movieRef.current.imdbVotes = live.votes;
+          if (live.numericRating) movieRef.current.r = live.numericRating;
+          setEnrichTick((v) => v + 1);
         }
       }).catch(() => {});
     };
 
-    const initialImdbId = movie.imdbId || (String(movie.id).startsWith('tt') ? String(movie.id) : null);
+    const initialImdbId = movieImdbId || (String(movieId).startsWith('tt') ? String(movieId) : null);
     if (initialImdbId) {
       resolveImdbRating(initialImdbId);
     }
 
-    // 3. Ultra-fast metadata enrichment (cast, director, providers, runtime, reviews, trailer, external_ids)
-    fetchTMDBMovieById(movie.id, 0).then((full) => {
-      if (full) {
-        if (full.castMembers?.length) movie.castMembers = full.castMembers;
-        if (full.watchProviders?.length) movie.watchProviders = full.watchProviders;
-        if (full.runtime) movie.runtime = full.runtime;
-        if (full.dir && full.dir !== 'Unknown') movie.dir = full.dir;
+    fetchTMDBMovieById(movieId, 0).then((full) => {
+      const m = movieRef.current;
+      if (!isCancelled && full && m) {
+        if (full.castMembers?.length) m.castMembers = full.castMembers;
+        if (full.watchProviders?.length) m.watchProviders = full.watchProviders;
+        if (full.runtime) m.runtime = full.runtime;
+        if (full.dir && full.dir !== 'Unknown') m.dir = full.dir;
         if (full.imdbId) {
-          movie.imdbId = full.imdbId;
+          m.imdbId = full.imdbId;
           if (full.imdbRating) {
-            movie.imdbRating = full.imdbRating;
-            movie.imdbVotes = full.imdbVotes;
-            if (full.r) movie.r = full.r;
+            m.imdbRating = full.imdbRating;
+            m.imdbVotes = full.imdbVotes;
+            if (full.r) m.r = full.r;
           } else {
             resolveImdbRating(full.imdbId);
           }
         }
         if (full.trailerUrl) {
-          movie.trailerUrl = full.trailerUrl;
+          m.trailerUrl = full.trailerUrl;
           const fullTid = getYouTubeVideoId(full);
           if (fullTid) {
             setDynamicTrailerId((prev) => prev || fullTid);
             setIsResolvingTrailer(false);
           }
         }
-        if (full.tagline && full.tagline !== movie.tagline) movie.tagline = full.tagline;
-        if (full.blurb && full.blurb.length > (movie.blurb?.length || 0)) movie.blurb = full.blurb;
-        if (full.reviews?.length) movie.reviews = full.reviews;
+        if (full.tagline && full.tagline !== m.tagline) m.tagline = full.tagline;
+        if (full.blurb && full.blurb.length > (m.blurb?.length || 0)) m.blurb = full.blurb;
+        if (full.reviews?.length) m.reviews = full.reviews;
         setEnrichTick((v) => v + 1);
       }
     }).catch(() => {});
-  }, [movie?.id]);
+
+    return () => {
+      isCancelled = true;
+    };
+  }, [movieId, movieTitle, movieYear, movieImdbId]);
   
   const handleOpenTrailer = (e?: React.MouseEvent | React.KeyboardEvent) => {
     if (e) e.stopPropagation();

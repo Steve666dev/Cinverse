@@ -13,7 +13,6 @@ const CACHE_FILE = path.join(ROOT_DIR, 'public', 'data', 'cache', 'imdb_ratings_
 // In-memory cache
 const ratingsCache = new Map();
 
-// Load persistent cache from disk
 function loadCache() {
   try {
     if (fs.existsSync(CACHE_FILE)) {
@@ -44,27 +43,10 @@ function saveCache() {
 
 loadCache();
 
-let browserInstance = null;
-let browserContext = null;
-
-async function getBrowserContext() {
-  if (browserContext) return browserContext;
-  const { chromium } = await import('playwright');
-  browserInstance = await chromium.launch({
-    headless: true,
-    args: ['--disable-blink-features=AutomationControlled']
-  });
-  browserContext = await browserInstance.newContext({
-    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-    locale: 'en-US'
-  });
-  return browserContext;
-}
-
 export async function fetchLiveImdbRating(imdbId, { forceLive = false } = {}) {
   if (!imdbId || !/^tt\d{7,10}$/.test(imdbId)) return null;
 
-  // Check cache (TTL 5 minutes) unless forceLive is explicitly requested or cached is unrated
+  // Check cache (TTL 5 minutes) unless forceLive is requested
   const cached = ratingsCache.get(imdbId);
   const now = Date.now();
   if (!forceLive && cached && cached.numericRating > 0) {
@@ -74,116 +56,43 @@ export async function fetchLiveImdbRating(imdbId, { forceLive = false } = {}) {
     }
   }
 
-  // 1. Fast OMDb API check (~100ms) for catalog & established releases
-  const omdbKey = process.env.OMDB_API_KEY || '';
+  // 1. Live OMDb API lookup (authenticated HTTPS only)
+  const omdbKey = (process.env.OMDB_API_KEY || '').trim();
   if (omdbKey) {
     try {
-      const urls = [
-        `http://www.omdbapi.com/?apikey=${omdbKey}&i=${imdbId}`,
-        `https://www.omdbapi.com/?apikey=${omdbKey}&i=${imdbId}`
-      ];
-      for (const url of urls) {
-        try {
-          const omdbRes = await fetch(url, { signal: AbortSignal.timeout(3000) });
-          if (omdbRes.ok) {
-            const omdb = await omdbRes.json();
-            if (omdb && omdb.Response !== 'False' && omdb.imdbRating && omdb.imdbRating !== 'N/A') {
-              const numRating = parseFloat(omdb.imdbRating);
-              let numVotes = 0;
-              if (omdb.imdbVotes && omdb.imdbVotes !== 'N/A') {
-                numVotes = parseInt(omdb.imdbVotes.replace(/,/g, ''), 10) || 0;
-              }
-              if (numRating > 0) {
-                const entry = {
-                  imdbId,
-                  rating: numRating.toFixed(1),
-                  votes: numVotes > 0 ? formatImdbVotes(numVotes) : undefined,
-                  numericRating: numRating,
-                  numericVotes: numVotes,
-                  updatedAt: now
-                };
-                ratingsCache.set(imdbId, entry);
-                saveCache();
-                return entry;
-              }
-            }
+      const omdbRes = await fetch(
+        `https://www.omdbapi.com/?apikey=${omdbKey}&i=${encodeURIComponent(imdbId)}`,
+        { signal: AbortSignal.timeout(3000) }
+      );
+      if (omdbRes.ok) {
+        const omdb = await omdbRes.json();
+        if (omdb && omdb.Response !== 'False' && omdb.imdbRating && omdb.imdbRating !== 'N/A') {
+          const numRating = parseFloat(omdb.imdbRating);
+          let numVotes = 0;
+          if (omdb.imdbVotes && omdb.imdbVotes !== 'N/A') {
+            numVotes = parseInt(omdb.imdbVotes.replace(/,/g, ''), 10) || 0;
           }
-        } catch {}
-      }
-    } catch (e) {}
-  }
-
-  // 2. Headless Playwright scraper for brand new releases & live IMDb sync
-  let page = null;
-  try {
-    const ctx = await getBrowserContext();
-    page = await ctx.newPage();
-
-    await page.goto(`https://www.imdb.com/title/${imdbId}/`, {
-      waitUntil: 'domcontentloaded',
-      timeout: 20000
-    });
-
-    // Wait for hydration or page loaded
-    await page.waitForFunction(() => document.title && !document.title.startsWith('Loading'), { timeout: 12000 }).catch(() => {});
-
-    const parsed = await page.evaluate(() => {
-      // 1. Check __NEXT_DATA__
-      const el = document.getElementById('__NEXT_DATA__');
-      if (el) {
-        try {
-          const next = JSON.parse(el.textContent);
-          const above = next.props?.pageProps?.aboveTheFoldData;
-          if (above?.ratingsSummary) {
-            return {
-              rating: above.ratingsSummary.aggregateRating || null,
-              votes: above.ratingsSummary.voteCount || 0
+          if (numRating > 0) {
+            const entry = {
+              imdbId,
+              rating: numRating.toFixed(1),
+              votes: numVotes > 0 ? formatImdbVotes(numVotes) : undefined,
+              numericRating: numRating,
+              numericVotes: numVotes,
+              updatedAt: now
             };
+            ratingsCache.set(imdbId, entry);
+            saveCache();
+            return entry;
           }
-        } catch (e) {}
+        }
       }
-
-      // 2. Check JSON-LD
-      const ldEl = document.querySelector('script[type="application/ld+json"]');
-      if (ldEl) {
-        try {
-          const ld = JSON.parse(ldEl.textContent);
-          if (ld.aggregateRating) {
-            return {
-              rating: parseFloat(ld.aggregateRating.ratingValue) || null,
-              votes: parseInt(ld.aggregateRating.ratingCount, 10) || 0
-            };
-          }
-        } catch (e) {}
-      }
-
-      return null;
-    });
-
-    if (parsed) {
-      const numericRating = typeof parsed.rating === 'number' && parsed.rating > 0 ? parsed.rating : null;
-      const numericVotes = typeof parsed.votes === 'number' ? parsed.votes : 0;
-      
-      const entry = {
-        imdbId,
-        rating: numericRating ? numericRating.toFixed(1) : undefined,
-        votes: numericVotes > 0 ? formatImdbVotes(numericVotes) : undefined,
-        numericRating: numericRating || 0,
-        numericVotes,
-        updatedAt: now
-      };
-
-      ratingsCache.set(imdbId, entry);
-      saveCache();
-      return entry;
+    } catch {
+      // Fall through to official dataset / static cache
     }
-  } catch (err) {
-    console.warn(`[IMDb Live Service] Error resolving ${imdbId}:`, err.message);
-  } finally {
-    if (page) await page.close().catch(() => {});
   }
 
-  // 3. Fallback to official IMDb daily dataset if Playwright failed or unrated
+  // 2. Fallback to official IMDb daily dataset if OMDb unavailable/unrated
   try {
     const dsMap = await lookupImdbDatasetRatings([imdbId], { forceRefresh: forceLive });
     const ds = dsMap[imdbId];
@@ -194,7 +103,9 @@ export async function fetchLiveImdbRating(imdbId, { forceLive = false } = {}) {
         return ds;
       }
     }
-  } catch {}
+  } catch {
+    // Fall back to cached value below
+  }
 
   return cached || null;
 }
@@ -220,7 +131,7 @@ async function runWithConcurrency(limit, items, worker) {
 }
 
 /**
- * Fast batch resolver: queries live OMDb in parallel (cap 5) when forceLive or uncached,
+ * Fast batch resolver: queries live OMDb in parallel (cap 5) when configured,
  * falling back to IMDb daily dataset and persistent cache.
  */
 export async function fetchBatchLiveImdbRatings(ids, { forceLive = false } = {}) {
@@ -310,7 +221,6 @@ export async function enrichMoviesWithLiveImdb(movies, { allowBackground = true 
         m.rating = cached.numericRating;
         m.imdbVotes = cached.votes;
       } else {
-        // Unrated / upcoming films on IMDb: clear any stale TMDB vote overrides
         m.imdbRating = undefined;
         m.imdbVotes = undefined;
       }
@@ -319,7 +229,6 @@ export async function enrichMoviesWithLiveImdb(movies, { allowBackground = true 
     }
   }
 
-  // If there are un-cached IDs, resolve them
   if (missingIds.length > 0) {
     const resolveMissing = async () => {
       for (const id of missingIds) {
@@ -333,7 +242,9 @@ export async function enrichMoviesWithLiveImdb(movies, { allowBackground = true 
               film.imdbVotes = live.votes;
             }
           }
-        } catch (e) {}
+        } catch {
+          // Ignore individual background refresh failure
+        }
       }
     };
 
@@ -348,14 +259,5 @@ export async function enrichMoviesWithLiveImdb(movies, { allowBackground = true 
 }
 
 export async function closeBrowser() {
-  if (browserContext) {
-    await browserContext.close().catch(() => {});
-    browserContext = null;
-  }
-  if (browserInstance) {
-    await browserInstance.close().catch(() => {});
-    browserInstance = null;
-  }
+  // No-op kept only for backwards script compatibility after Playwright removal
 }
-
-

@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { fetchLiveImdbRating, closeBrowser } from '../server/imdbLiveService.js';
+import { fetchLiveImdbRating } from '../server/imdbLiveService.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -51,8 +51,6 @@ async function main() {
       console.warn(`  -> Error fetching ${movie.imdbId}:`, err.message);
     }
   }
-
-  await closeBrowser();
 
   for (const snap of snapshotFiles.slice(0, 2)) {
     const pubTarget = path.join(ROOT_DIR, 'public', 'data', 'cache', snap.file);

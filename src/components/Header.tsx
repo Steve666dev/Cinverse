@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
-import { useWatchlist } from '../context/WatchlistContext';
+import { useWatchlist } from '../context/watchlistStore';
 import { Dock, DockIcon, DockItem, DockLabel } from './core/dock';
 import { CineverseDoodleLogo } from './core/CineverseDoodleLogo';
 import gsap from 'gsap';
@@ -189,22 +189,26 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
     };
   }, []);
 
-  const [animState, setAnimState] = useState<'closed' | 'initial' | 'expanded'>('closed');
+  const [openAnimPhase, setOpenAnimPhase] = useState<'initial' | 'expanded'>('initial');
+  const animState: 'closed' | 'initial' | 'expanded' = isOpen ? openAnimPhase : 'closed';
 
   // Pure transparent frosted glass effect from start: compact transparent pill -> springs open to full width
   useEffect(() => {
-    if (isOpen) {
-      setAnimState('initial');
-      const t = setTimeout(() => {
-        setAnimState('expanded');
+    if (!isOpen) return;
+    let expandTimer: ReturnType<typeof setTimeout> | null = null;
+    const rafId = requestAnimationFrame(() => {
+      setOpenAnimPhase('initial');
+      expandTimer = setTimeout(() => {
+        setOpenAnimPhase('expanded');
         if (inputRef.current) {
           inputRef.current.focus();
         }
       }, 40);
-      return () => clearTimeout(t);
-    } else {
-      setAnimState('closed');
-    }
+    });
+    return () => {
+      cancelAnimationFrame(rafId);
+      if (expandTimer) clearTimeout(expandTimer);
+    };
   }, [isOpen]);
 
   return (

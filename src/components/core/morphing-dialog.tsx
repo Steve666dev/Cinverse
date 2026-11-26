@@ -7,6 +7,7 @@ import React, {
   useId,
   useRef,
   useEffect,
+  useSyncExternalStore,
   type Dispatch,
   type SetStateAction,
 } from "react";
@@ -24,7 +25,7 @@ interface MorphingDialogContextType {
 
 const MorphingDialogContext = createContext<MorphingDialogContextType | null>(null);
 
-export function useMorphingDialog() {
+function useMorphingDialog() {
   const context = useContext(MorphingDialogContext);
   if (!context) {
     throw new Error("useMorphingDialog must be used within a MorphingDialog");
@@ -114,17 +115,15 @@ export interface MorphingDialogContainerProps {
   style?: React.CSSProperties;
 }
 
+const emptySubscribe = () => () => {};
+
 export function MorphingDialogContainer({
   children,
   className = "",
   style,
 }: MorphingDialogContainerProps) {
   const { isOpen, setIsOpen } = useMorphingDialog();
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
 
   if (!mounted) return null;
 

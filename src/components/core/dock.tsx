@@ -14,7 +14,7 @@ import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
 import './dock.css';
 
-export function cn(...inputs: ClassValue[]) {
+function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
 }
 
@@ -57,7 +57,7 @@ export type DockContextType = {
 
 const DockContext = createContext<DockContextType | undefined>(undefined);
 
-export function useDock() {
+function useDock() {
   const context = useContext(DockContext);
   if (!context) {
     throw new Error('useDock must be used within a DockProvider');
@@ -71,7 +71,7 @@ interface DockItemContextType {
 
 const DockItemContext = createContext<DockItemContextType>({ isHovered: false });
 
-export function useDockItem() {
+function useDockItem() {
   return useContext(DockItemContext);
 }
 

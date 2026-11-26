@@ -1,16 +1,7 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import LocomotiveScroll from 'locomotive-scroll';
 import type { ILocomotiveScrollOptions } from 'locomotive-scroll';
-
-interface LocoScrollContextValue {
-  locoScroll: LocomotiveScroll | null;
-  scrollTo: (target: string | HTMLElement | number, options?: object) => void;
-}
-
-const LocoScrollContext = createContext<LocoScrollContextValue>({
-  locoScroll: null,
-  scrollTo: () => {},
-});
+import { LocoScrollContext } from './locomotiveStore';
 
 if (typeof window !== 'undefined' && 'scrollRestoration' in window.history) {
   window.history.scrollRestoration = 'manual';
@@ -79,5 +70,3 @@ export function LocomotiveScrollProvider({ children }: { children: React.ReactNo
     </LocoScrollContext.Provider>
   );
 }
-
-export const useLocomotiveScroll = () => useContext(LocoScrollContext);

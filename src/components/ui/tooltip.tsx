@@ -35,7 +35,7 @@ export function Tooltip({ children }: { children: React.ReactNode }) {
 
 export function TooltipTrigger({
   children,
-  asChild,
+  asChild: _asChild,
   className,
   ...props
 }: {

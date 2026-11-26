@@ -1,6 +1,116 @@
 import type { Movie, CastMember, ActorDetails, WatchProvider, Review } from '../types';
 import { getIndiaToday } from '../../lib/releaseWindow.js';
 
+// ─── Minimal Upstream Shape Interfaces ────────────────────────────────────────
+interface TmdbProviderItem {
+  provider_id?: number;
+  provider_name?: string;
+  logo_path?: string;
+}
+
+interface TmdbWatchLocale {
+  link?: string;
+  flatrate?: TmdbProviderItem[];
+  free?: TmdbProviderItem[];
+  ads?: TmdbProviderItem[];
+  rent?: TmdbProviderItem[];
+  buy?: TmdbProviderItem[];
+}
+
+interface TmdbProvidersPayload {
+  results?: Record<string, TmdbWatchLocale>;
+}
+
+export interface TmdbVideoItem {
+  name?: string;
+  site?: string;
+  type?: string;
+  official?: boolean;
+  key?: string;
+}
+
+interface TmdbCastItem {
+  id?: number;
+  name: string;
+  character?: string;
+  profile_path?: string;
+}
+
+interface TmdbCrewItem {
+  job?: string;
+  name?: string;
+}
+
+interface TmdbReviewItem {
+  author?: string;
+  content?: string;
+  created_at?: string;
+  author_details?: {
+    username?: string;
+    rating?: number;
+  };
+}
+
+interface TmdbMovieDetail {
+  id?: number;
+  imdb_id?: string;
+  title?: string;
+  release_date?: string;
+  first_air_date?: string;
+  vote_average?: number;
+  vote_count?: number;
+  popularity?: number;
+  poster_path?: string;
+  backdrop_path?: string;
+  runtime?: number;
+  tagline?: string;
+  overview?: string;
+  original_language?: string;
+  genres?: { id: number; name: string }[];
+  genre_ids?: number[];
+  external_ids?: { imdb_id?: string };
+  videos?: { results?: TmdbVideoItem[] };
+  credits?: { cast?: TmdbCastItem[]; crew?: TmdbCrewItem[] };
+  reviews?: { results?: TmdbReviewItem[] };
+  'watch/providers'?: TmdbProvidersPayload;
+  watch_providers?: TmdbProvidersPayload;
+  director?: string;
+  dir?: string;
+  t?: string;
+}
+
+interface TmdbDiscoverResponse {
+  results?: TmdbMovieDetail[];
+}
+
+interface TmdbPersonSearchItem {
+  id: number;
+  name: string;
+  popularity?: number;
+  known_for_department?: string;
+}
+
+interface TmdbPersonCredit extends TmdbMovieDetail {
+  job?: string;
+  character?: string;
+}
+
+interface OmdbMoviePayload {
+  Response?: string;
+  Title?: string;
+  Year?: string;
+  Genre?: string;
+  Runtime?: string;
+  Director?: string;
+  Actors?: string;
+  Plot?: string;
+  Poster?: string;
+  Awards?: string;
+  imdbID?: string;
+  imdbRating?: string;
+  imdbVotes?: string;
+}
+
 // ─── API Proxy Config (keys live strictly on server / Vercel functions) ──────
 export const TMDB_IMG = 'https://image.tmdb.org/t/p/w780';
 
@@ -62,21 +172,22 @@ const tmdbGenreName = (id: number): string => TMDB_GENRE_MAP[id] || 'Drama';
 // ─── Generate Watch Providers & Direct Links ─────────────────────────────────
 export const generateWatchProviders = (
   title: string,
-  tmdbProvidersData?: any
+  tmdbProvidersData?: TmdbProvidersPayload
 ): { providers: WatchProvider[]; watchUrl?: string } => {
   const encTitle = encodeURIComponent(title.trim());
   const providers: WatchProvider[] = [];
   let tmdbJustWatchLink: string | undefined = undefined;
 
   const results = tmdbProvidersData?.results;
-  const localeData = results?.IN || results?.US || (results ? Object.values(results)[0] : null);
+  const localeData: TmdbWatchLocale | undefined =
+    results?.IN || results?.US || (results ? Object.values(results)[0] : undefined);
 
   if (localeData && typeof localeData === 'object') {
-    if ((localeData as any).link) tmdbJustWatchLink = (localeData as any).link;
+    if (localeData.link) tmdbJustWatchLink = localeData.link;
 
-    const addTMDbList = (list: any[], type: 'stream' | 'rent' | 'buy' | 'free', badge: string) => {
+    const addTMDbList = (list: TmdbProviderItem[] | undefined, type: 'stream' | 'rent' | 'buy' | 'free', badge: string) => {
       if (!Array.isArray(list)) return;
-      list.forEach((p: any) => {
+      list.forEach((p) => {
         if (!p || !p.provider_name) return;
         const name = p.provider_name;
         if (providers.some(existing => existing.name.toLowerCase() === name.toLowerCase())) return;
@@ -104,10 +215,10 @@ export const generateWatchProviders = (
       });
     };
 
-    addTMDbList((localeData as any).flatrate, 'stream', 'Subscription');
-    addTMDbList((localeData as any).free, 'free', 'Free with Ads');
-    addTMDbList((localeData as any).rent, 'rent', 'Rent');
-    addTMDbList((localeData as any).buy, 'buy', 'Buy');
+    addTMDbList(localeData.flatrate, 'stream', 'Subscription');
+    addTMDbList(localeData.free, 'free', 'Free with Ads');
+    addTMDbList(localeData.rent, 'rent', 'Rent');
+    addTMDbList(localeData.buy, 'buy', 'Buy');
   }
 
   return {
@@ -149,7 +260,7 @@ const parseRuntime = (r?: string): number => {
 
 
 // Strictly pick authentic theatrical trailer (never random interviews, audio promos, or clips)
-const pickTrailerKey = (videos?: any[], _movieTitle?: string): string => {
+const pickTrailerKey = (videos?: TmdbVideoItem[], _movieTitle?: string): string => {
   if (Array.isArray(videos) && videos.length > 0) {
     const yt = videos.filter(v => v.site === 'YouTube' && v.key);
     const isExcluded = (name?: string) => {
@@ -251,13 +362,13 @@ export const fetchLiveImdbRatingForMovie = async (
 };
 
 // ─── Parse OMDb response → Movie ──────────────────────────────────────────────
-const parseOMDb = (data: any, index: number): Movie | null => {
+const parseOMDb = (data: OmdbMoviePayload | null | undefined, index: number): Movie | null => {
   if (!data || data.Response === 'False' || !data.Title) return null;
   const rawId = data.imdbID?.replace('tt', '');
   const id = rawId ? parseInt(rawId) || (Date.now() + index) : Date.now() + index;
   const genre = data.Genre || 'Drama';
-  const hasValidImdb = data.imdbRating && data.imdbRating !== 'N/A';
-  const rating = hasValidImdb ? parseFloat(data.imdbRating) : 0;
+  const hasValidImdb = Boolean(data.imdbRating && data.imdbRating !== 'N/A');
+  const rating = hasValidImdb ? parseFloat(data.imdbRating!) : 0;
   const imdbRating = hasValidImdb ? String(data.imdbRating) : undefined;
   const imdbVotes = data.imdbVotes && data.imdbVotes !== 'N/A' ? formatImdbVoteCount(data.imdbVotes) : undefined;
   const poster = upgradePosterUrl(data.Poster);
@@ -278,7 +389,7 @@ const parseOMDb = (data: any, index: number): Movie | null => {
     imdbRating,
     imdbVotes,
     t: data.Title,
-    y: parseInt(data.Year) || 0,
+    y: parseInt(data.Year || '0') || 0,
     g: genre, r: rating,
     runtime: parseRuntime(data.Runtime),
     dir: (data.Director && data.Director !== 'N/A') ? data.Director : 'Unknown',
@@ -297,11 +408,11 @@ const parseOMDb = (data: any, index: number): Movie | null => {
 };
 
 // ─── Parse TMDB response → Movie ──────────────────────────────────────────────
-const parseTMDb = (data: any, index: number): Movie | null => {
+const parseTMDb = (data: TmdbMovieDetail | null | undefined, index: number): Movie | null => {
   if (!data || !data.title) return null;
 
   // Genre: full details endpoint has data.genres[], search results have data.genre_ids[]
-  const genre_ids = data.genres ? data.genres.map((g: any) => g.id) : (data.genre_ids || []);
+  const genre_ids = data.genres ? data.genres.map((g) => g.id) : (data.genre_ids || []);
   const genre = data.genres?.[0]?.name
     || (data.genre_ids?.[0] ? tmdbGenreName(data.genre_ids[0]) : 'Drama');
 
@@ -310,8 +421,8 @@ const parseTMDb = (data: any, index: number): Movie | null => {
     : (data.backdrop_path ? formatPosterUrl(data.backdrop_path, 'w500') : undefined);
   const year   = data.release_date ? parseInt(data.release_date.split('-')[0]) : 0;
   const rating = data.vote_average ? parseFloat(data.vote_average.toFixed(1)) : 0;
-  const director = data.credits?.crew?.find((c: any) => c.job === 'Director')?.name || 'Unknown';
-  const castMembers: CastMember[] = data.credits?.cast?.slice(0, 12).map((c: any) => ({
+  const director = data.credits?.crew?.find((c) => c.job === 'Director')?.name || 'Unknown';
+  const castMembers: CastMember[] = data.credits?.cast?.slice(0, 12).map((c) => ({
     id: c.id,
     name: c.name,
     character: c.character || undefined,
@@ -328,7 +439,7 @@ const parseTMDb = (data: any, index: number): Movie | null => {
 
   const rawReviews = data.reviews?.results || [];
   const reviews: Review[] = Array.isArray(rawReviews) && rawReviews.length > 0
-    ? rawReviews.slice(0, 10).map((r: any) => ({
+    ? rawReviews.slice(0, 10).map((r) => ({
         author: r.author || r.author_details?.username || 'Verified Critic',
         text: (r.content || '').replace(/\r\n/g, '\n').trim(),
         rating: r.author_details?.rating
@@ -358,9 +469,9 @@ const parseTMDb = (data: any, index: number): Movie | null => {
   };
 };
 
-// ─── In-memory session cache ───────────────────────────────────────────────────
-// Keyed by "omdb_{imdbId}" or "tmdb_{tmdbId}"
+// ─── In-memory session caches ──────────────────────────────────────────────────
 const sessionCache = new Map<string, Movie | null>();
+const listSessionCache = new Map<string, Movie[]>();
 
 // ─── Fetch a single movie by IMDB ID via OMDb + TMDB trailer ─────────────────
 export const fetchMovieById = async (imdbId: string, index: number): Promise<Movie | null> => {
@@ -397,7 +508,7 @@ export const fetchMovieById = async (imdbId: string, index: number): Promise<Mov
                 movie.img = formatPosterUrl(detailData.poster_path, 'w500');
               }
               if (detailData.credits?.cast?.length) {
-                const members: CastMember[] = detailData.credits.cast.slice(0, 12).map((c: any) => ({
+                const members: CastMember[] = detailData.credits.cast.slice(0, 12).map((c: TmdbCastItem) => ({
                   id: c.id,
                   name: c.name,
                   character: c.character || undefined,
@@ -407,8 +518,8 @@ export const fetchMovieById = async (imdbId: string, index: number): Promise<Mov
                 movie.cast = members.map(c => c.name).join(', ');
               }
               if ((!movie.dir || movie.dir === 'Unknown') && detailData.credits?.crew?.length) {
-                const dirObj = detailData.credits.crew.find((c: any) => c.job === 'Director');
-                if (dirObj) movie.dir = dirObj.name;
+                const dirObj = detailData.credits.crew.find((c: TmdbCrewItem) => c.job === 'Director');
+                if (dirObj?.name) movie.dir = dirObj.name;
               }
               movie.trailerUrl = pickTrailerKey(detailData.videos?.results, movie.t);
 
@@ -420,9 +531,9 @@ export const fetchMovieById = async (imdbId: string, index: number): Promise<Mov
 
               if (Array.isArray(detailData.reviews?.results) && detailData.reviews.results.length > 0) {
                 movie.reviews = detailData.reviews.results
-                  .filter((r: any) => r && typeof r.content === 'string' && r.content.trim().length > 0)
+                  .filter((r: TmdbReviewItem) => r && typeof r.content === 'string' && r.content.trim().length > 0)
                   .slice(0, 10)
-                  .map((r: any) => {
+                  .map((r: TmdbReviewItem) => {
                     const authRating = typeof r.author_details?.rating === 'number' && r.author_details.rating > 0
                       ? Math.max(1, Math.min(5, Math.round(r.author_details.rating / 2)))
                       : undefined;
@@ -540,15 +651,15 @@ export const fetchActorFilmography = async (actorIdOrName: number | string): Pro
     const personData = personRes.ok ? await personRes.json() : null;
     const creditsData = await creditsRes.json();
 
-    const castList: any[] = Array.isArray(creditsData.cast) ? creditsData.cast : [];
+    const castList: TmdbPersonCredit[] = Array.isArray(creditsData.cast) ? creditsData.cast : [];
     
     // Sort movies by vote_count (most famous first)
     const sortedMovies = castList
-      .filter((m: any) => m.title && (m.poster_path || m.backdrop_path))
-      .sort((a: any, b: any) => (b.vote_count || 0) - (a.vote_count || 0));
+      .filter((m) => m.title && (m.poster_path || m.backdrop_path))
+      .sort((a, b) => (b.vote_count || 0) - (a.vote_count || 0));
 
     // Convert top 40 entries to Movie objects
-    const movies: Movie[] = sortedMovies.slice(0, 40).map((m: any, idx: number) => {
+    const movies: Movie[] = sortedMovies.slice(0, 40).map((m, idx) => {
       const genre = m.genre_ids?.[0] ? tmdbGenreName(m.genre_ids[0]) : 'Drama';
       const year = m.release_date ? parseInt(m.release_date.split('-')[0]) : 0;
       const rating = (typeof m.vote_average === 'number' && m.vote_average > 0)
@@ -558,7 +669,7 @@ export const fetchActorFilmography = async (actorIdOrName: number | string): Pro
 
       return {
         id: m.id || Date.now() + idx,
-        t: m.title,
+        t: m.title || 'Untitled',
         y: year,
         g: genre,
         r: rating,
@@ -636,7 +747,7 @@ export const loadStaticImdbCache = async (): Promise<void> => {
     if (liveRes && liveRes.ok) {
       const map = await liveRes.json().catch(() => null);
       if (map && typeof map === 'object') {
-        for (const [id, val] of Object.entries(map as Record<string, any>)) {
+        for (const [id, val] of Object.entries(map as Record<string, Partial<LiveImdbEntry>>)) {
           if (val && val.rating && !memoryImdbIdMap.has(id)) {
             const entry: LiveImdbEntry = {
               rating: String(val.rating),
@@ -765,7 +876,7 @@ export const getCurrentDateTracking = () => {
 };
 
 // ─── Direct Discover Parser: Converts raw TMDB discover items instantly with 100% verified posters ───
-export const parseTMDBDiscoverMovie = (m: any, index: number): Movie => {
+export const parseTMDBDiscoverMovie = (m: TmdbMovieDetail, index: number): Movie => {
   const genre = m.genre_ids?.[0] ? tmdbGenreName(m.genre_ids[0]) : (m.genres?.[0]?.name || 'Drama');
   const year = m.release_date ? (parseInt(m.release_date.split('-')[0]) || 0) : (m.first_air_date ? parseInt(m.first_air_date.split('-')[0]) || 0 : 0);
   const rating = (typeof m.vote_average === 'number' && m.vote_average > 0)
@@ -783,7 +894,7 @@ export const parseTMDBDiscoverMovie = (m: any, index: number): Movie => {
     genre_ids: m.genre_ids || [],
     r: rating,
     runtime: m.runtime || 120,
-    dir: (m.director || m.dir || '').trim() || undefined,
+    dir: (m.director || m.dir || '').trim(),
     tagline: m.tagline || `${genre}${year ? ` · ${year}` : ''}`,
     blurb: (m.overview && typeof m.overview === 'string') ? m.overview.trim() : '',
     mood: genreToMood(genre),
@@ -813,13 +924,13 @@ export const fetchIndiaTrendingMovies = async (): Promise<Movie[]> => {
       })
     );
     if (res.ok) {
-      const data = await res.json();
+      const data: TmdbDiscoverResponse = await res.json();
       if (Array.isArray(data.results) && data.results.length > 0) {
         // Strictly require real poster artwork: eliminates clapperboards
         const valid = data.results.filter(
-          (m: any) => m && m.poster_path && m.title && m.t !== 'Brindavihari' && m.t !== 'Bhairathi Ranagal'
+          (m) => m && m.poster_path && m.title && m.t !== 'Brindavihari' && m.t !== 'Bhairathi Ranagal'
         );
-        const movies = valid.slice(0, 14).map((m: any, i: number) => parseTMDBDiscoverMovie(m, i));
+        const movies = valid.slice(0, 14).map((m, i) => parseTMDBDiscoverMovie(m, i));
         const enriched = await enrichMoviesWithLiveImdb(movies);
         if (enriched.length > 0) {
           saveCache(cacheKey, enriched);
@@ -849,10 +960,10 @@ export const fetchTrendingMovies = async (): Promise<Movie[]> => {
       })
     );
     if (res.ok) {
-      const data = await res.json();
+      const data: TmdbDiscoverResponse = await res.json();
       if (Array.isArray(data.results) && data.results.length > 0) {
-        const valid = data.results.filter((m: any) => m && m.poster_path && m.title);
-        const movies = valid.slice(0, 14).map((m: any, i: number) => parseTMDBDiscoverMovie(m, i));
+        const valid = data.results.filter((m) => m && m.poster_path && m.title);
+        const movies = valid.slice(0, 14).map((m, i) => parseTMDBDiscoverMovie(m, i));
         const enriched = await enrichMoviesWithLiveImdb(movies);
         if (enriched.length > 0) {
           saveCache(cacheKey, enriched);
@@ -883,10 +994,10 @@ export const fetchScifiMovies = async (): Promise<Movie[]> => {
       })
     );
     if (res.ok) {
-      const data = await res.json();
+      const data: TmdbDiscoverResponse = await res.json();
       if (Array.isArray(data.results) && data.results.length > 0) {
-        const valid = data.results.filter((m: any) => m && m.poster_path && m.title);
-        const movies = valid.slice(0, 14).map((m: any, i: number) => parseTMDBDiscoverMovie(m, i));
+        const valid = data.results.filter((m) => m && m.poster_path && m.title);
+        const movies = valid.slice(0, 14).map((m, i) => parseTMDBDiscoverMovie(m, i));
         const enriched = await enrichMoviesWithLiveImdb(movies);
         if (enriched.length > 0) {
           saveCache(cacheKey, enriched);
@@ -917,12 +1028,12 @@ export const fetchRomanceDramaMovies = async (): Promise<Movie[]> => {
         page: 1
       })
     );
-    let validItems: any[] = [];
+    let validItems: TmdbMovieDetail[] = [];
     if (res.ok) {
-      const data = await res.json();
+      const data: TmdbDiscoverResponse = await res.json();
       if (Array.isArray(data.results)) {
         // Strictly ensure real poster exists — NEVER allow clapperboards
-        validItems = data.results.filter((m: any) => m && m.poster_path && m.title);
+        validItems = data.results.filter((m) => m && m.poster_path && m.title);
       }
     }
 
@@ -938,7 +1049,7 @@ export const fetchRomanceDramaMovies = async (): Promise<Movie[]> => {
           })
         );
         if (resPopular.ok) {
-          const popData = await resPopular.json();
+          const popData: TmdbDiscoverResponse = await resPopular.json();
           if (Array.isArray(popData.results)) {
             for (const m of popData.results) {
               if (m && m.poster_path && !validItems.some((ex) => ex.id === m.id)) {
@@ -951,7 +1062,7 @@ export const fetchRomanceDramaMovies = async (): Promise<Movie[]> => {
       } catch {}
     }
 
-    const movies = validItems.slice(0, 14).map((m: any, i: number) => parseTMDBDiscoverMovie(m, i));
+    const movies = validItems.slice(0, 14).map((m, i) => parseTMDBDiscoverMovie(m, i));
     const enriched = await enrichMoviesWithLiveImdb(movies);
     if (enriched.length > 0) {
       saveCache(cacheKey, enriched);
@@ -988,31 +1099,31 @@ const tmdbSearch = async (query: string): Promise<Movie[]> => {
     ).catch(() => null)
   ]);
 
-  const rawCandidateMovies: any[] = [];
+  const rawCandidateMovies: TmdbMovieDetail[] = [];
   const seenIds = new Set<number>();
 
   // 2. If a prominent person is matched (Director / Actor), add their top celebrated films first
   if (personRes && personRes.ok) {
     try {
-      const personData = await personRes.json();
+      const personData: { results?: TmdbPersonSearchItem[] } = await personRes.json();
       const topPerson = personData.results?.[0];
       const qLower = q.toLowerCase();
-      if (topPerson && (topPerson.popularity > 2.5 || topPerson.name.toLowerCase().includes(qLower))) {
+      if (topPerson && ((topPerson.popularity ?? 0) > 2.5 || topPerson.name.toLowerCase().includes(qLower))) {
         const creditsRes = await fetch(tmdbProxyUrl(`person/${topPerson.id}/movie_credits`));
         if (creditsRes.ok) {
-          const creditsData = await creditsRes.json();
+          const creditsData: { cast?: TmdbPersonCredit[]; crew?: TmdbPersonCredit[] } = await creditsRes.json();
           const allWorks = [
             ...(Array.isArray(creditsData.cast) ? creditsData.cast : []),
-            ...(Array.isArray(creditsData.crew) ? creditsData.crew.filter((c: any) => c.job === 'Director') : [])
+            ...(Array.isArray(creditsData.crew) ? creditsData.crew.filter((c) => c.job === 'Director') : [])
           ];
 
           // Filter strictly for verified poster artwork and notable vote count
           const validWorks = allWorks
-            .filter((m: any) => m && m.title && m.poster_path && (m.vote_count || 0) >= 15)
-            .sort((a: any, b: any) => (b.vote_count || 0) - (a.vote_count || 0));
+            .filter((m) => m && m.id && m.title && m.poster_path && (m.vote_count || 0) >= 15)
+            .sort((a, b) => (b.vote_count || 0) - (a.vote_count || 0));
 
           for (const m of validWorks) {
-            if (!seenIds.has(m.id)) {
+            if (m.id && !seenIds.has(m.id)) {
               seenIds.add(m.id);
               if (topPerson.known_for_department === 'Directing') {
                 m.director = topPerson.name;
@@ -1031,10 +1142,10 @@ const tmdbSearch = async (query: string): Promise<Movie[]> => {
   // 3. Process direct movie title matches
   if (movieRes && movieRes.ok) {
     try {
-      const movieData = await movieRes.json();
+      const movieData: TmdbDiscoverResponse = await movieRes.json();
       if (Array.isArray(movieData.results)) {
         // Strictly filter out zero-poster, fake unreleased placeholder, or 0-vote fan entries
-        const validMovies = movieData.results.filter((m: any) => {
+        const validMovies = movieData.results.filter((m) => {
           if (!m || !m.title || !m.poster_path) return false;
           const votes = m.vote_count || 0;
           const pop = m.popularity || 0;
@@ -1042,9 +1153,9 @@ const tmdbSearch = async (query: string): Promise<Movie[]> => {
         });
 
         const qLower = q.toLowerCase();
-        validMovies.sort((a: any, b: any) => {
-          const aTitle = a.title.toLowerCase();
-          const bTitle = b.title.toLowerCase();
+        validMovies.sort((a, b) => {
+          const aTitle = (a.title || '').toLowerCase();
+          const bTitle = (b.title || '').toLowerCase();
           const aExact = aTitle === qLower;
           const bExact = bTitle === qLower;
 
@@ -1062,7 +1173,7 @@ const tmdbSearch = async (query: string): Promise<Movie[]> => {
         });
 
         for (const m of validMovies) {
-          if (!seenIds.has(m.id)) {
+          if (m.id && !seenIds.has(m.id)) {
             seenIds.add(m.id);
             rawCandidateMovies.push(m);
             if (rawCandidateMovies.length >= 24) break;
@@ -1131,22 +1242,21 @@ export const fetchByGenreAndLanguage = async (
   if (langCode)       params.set('with_original_language', langCode);
 
   const cacheKey = `discover_${genreId}_${langCode}_p${page}`;
-  if (sessionCache.has(cacheKey)) {
-    const cached = sessionCache.get(cacheKey);
-    return Array.isArray(cached) ? cached as unknown as Movie[] : [];
+  if (listSessionCache.has(cacheKey)) {
+    return listSessionCache.get(cacheKey) ?? [];
   }
 
   try {
     const res = await fetch(`/api/tmdb?${params}`);
     if (!res.ok) throw new Error(`TMDB discover ${res.status}`);
-    const data = await res.json();
+    const data: TmdbDiscoverResponse = await res.json();
     if (!Array.isArray(data.results) || data.results.length === 0) return [];
 
     // Filter strictly for verified poster artwork
-    const valid = data.results.filter((m: any) => m && m.poster_path && m.title);
-    const movies = valid.slice(0, 20).map((m: any, i: number) => parseTMDBDiscoverMovie(m, i));
+    const valid = data.results.filter((m) => m && m.poster_path && m.title);
+    const movies = valid.slice(0, 20).map((m, i) => parseTMDBDiscoverMovie(m, i));
     const enriched = await enrichMoviesWithLiveImdb(movies);
-    sessionCache.set(cacheKey, enriched as any);
+    listSessionCache.set(cacheKey, enriched);
     return enriched;
   } catch (e) {
     console.warn('Discover fetch failed:', e);
@@ -1167,11 +1277,11 @@ export const fetchTopRatedMovies = async (page = 1): Promise<Movie[]> => {
   try {
     const res = await fetch(`/api/tmdb?${params}`);
     if (!res.ok) throw new Error(`TMDB top rated ${res.status}`);
-    const data = await res.json();
+    const data: TmdbDiscoverResponse = await res.json();
     if (!Array.isArray(data.results) || data.results.length === 0) return [];
 
-    const valid = data.results.filter((m: any) => m && m.poster_path && m.title);
-    const movies = valid.slice(0, 20).map((m: any, i: number) => parseTMDBDiscoverMovie(m, i));
+    const valid = data.results.filter((m) => m && m.poster_path && m.title);
+    const movies = valid.slice(0, 20).map((m, i) => parseTMDBDiscoverMovie(m, i));
     const enriched = await enrichMoviesWithLiveImdb(movies);
     return enriched;
   } catch (e) {
@@ -1183,13 +1293,13 @@ export const fetchTopRatedMovies = async (page = 1): Promise<Movie[]> => {
 // ─── For You: personalized recommendations based on top genres & actors ──────────
 export const fetchForYouMovies = async (genreIds: number[] = [], actorIds: number[] = [], page = 1): Promise<Movie[]> => {
   const cacheKey = `foryou_${genreIds.join('|')}_${actorIds.join('|')}_p${page}`;
-  if (sessionCache.has(cacheKey)) {
-    const cached = sessionCache.get(cacheKey);
-    if (Array.isArray(cached) && cached.length > 0) return cached as unknown as Movie[];
+  if (listSessionCache.has(cacheKey)) {
+    const cached = listSessionCache.get(cacheKey);
+    if (Array.isArray(cached) && cached.length > 0) return cached;
   }
 
   try {
-    const fetches: Promise<any>[] = [];
+    const fetches: Promise<TmdbDiscoverResponse>[] = [];
 
     // 1. Fetch by top genres
     if (genreIds.length > 0) {
@@ -1202,7 +1312,7 @@ export const fetchForYouMovies = async (genreIds: number[] = [], actorIds: numbe
         with_genres: genresStr,
         'vote_count.gte': '50',
       });
-      fetches.push(fetch(`/api/tmdb?${params}`).then(r => r.json()));
+      fetches.push(fetch(`/api/tmdb?${params}`).then(r => r.json() as Promise<TmdbDiscoverResponse>));
     }
 
     // 2. Fetch by top actors
@@ -1215,7 +1325,7 @@ export const fetchForYouMovies = async (genreIds: number[] = [], actorIds: numbe
         page: String(page),
         with_cast: castStr,
       });
-      fetches.push(fetch(`/api/tmdb?${params}`).then(r => r.json()));
+      fetches.push(fetch(`/api/tmdb?${params}`).then(r => r.json() as Promise<TmdbDiscoverResponse>));
     }
 
     // 3. Fallback when fresh / no tastes yet: fetch top popular films
@@ -1227,11 +1337,11 @@ export const fetchForYouMovies = async (genreIds: number[] = [], actorIds: numbe
         page: String(page),
         'vote_count.gte': '200',
       });
-      fetches.push(fetch(`/api/tmdb?${params}`).then(r => r.json()));
+      fetches.push(fetch(`/api/tmdb?${params}`).then(r => r.json() as Promise<TmdbDiscoverResponse>));
     }
 
     const responses = await Promise.all(fetches);
-    let allResults: any[] = [];
+    let allResults: TmdbMovieDetail[] = [];
     
     responses.forEach(data => {
       if (Array.isArray(data.results)) {
@@ -1242,9 +1352,9 @@ export const fetchForYouMovies = async (genreIds: number[] = [], actorIds: numbe
     if (allResults.length === 0) return [];
 
     // Deduplicate by ID and require verified poster artwork
-    const uniqueMap = new Map();
+    const uniqueMap = new Map<number, TmdbMovieDetail>();
     allResults.forEach(r => {
-      if (r && r.poster_path && r.title) {
+      if (r && r.id && r.poster_path && r.title) {
         uniqueMap.set(r.id, r);
       }
     });
@@ -1252,7 +1362,7 @@ export const fetchForYouMovies = async (genreIds: number[] = [], actorIds: numbe
     uniqueResults.sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
 
     // Instant zero-waterfall conversion with parseTMDBDiscoverMovie
-    const rawResults = uniqueResults.slice(0, 16).map((m: any, i: number) => parseTMDBDiscoverMovie(m, i));
+    const rawResults = uniqueResults.slice(0, 16).map((m, i) => parseTMDBDiscoverMovie(m, i));
     const finalResults = await enrichMoviesWithLiveImdb(rawResults);
 
     // Shuffle slightly if multi-genre to keep recommendations fresh
@@ -1263,7 +1373,7 @@ export const fetchForYouMovies = async (genreIds: number[] = [], actorIds: numbe
       }
     }
 
-    sessionCache.set(cacheKey, finalResults as any);
+    listSessionCache.set(cacheKey, finalResults);
     return finalResults;
   } catch (e) {
     console.warn('For You fetch failed:', e);
@@ -1281,7 +1391,7 @@ export const extractYoutubeVideoId = (str?: string): string => {
   return clean;
 };
 
-export const pickCleanTrailerKey = (videos?: any[]): string => {
+export const pickCleanTrailerKey = (videos?: TmdbVideoItem[]): string => {
   if (!videos || !videos.length) return '';
   const official = videos.find(v => v.type === 'Trailer' && v.site === 'YouTube' && v.official);
   const anyTrailer = videos.find(v => v.type === 'Trailer' && v.site === 'YouTube');

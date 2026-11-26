@@ -101,9 +101,6 @@ app.use(cors({
 }));
 app.use(express.json({ limit: '10kb' }));
 
-// In-memory cache for OMDb responses by imdbID (persistent across requests)
-const omdbCache = new Map();
-
 // In-memory cache for resolved YouTube trailer IDs
 const trailerCache = new Map();
 
@@ -119,53 +116,6 @@ const tmdbCircuitBreaker = new CircuitBreaker({
  */
 async function fetchWithRetry(url, options = {}, retries = 3, backoffMs = 500) {
   return fetchWithFullJitterRetry(url, options, retries, backoffMs);
-}
-
-/**
- * Fetch raw movie details from OMDb API strictly by ?i={imdbID}
- */
-async function fetchOmdbDetails(imdbId) {
-  if (!OMDB_KEY || !imdbId) return null;
-  if (omdbCache.has(imdbId)) {
-    return omdbCache.get(imdbId);
-  }
-
-  try {
-    const url = `https://www.omdbapi.com/?apikey=${OMDB_KEY}&i=${imdbId}&plot=full`;
-    const res = await fetchWithRetry(url);
-    if (!res.ok) {
-      console.warn(`[OMDb API] HTTP ${res.status} for ${imdbId}`);
-      return null;
-    }
-    const data = await res.json();
-    if (data && data.Response !== 'False') {
-      omdbCache.set(imdbId, data);
-      return data;
-    }
-  } catch (err) {
-    console.warn(`[OMDb API] Error fetching details for ${imdbId}:`, err.message);
-  }
-  return null;
-}
-
-/**
- * Concurrency worker: processes an array of items with a limit on concurrent tasks
- */
-async function asyncPool(limit, array, iteratorFn) {
-  const ret = [];
-  const executing = [];
-  for (const item of array) {
-    const p = Promise.resolve().then(() => iteratorFn(item));
-    ret.push(p);
-    if (limit <= array.length) {
-      const e = p.then(() => executing.splice(executing.indexOf(e), 1));
-      executing.push(e);
-      if (executing.length >= limit) {
-        await Promise.race(executing);
-      }
-    }
-  }
-  return Promise.all(ret);
 }
 
 /**

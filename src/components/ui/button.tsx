@@ -36,7 +36,3 @@ export function Button({
   );
 }
 
-export function buttonVariants({ variant = "default", size = "default" }: { variant?: string; size?: string } = {}) {
-  return `inline-flex items-center justify-center rounded-md text-sm font-medium transition-colors ${variant} ${size}`;
-}
-

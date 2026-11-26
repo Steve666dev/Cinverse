@@ -3,9 +3,18 @@ import type { CSSProperties } from 'react';
 import { motion } from 'framer-motion';
 import type { Variants } from 'framer-motion';
 
+const MOTION_TAGS = {
+  p: motion.p,
+  span: motion.span,
+  div: motion.div,
+  h1: motion.h1,
+  h2: motion.h2,
+  h3: motion.h3,
+} as const;
+
 export type TextShimmerWaveProps = {
   children: string;
-  as?: React.ElementType;
+  as?: keyof typeof MOTION_TAGS;
   className?: string;
   duration?: number;
   spread?: number;
@@ -17,7 +26,7 @@ export type TextShimmerWaveProps = {
 
 export function TextShimmerWave({
   children,
-  as: Component = 'p',
+  as = 'p',
   className = '',
   duration = 1,
   spread = 1,
@@ -27,8 +36,7 @@ export function TextShimmerWave({
   style,
 }: TextShimmerWaveProps) {
   const chars = useMemo(() => children.split(''), [children]);
-  
-  const MotionComponent = motion(Component as React.ElementType);
+  const MotionComponent = MOTION_TAGS[as] || motion.p;
 
   const charVariants: Variants = {
     initial: {

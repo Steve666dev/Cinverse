@@ -140,10 +140,11 @@ export function createRateLimiter(options = {}) {
  */
 export function sanitizeInput(val, maxLength = 100) {
   if (typeof val !== 'string') return '';
-  return val
-    .replace(/\0/g, '')               // strip null bytes
-    .replace(/\.\./g, '')              // neutralize path traversal attempts
-    .replace(/[\r\n\x00-\x1f]/g, '')   // strip control characters
+  const withoutControls = Array.from(val)
+    .filter((ch) => ch.charCodeAt(0) >= 32 && ch.charCodeAt(0) !== 127)
+    .join('');
+  return withoutControls
+    .replace(/\.\./g, '') // neutralize path traversal attempts
     .trim()
     .slice(0, maxLength);
 }
