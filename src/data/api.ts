@@ -1,4 +1,5 @@
 import type { Movie, CastMember, ActorDetails, WatchProvider, Review } from '../types';
+import { getIndiaToday } from '../../lib/releaseWindow.js';
 
 // ─── API Proxy Config (keys live strictly on server / Vercel functions) ──────
 export const TMDB_IMG = 'https://image.tmdb.org/t/p/w780';
@@ -198,27 +199,10 @@ export const fetchLiveImdbRatingForMovie = async (
 ): Promise<{ rating?: string; votes?: string; numericRating?: number } | null> => {
   if (!imdbId || !/^tt\d{7,10}$/.test(imdbId)) return null;
 
-  // 1. Check local static cache first (instant 0ms response) unless forceFresh requested
-  if (!forceFresh) {
-    try {
-      const cacheRes = await fetch('/data/cache/imdb_ratings_live.json').catch(() => null);
-      if (cacheRes && cacheRes.ok) {
-        const map = await cacheRes.json().catch(() => null);
-        if (map && map[imdbId] && map[imdbId].rating && map[imdbId].numericRating > 0) {
-          return {
-            rating: map[imdbId].rating,
-            votes: map[imdbId].votes,
-            numericRating: map[imdbId].numericRating
-          };
-        }
-      }
-    } catch {}
-  }
-
-  // 2. Check serverless /api/imdb-rating endpoint
+  // 1. Live /api/imdb-rating (OMDb-first on server) always runs before static fallback
   try {
     const res = await fetch(
-      `/api/imdb-rating?id=${encodeURIComponent(imdbId)}${forceFresh ? `&fresh=1&t=${Date.now()}` : ''}`,
+      `/api/imdb-rating?id=${encodeURIComponent(imdbId)}${forceFresh ? `&fresh=1&t=${Date.now()}` : `&t=${Date.now()}`}`,
       { cache: 'no-store' }
     ).catch(() => null);
     if (res && res.ok) {
@@ -233,7 +217,7 @@ export const fetchLiveImdbRatingForMovie = async (
     }
   } catch {}
 
-  // 3. Fallback to server OMDb proxy
+  // 2. Live OMDb server proxy fallback
   try {
     const oRes = await fetch(omdbProxyUrl({ i: imdbId })).catch(() => null);
     if (oRes && oRes.ok) {
@@ -243,6 +227,21 @@ export const fetchLiveImdbRatingForMovie = async (
           rating: oData.imdbRating,
           votes: oData.imdbVotes && oData.imdbVotes !== 'N/A' ? formatImdbVoteCount(oData.imdbVotes) : undefined,
           numericRating: parseFloat(oData.imdbRating)
+        };
+      }
+    }
+  } catch {}
+
+  // 3. Last-resort static fallback (never used ahead of live API)
+  try {
+    const cacheRes = await fetch('/data/cache/imdb_ratings_live.json').catch(() => null);
+    if (cacheRes && cacheRes.ok) {
+      const map = await cacheRes.json().catch(() => null);
+      if (map && map[imdbId] && map[imdbId].rating && map[imdbId].numericRating > 0) {
+        return {
+          rating: map[imdbId].rating,
+          votes: map[imdbId].votes,
+          numericRating: map[imdbId].numericRating
         };
       }
     }
@@ -609,29 +608,9 @@ let isLiveCacheLoaded = false;
 export const loadStaticImdbCache = async (): Promise<void> => {
   if (isLiveCacheLoaded) return;
   try {
-    const { todayStr } = getCurrentDateTracking();
-    const [liveRes, dailyRes] = await Promise.all([
-      fetch('/data/cache/imdb_ratings_live.json').catch(() => null),
-      fetch(`/api/movies?today=${todayStr}&t=${Date.now()}`, { cache: 'no-store' }).catch(() => null)
-    ]);
-
-    if (liveRes && liveRes.ok) {
-      const map = await liveRes.json().catch(() => null);
-      if (map && typeof map === 'object') {
-        for (const [id, val] of Object.entries(map as Record<string, any>)) {
-          if (val && val.rating) {
-            const entry: LiveImdbEntry = {
-              rating: String(val.rating),
-              votes: val.votes,
-              numericRating: typeof val.numericRating === 'number' ? val.numericRating : parseFloat(val.rating) || 0,
-              imdbId: id
-            };
-            memoryImdbIdMap.set(id, entry);
-          }
-        }
-      }
-    }
-
+    const todayStr = getIndiaToday().iso;
+    // Live /api/movies runs first so newer OMDb/live ratings cannot be overwritten by static fallback
+    const dailyRes = await fetch(`/api/movies?today=${todayStr}`, { cache: 'no-store' }).catch(() => null);
     if (dailyRes && dailyRes.ok) {
       const data = await dailyRes.json().catch(() => null);
       if (Array.isArray(data?.movies)) {
@@ -648,6 +627,24 @@ export const loadStaticImdbCache = async (): Promise<void> => {
             if (m.imdbId) {
               memoryImdbIdMap.set(m.imdbId, entry);
             }
+          }
+        }
+      }
+    }
+
+    const liveRes = await fetch('/data/cache/imdb_ratings_live.json').catch(() => null);
+    if (liveRes && liveRes.ok) {
+      const map = await liveRes.json().catch(() => null);
+      if (map && typeof map === 'object') {
+        for (const [id, val] of Object.entries(map as Record<string, any>)) {
+          if (val && val.rating && !memoryImdbIdMap.has(id)) {
+            const entry: LiveImdbEntry = {
+              rating: String(val.rating),
+              votes: val.votes,
+              numericRating: typeof val.numericRating === 'number' ? val.numericRating : parseFloat(val.rating) || 0,
+              imdbId: id
+            };
+            memoryImdbIdMap.set(id, entry);
           }
         }
       }

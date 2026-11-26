@@ -4,8 +4,7 @@ import { formatImdbVotes, lookupImdbDatasetRatings } from '../server/imdbDataset
 
 function loadStaticRatingsMap() {
   const possiblePaths = [
-    new URL('../data/cache/imdb_ratings_live.json', import.meta.url),
-    path.join(process.cwd(), 'data', 'cache', 'imdb_ratings_live.json'),
+    new URL('../public/data/cache/imdb_ratings_live.json', import.meta.url),
     path.join(process.cwd(), 'public', 'data', 'cache', 'imdb_ratings_live.json')
   ];
 
@@ -68,7 +67,7 @@ export default async function handler(req, res) {
   }
 
   const { id, ids, title, year } = req.query || {};
-  const OMDB_KEY = (process.env.OMDB_API_KEY || process.env.VITE_OMDB_API_KEY || '').trim();
+  const OMDB_KEY = (process.env.OMDB_API_KEY || '').trim();
   const isFresh = req.query?.fresh === '1';
 
   // Batch lookup: query OMDb live first, falling back to dataset / static cache per failed/unrated ID

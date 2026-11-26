@@ -30,3 +30,11 @@ If you are developing a production application, we recommend enabling type-aware
 ```
 
 See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+
+## Running Live API Ground-Truth Tests
+
+Default test runs (`npm test`) run completely offline with mocked network responses. To run live TMDB / localhost integration tests (`tests/liveGroundTruth.test.js`), start the backend server and run:
+
+```bash
+LIVE_TESTS=1 npm test
+```

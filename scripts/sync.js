@@ -6,13 +6,14 @@ import {
   verifyMovie,
   parseYMD,
   formatYMD,
-  toDayNumber
+  toDayNumber,
+  getReleaseStatus
 } from '../server/verifyMovie.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
-const CACHE_DIR = path.join(ROOT_DIR, 'data', 'cache');
+const CACHE_DIR = path.join(ROOT_DIR, 'public', 'data', 'cache');
 
 if (!fs.existsSync(CACHE_DIR)) {
   fs.mkdirSync(CACHE_DIR, { recursive: true });
@@ -21,8 +22,8 @@ if (!fs.existsSync(CACHE_DIR)) {
 dotenv.config({ path: path.join(ROOT_DIR, 'server', '.env') });
 dotenv.config({ path: path.join(ROOT_DIR, '.env') });
 
-const TMDB_KEY = process.env.TMDB_KEY || process.env.VITE_TMDB_API_KEY || '';
-const OMDB_KEY = process.env.OMDB_API_KEY || process.env.VITE_OMDB_API_KEY || '';
+const TMDB_KEY = process.env.TMDB_KEY || '';
+const OMDB_KEY = process.env.OMDB_API_KEY || '';
 
 function redactUrl(url) {
   return url
@@ -274,7 +275,7 @@ export async function runManualSync(targetDateStr) {
   finalOrdered.forEach((m, i) => {
     console.log(`${String(i + 1).padStart(2, ' ')}. ${m.title}`);
     console.log(`    IMDb ID       : ${m.id}`);
-    console.log(`    Release Date  : ${m.releaseDate} (${m.status})`);
+    console.log(`    Release Date  : ${m.releaseDate} (${getReleaseStatus(m.releaseDate, todayStr).status})`);
     console.log(`    Date Source   : ${m.dateSource} [Country: ${m.dateCountry}, Type: ${m.dateType}]`);
     console.log(`    Industry      : ${m.industry || 'None'}`);
     console.log(`    Director      : ${m.director || 'None'}`);

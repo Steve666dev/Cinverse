@@ -23,86 +23,17 @@
  * 9. Dedupe by imdbID.
  */
 
-export function parseYMD(val) {
-  if (!val) return null;
-  if (val instanceof Date) {
-    if (isNaN(val.getTime())) return null;
-    return {
-      y: val.getFullYear(),
-      m: val.getMonth() + 1,
-      d: val.getDate()
-    };
-  }
-  if (typeof val === 'object' && val.y && val.m && val.d) {
-    return { y: Number(val.y), m: Number(val.m), d: Number(val.d) };
-  }
-  if (typeof val === 'object' && val.year) {
-    const y = parseInt(val.year, 10);
-    const m = parseInt(val.month || 1, 10);
-    const d = parseInt(val.day || 1, 10);
-    if (!isNaN(y) && !isNaN(m) && !isNaN(d) && m >= 1 && m <= 12 && d >= 1 && d <= 31) {
-      return { y, m, d };
-    }
-    return null;
-  }
-  if (typeof val !== 'string') return null;
-  const str = val.trim();
+import {
+  parseYMD,
+  toDayNumber,
+  formatYMD,
+  daysUntil,
+  inWindow,
+  statusLabel,
+  getIndiaToday
+} from '../lib/releaseWindow.js';
 
-  // YYYY-MM-DD or YYYY-MM-DDTHH:mm:ss
-  const ymdMatch = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-  if (ymdMatch) {
-    const y = parseInt(ymdMatch[1], 10);
-    const m = parseInt(ymdMatch[2], 10);
-    const d = parseInt(ymdMatch[3], 10);
-    if (m >= 1 && m <= 12 && d >= 1 && d <= 31) {
-      return { y, m, d };
-    }
-  }
-
-  // DD Mon YYYY (e.g. "05 Nov 2026" or "5 November 2026")
-  const dmyMatch = str.match(/^(\d{1,2})\s+([A-Za-z]{3,9})\s+(\d{4})/);
-  if (dmyMatch) {
-    const d = parseInt(dmyMatch[1], 10);
-    const monStr = dmyMatch[2].slice(0, 3).toLowerCase();
-    const y = parseInt(dmyMatch[3], 10);
-    const months = {
-      jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
-      jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12
-    };
-    if (months[monStr] && d >= 1 && d <= 31) {
-      return { y, m: months[monStr], d };
-    }
-  }
-
-  // Mon DD, YYYY (e.g. "Nov 05, 2026")
-  const mdyMatch = str.match(/^([A-Za-z]{3,9})\s+(\d{1,2}),?\s+(\d{4})/);
-  if (mdyMatch) {
-    const monStr = mdyMatch[1].slice(0, 3).toLowerCase();
-    const d = parseInt(mdyMatch[2], 10);
-    const y = parseInt(mdyMatch[3], 10);
-    const months = {
-      jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6,
-      jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12
-    };
-    if (months[monStr] && d >= 1 && d <= 31) {
-      return { y, m: months[monStr], d };
-    }
-  }
-
-  return null;
-}
-
-export function toDayNumber(y, m, d) {
-  return Math.floor(Date.UTC(y, m - 1, d) / 86400000);
-}
-
-export function formatYMD(ymd) {
-  if (!ymd) return '';
-  const y = String(ymd.y).padStart(4, '0');
-  const m = String(ymd.m).padStart(2, '0');
-  const d = String(ymd.d).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-}
+export { parseYMD, toDayNumber, formatYMD, daysUntil, inWindow, statusLabel, getIndiaToday };
 
 export function normalizeTitle(title) {
   if (!title) return '';
@@ -113,18 +44,17 @@ export function normalizeTitle(title) {
     .trim();
 }
 
-const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
 /**
- * Calculates the release status label based on integer day differences.
+ * Calculates the release status label based on integer day differences from the shared rule module.
  * The only valid outputs are:
  * - "Releasing in X days • DD Mon YYYY"
  * - "Releasing Today"
  * - "Released X days ago • Now in Theaters"
+ * Returns empty string '' outside the [-20, +45] day window or on invalid dates.
  */
-export function getReleaseStatus(releaseDate, today = new Date()) {
+export function getReleaseStatus(releaseDate, today = getIndiaToday()) {
   const relYMD = parseYMD(releaseDate);
-  const todayYMD = parseYMD(today) || parseYMD(new Date());
+  const todayYMD = parseYMD(today);
 
   if (!relYMD || !todayYMD) {
     const fallback = { status: '', releaseDate: null };
@@ -132,27 +62,12 @@ export function getReleaseStatus(releaseDate, today = new Date()) {
     return fallback;
   }
 
-  const relDay = toDayNumber(relYMD.y, relYMD.m, relYMD.d);
-  const todayDay = toDayNumber(todayYMD.y, todayYMD.m, todayYMD.d);
-  const diffDays = relDay - todayDay;
-
-  const dateFormatted = `${String(relYMD.d).padStart(2, '0')} ${MONTH_NAMES[relYMD.m - 1]} ${relYMD.y}`;
-
-  let status = '';
-  if (diffDays > 0) {
-    status = `Releasing in ${diffDays} day${diffDays === 1 ? '' : 's'} • ${dateFormatted}`;
-  } else if (diffDays === 0) {
-    status = 'Releasing Today';
-  } else {
-    const daysAgo = Math.abs(diffDays);
-    if (daysAgo <= 20) {
-      status = `Released ${daysAgo} day${daysAgo === 1 ? '' : 's'} ago • Now in Theaters`;
-    } else {
-      status = 'Not currently showing';
-    }
-  }
-
+  const diffDays = daysUntil(relYMD, todayYMD);
+  const status = statusLabel(relYMD, todayYMD);
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const dateFormatted = `${String(relYMD.d).padStart(2, '0')} ${MONTHS[relYMD.m - 1]} ${relYMD.y}`;
   const dateObj = new Date(Date.UTC(relYMD.y, relYMD.m - 1, relYMD.d));
+
   const result = {
     status,
     releaseDate: dateObj,
@@ -465,8 +380,6 @@ export function verifyMovie(tier1Data, omdbData, todayInput) {
       dateType: dateType || 3,
       fetchedAt: new Date().toISOString(),
       dateConflict,
-      status: statusText,
-      releaseStatus: statusText,
       industry,
       director,
       starring,

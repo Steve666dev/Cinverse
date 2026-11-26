@@ -8,7 +8,7 @@ const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
 
 async function main() {
-  const cacheDir = path.join(ROOT_DIR, 'data', 'cache');
+  const cacheDir = path.join(ROOT_DIR, 'public', 'data', 'cache');
   const snapshotFiles = fs.existsSync(cacheDir)
     ? fs.readdirSync(cacheDir)
       .filter(f => f.endsWith('_IN_TMDB.json'))
@@ -21,7 +21,7 @@ async function main() {
     : [];
 
   if (snapshotFiles.length === 0) {
-    console.error('No regional TMDB snapshot files found in data/cache');
+    console.error('No regional TMDB snapshot files found in public/data/cache');
     process.exit(1);
   }
 
@@ -54,22 +54,13 @@ async function main() {
 
   await closeBrowser();
 
-  const liveMapPath = path.join(ROOT_DIR, 'data', 'cache', 'imdb_ratings_live.json');
-  const pubLiveMapPath = path.join(ROOT_DIR, 'public', 'data', 'cache', 'imdb_ratings_live.json');
-  if (fs.existsSync(liveMapPath)) {
-    fs.copyFileSync(liveMapPath, pubLiveMapPath);
-  }
-
   for (const snap of snapshotFiles.slice(0, 2)) {
-    const dataTarget = path.join(ROOT_DIR, 'data', 'cache', snap.file);
     const pubTarget = path.join(ROOT_DIR, 'public', 'data', 'cache', snap.file);
-    for (const t of [dataTarget, pubTarget]) {
-      if (fs.existsSync(t)) {
-        const orig = JSON.parse(fs.readFileSync(t, 'utf8'));
-        orig.movies = movies;
-        fs.writeFileSync(t, JSON.stringify(orig, null, 2), 'utf8');
-        console.log(`Updated ${path.relative(ROOT_DIR, t)}`);
-      }
+    if (fs.existsSync(pubTarget)) {
+      const orig = JSON.parse(fs.readFileSync(pubTarget, 'utf8'));
+      orig.movies = movies.map(({ status: _s, releaseStatus: _rs, ...rest }) => rest);
+      fs.writeFileSync(pubTarget, JSON.stringify(orig, null, 2), 'utf8');
+      console.log(`Updated ${path.relative(ROOT_DIR, pubTarget)}`);
     }
   }
 

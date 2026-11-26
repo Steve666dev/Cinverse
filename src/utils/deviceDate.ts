@@ -1,34 +1,29 @@
 /**
- * Authoritative Client Device Date Provider
+ * Authoritative Client Date Provider (IST / Asia/Kolkata)
  *
- * Extracts the user's real local device clock using local getFullYear, getMonth, and getDate.
- * Never uses toISOString() (which is UTC and causes day-off shifts).
- * Automatically resolves the device's IANA timezone.
+ * India theatrical release dates are calendar dates in IST, so both window filtering
+ * and relative day labels use the IST calendar date regardless of viewer timezone.
  */
+
+import { getIndiaToday } from '../../lib/releaseWindow.js';
 
 export interface DeviceToday {
   y: number;
   m: number;
   d: number;
-  iso: string; // YYYY-MM-DD
-  tz: string;  // e.g. "Asia/Kolkata", "America/Los_Angeles"
+  iso: string; // YYYY-MM-DD in Asia/Kolkata
+  tz: string;  // "Asia/Kolkata"
 }
 
 export function getDeviceToday(overrideDate?: Date): DeviceToday {
-  const now = overrideDate instanceof Date ? overrideDate : new Date();
-  const y = now.getFullYear();
-  const m = now.getMonth() + 1;
-  const d = now.getDate();
-  const iso = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-
-  let tz = 'UTC';
-  try {
-    tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-  } catch {
-    tz = 'UTC';
-  }
-
-  return { y, m, d, iso, tz };
+  const ist = getIndiaToday(overrideDate instanceof Date ? overrideDate : new Date());
+  return {
+    y: ist.y,
+    m: ist.m,
+    d: ist.d,
+    iso: ist.iso,
+    tz: 'Asia/Kolkata'
+  };
 }
 
 export interface TheatricalDateInfo {
@@ -53,9 +48,8 @@ export function getTheatricalDateInfo(deviceToday: DeviceToday = getDeviceToday(
   ];
   const daysOfWeek = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-  // Construct local midnight date from integers
-  const localDate = new Date(deviceToday.y, deviceToday.m - 1, deviceToday.d);
-  const dayOfWeek = daysOfWeek[localDate.getDay()];
+  const utcDate = new Date(Date.UTC(deviceToday.y, deviceToday.m - 1, deviceToday.d));
+  const dayOfWeek = daysOfWeek[utcDate.getUTCDay()];
   const dayOfWeekShort = dayOfWeek.slice(0, 3).toUpperCase();
   const dayPadded = String(deviceToday.d).padStart(2, '0');
   const monthName = fullMonths[deviceToday.m - 1];
@@ -70,8 +64,8 @@ export function getTheatricalDateInfo(deviceToday: DeviceToday = getDeviceToday(
     monthShort,
     year: deviceToday.y,
     currentMonthBadge: `${monthShort} ${deviceToday.y}`,
-    formattedBadge: `${monthName.toUpperCase()} ${deviceToday.y}`,
-    fullScheduleDate: `${dayOfWeek}, ${monthName} ${deviceToday.d}, ${deviceToday.y}`,
-    isoDate: deviceToday.iso
+    formattedBadge: `${dayOfWeekShort}, ${dayPadded} ${monthShort} ${deviceToday.y}`,
+    fullScheduleDate: `${dayOfWeek}, ${deviceToday.d} ${monthName} ${deviceToday.y}`,
+    isoDate: deviceToday.iso,
   };
 }

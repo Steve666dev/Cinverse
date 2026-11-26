@@ -245,11 +245,13 @@ describe('Strict Theatrical Movie Verification Engine (Cineverse Part 8)', () =>
       };
     };
 
-    it('20 days ago (2026-10-18) passes with "Released 20 days ago • Now in Theaters"', () => {
+    it('20 days ago (2026-10-18) passes with dynamic "Released 20 days ago • Now in Theaters"', () => {
       const { tier1, omdb } = makeCandidate(2018, '2026-10-18');
       const res = verifyMovie(tier1, omdb, TODAY_STR);
       expect(res.ok).toBe(true);
-      expect(res.cleanedMovie.status).toBe('Released 20 days ago • Now in Theaters');
+      expect(res.cleanedMovie.status).toBeUndefined();
+      expect(res.cleanedMovie.releaseStatus).toBeUndefined();
+      expect(computeReleaseStatus(res.cleanedMovie.releaseDate, TODAY_STR)).toBe('Released 20 days ago • Now in Theaters');
     });
 
     it('21 days ago (2026-10-17) is rejected (outside 20-day past window)', () => {
@@ -259,11 +261,12 @@ describe('Strict Theatrical Movie Verification Engine (Cineverse Part 8)', () =>
       expect(res.reasons.some(r => r.includes('outside 20-day past window'))).toBe(true);
     });
 
-    it('+45 days (2026-12-22) passes with "Releasing in 45 days • 22 Dec 2026"', () => {
+    it('+45 days (2026-12-22) passes with dynamic "Releasing in 45 days • 22 Dec 2026"', () => {
       const { tier1, omdb } = makeCandidate(1222, '2026-12-22');
       const res = verifyMovie(tier1, omdb, TODAY_STR);
       expect(res.ok).toBe(true);
-      expect(res.cleanedMovie.status).toBe('Releasing in 45 days • 22 Dec 2026');
+      expect(res.cleanedMovie.status).toBeUndefined();
+      expect(computeReleaseStatus(res.cleanedMovie.releaseDate, TODAY_STR)).toBe('Releasing in 45 days • 22 Dec 2026');
     });
 
     it('+46 days (2026-12-23) is rejected (beyond 45-day future window)', () => {

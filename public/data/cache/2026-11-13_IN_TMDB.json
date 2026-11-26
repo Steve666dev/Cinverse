@@ -21,8 +21,6 @@
       "dateType": 3,
       "fetchedAt": "2026-11-13T13:45:12.085Z",
       "dateConflict": true,
-      "status": "Released 8 days ago • Now in Theaters",
-      "releaseStatus": "Released 8 days ago • Now in Theaters",
       "industry": "Bollywood",
       "director": "Nitesh Tiwari",
       "starring": [
@@ -59,8 +57,6 @@
       "dateType": 3,
       "fetchedAt": "2026-11-13T13:45:15.168Z",
       "dateConflict": false,
-      "status": "Released 7 days ago • Now in Theaters",
-      "releaseStatus": "Released 7 days ago • Now in Theaters",
       "industry": "Kollywood",
       "director": "Sundar C",
       "starring": [
@@ -96,8 +92,6 @@
       "dateType": 3,
       "fetchedAt": "2026-11-13T13:45:18.546Z",
       "dateConflict": false,
-      "status": "Releasing Today",
-      "releaseStatus": "Releasing Today",
       "industry": "Tollywood",
       "director": "Mahesh Uppala",
       "starring": [
@@ -131,8 +125,6 @@
       "dateType": 3,
       "fetchedAt": "2026-11-13T13:45:25.121Z",
       "dateConflict": false,
-      "status": "Releasing Today",
-      "releaseStatus": "Releasing Today",
       "industry": "Kollywood",
       "director": "Madhumita",
       "starring": [
@@ -163,8 +155,6 @@
       "dateType": 3,
       "fetchedAt": "2026-11-13T13:45:43.224Z",
       "dateConflict": false,
-      "status": "Releasing Today",
-      "releaseStatus": "Releasing Today",
       "industry": "Kollywood",
       "director": "Dheeran Arunkumar",
       "starring": [
@@ -196,8 +186,6 @@
       "dateType": 3,
       "fetchedAt": "2026-11-13T13:45:38.557Z",
       "dateConflict": false,
-      "status": "Releasing Today",
-      "releaseStatus": "Releasing Today",
       "industry": "Mollywood",
       "director": "Nikhil Mohan",
       "starring": [
@@ -228,8 +216,6 @@
       "dateType": 3,
       "fetchedAt": "2026-11-13T13:45:46.322Z",
       "dateConflict": false,
-      "status": "Releasing Today",
-      "releaseStatus": "Releasing Today",
       "industry": "Tollywood",
       "director": "Shashank Srivatsavaya",
       "starring": [
@@ -262,8 +248,6 @@
       "dateType": 3,
       "fetchedAt": "2026-11-13T13:45:49.418Z",
       "dateConflict": false,
-      "status": "Releasing Today",
-      "releaseStatus": "Releasing Today",
       "industry": "Tollywood",
       "starring": [
         "Rakesh Varre",
@@ -293,8 +277,6 @@
       "dateType": 3,
       "fetchedAt": "2026-11-13T13:45:47.495Z",
       "dateConflict": true,
-      "status": "Releasing Today",
-      "releaseStatus": "Releasing Today",
       "industry": "Sandalwood",
       "director": "Suni",
       "starring": [
@@ -327,8 +309,6 @@
       "dateType": 3,
       "fetchedAt": "2026-11-13T13:45:20.803Z",
       "dateConflict": false,
-      "status": "Released 1 day ago • Now in Theaters",
-      "releaseStatus": "Released 1 day ago • Now in Theaters",
       "industry": "Mollywood",
       "director": "Rejin S Babu",
       "starring": [
@@ -365,8 +345,6 @@
       "dateType": 3,
       "fetchedAt": "2026-11-13T13:45:17.409Z",
       "dateConflict": false,
-      "status": "Released 7 days ago • Now in Theaters",
-      "releaseStatus": "Released 7 days ago • Now in Theaters",
       "industry": "Mollywood",
       "director": "Ullas Jose Chemban",
       "starring": [
@@ -402,8 +380,6 @@
       "dateType": 3,
       "fetchedAt": "2026-11-13T13:45:30.154Z",
       "dateConflict": true,
-      "status": "Released 7 days ago • Now in Theaters",
-      "releaseStatus": "Released 7 days ago • Now in Theaters",
       "industry": "Tollywood",
       "director": "Srikar Nayan G",
       "starring": [
@@ -440,8 +416,6 @@
       "dateType": 3,
       "fetchedAt": "2026-11-13T13:45:45.472Z",
       "dateConflict": false,
-      "status": "Released 7 days ago • Now in Theaters",
-      "releaseStatus": "Released 7 days ago • Now in Theaters",
       "industry": "Bollywood",
       "director": "Anshuman Jha",
       "starring": [
@@ -473,8 +447,6 @@
       "dateType": 3,
       "fetchedAt": "2026-11-13T13:45:21.480Z",
       "dateConflict": false,
-      "status": "Released 14 days ago • Now in Theaters",
-      "releaseStatus": "Released 14 days ago • Now in Theaters",
       "industry": "Kollywood",
       "director": "T. Samaya Murali",
       "starring": [
@@ -511,8 +483,6 @@
       "dateType": 3,
       "fetchedAt": "2026-11-13T13:45:24.349Z",
       "dateConflict": false,
-      "status": "Released 14 days ago • Now in Theaters",
-      "releaseStatus": "Released 14 days ago • Now in Theaters",
       "industry": "Tollywood",
       "director": "Vishwak Sen",
       "starring": [
@@ -549,8 +519,6 @@
       "dateType": 3,
       "fetchedAt": "2026-11-13T13:45:49.979Z",
       "dateConflict": false,
-      "status": "Released 14 days ago • Now in Theaters",
-      "releaseStatus": "Released 14 days ago • Now in Theaters",
       "industry": "Pollywood",
       "director": "Lovejinder Singh Johal",
       "starring": [
@@ -587,8 +555,6 @@
       "dateType": 3,
       "fetchedAt": "2026-11-13T13:45:31.986Z",
       "dateConflict": false,
-      "status": "Released 14 days ago • Now in Theaters",
-      "releaseStatus": "Released 14 days ago • Now in Theaters",
       "industry": "Kollywood",
       "director": "Murukaiya",
       "starring": [
@@ -625,8 +591,6 @@
       "dateType": 3,
       "fetchedAt": "2026-11-13T13:45:41.969Z",
       "dateConflict": false,
-      "status": "Released 14 days ago • Now in Theaters",
-      "releaseStatus": "Released 14 days ago • Now in Theaters",
       "industry": "Tollywood",
       "director": "Poorvaaj",
       "starring": [
@@ -657,8 +621,6 @@
       "dateType": 3,
       "fetchedAt": "2026-11-13T13:45:54.276Z",
       "dateConflict": false,
-      "status": "Released 14 days ago • Now in Theaters",
-      "releaseStatus": "Released 14 days ago • Now in Theaters",
       "industry": "Kollywood",
       "director": "K. V. Kathirvelu",
       "starring": [
@@ -691,8 +653,6 @@
       "dateType": 3,
       "fetchedAt": "2026-11-13T13:45:19.296Z",
       "dateConflict": true,
-      "status": "Releasing in 6 days • 19 Nov 2026",
-      "releaseStatus": "Releasing in 6 days • 19 Nov 2026",
       "industry": "Mollywood",
       "director": "Amal Neerad",
       "starring": [
@@ -724,8 +684,6 @@
       "dateType": 3,
       "fetchedAt": "2026-11-13T13:45:17.755Z",
       "dateConflict": false,
-      "status": "Releasing in 6 days • 19 Nov 2026",
-      "releaseStatus": "Releasing in 6 days • 19 Nov 2026",
       "industry": "Tollywood",
       "director": "Tharun Bhascker",
       "starring": [
@@ -759,8 +717,6 @@
       "dateType": 3,
       "fetchedAt": "2026-11-13T13:45:17.029Z",
       "dateConflict": true,
-      "status": "Releasing in 7 days • 20 Nov 2026",
-      "releaseStatus": "Releasing in 7 days • 20 Nov 2026",
       "industry": "Kollywood",
       "director": "Rajkumar Periasamy",
       "starring": [
@@ -793,8 +749,6 @@
       "dateType": 3,
       "fetchedAt": "2026-11-13T13:45:21.029Z",
       "dateConflict": false,
-      "status": "Releasing in 7 days • 20 Nov 2026",
-      "releaseStatus": "Releasing in 7 days • 20 Nov 2026",
       "industry": "Kollywood",
       "director": "Mu. Maran",
       "starring": [
@@ -827,8 +781,6 @@
       "dateType": 3,
       "fetchedAt": "2026-11-13T13:45:26.768Z",
       "dateConflict": false,
-      "status": "Releasing in 7 days • 20 Nov 2026",
-      "releaseStatus": "Releasing in 7 days • 20 Nov 2026",
       "industry": "Bollywood",
       "director": "Sachin Saraf",
       "starring": [

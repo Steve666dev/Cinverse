@@ -12,7 +12,9 @@ dotenv.config();
 
 const TMDB_KEY = process.env.TMDB_KEY || process.env.VITE_TMDB_API_KEY || '';
 
-describe('Live Ground-Truth Tests (Real APIs, 2026-11-07)', () => {
+const hasLiveFlag = Boolean(process.env.LIVE_TESTS);
+
+describe.skipIf(!hasLiveFlag)('Live Ground-Truth Tests (Real APIs, 2026-11-07)', () => {
   // Test 1: "Ramayana: Part 1" / "Ramayana: Rise of a Legend" India theatrical date must equal 2026-11-05
   it('1. Live TMDB check: Ramayana India theatrical release date must equal 2026-11-05', async () => {
     const res = await fetch(`https://api.themoviedb.org/3/movie/656908?api_key=${TMDB_KEY}&append_to_response=release_dates`);

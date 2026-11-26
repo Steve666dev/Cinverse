@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { verifyMovie } from '../server/verifyMovie.js';
+import { verifyMovie, getReleaseStatus } from '../server/verifyMovie.js';
 
 describe('Automatic-Extraction Tests (Dynamic Discovery with Mocked API Responses)', () => {
   const TODAY_STR = '2026-11-07';
@@ -38,7 +38,8 @@ describe('Automatic-Extraction Tests (Dynamic Discovery with Mocked API Response
     expect(result.ok).toBe(true);
     expect(result.cleanedMovie.title).toBe('Test Film Alpha');
     expect(result.cleanedMovie.releaseDate).toBe('2026-11-04');
-    expect(result.cleanedMovie.status).toBe('Released 3 days ago • Now in Theaters');
+    expect(result.cleanedMovie.status).toBeUndefined();
+    expect(getReleaseStatus(result.cleanedMovie.releaseDate, TODAY_STR).status).toBe('Released 3 days ago • Now in Theaters');
     expect(result.cleanedMovie.industry).toBe('Tollywood');
   });
 
@@ -75,7 +76,8 @@ describe('Automatic-Extraction Tests (Dynamic Discovery with Mocked API Response
     expect(result.ok).toBe(true);
     expect(result.cleanedMovie.title).toBe('Test Film Beta');
     expect(result.cleanedMovie.releaseDate).toBe('2026-11-12');
-    expect(result.cleanedMovie.status).toBe('Releasing in 5 days • 12 Nov 2026');
+    expect(result.cleanedMovie.status).toBeUndefined();
+    expect(getReleaseStatus(result.cleanedMovie.releaseDate, TODAY_STR).status).toBe('Releasing in 5 days • 12 Nov 2026');
     expect(result.cleanedMovie.industry).toBe('Kollywood');
   });
 

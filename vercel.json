@@ -1,7 +1,7 @@
 {
   "functions": {
     "api/*.js": {
-      "includeFiles": "{data,public}/cache/**"
+      "includeFiles": "public/data/cache/**"
     }
   },
   "headers": [

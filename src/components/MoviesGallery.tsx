@@ -542,11 +542,12 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
 
     let isCancelled = false;
 
-    const applyRatings = (ratings: Record<string, any>) => {
+    const applyRatings = (ratings: Record<string, any>, { fillMissingOnly = false } = {}) => {
       if (isCancelled) return;
       setFilms(prev => {
         let changed = false;
         const next = prev.map(f => {
+          if (fillMissingOnly && f.imdbRating && f.imdbRating !== 'N/A') return f;
           const filmId = f.imdbId || (f.id && String(f.id).startsWith('tt') ? f.id : null);
           const live = filmId ? ratings[filmId] : null;
           if (live && live.rating && (live.numericRating === undefined || live.numericRating > 0)) {
@@ -567,25 +568,25 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       });
     };
 
-    // Query live OMDb/IMDb endpoint first with cache: 'no-store'; fall back to static cache only if unavailable
+    // Query live OMDb/IMDb endpoint first with cache: 'no-store'; fall back to static cache only if unavailable/missing
     fetch(`/api/imdb-rating?ids=${encodeURIComponent(ids.join(','))}&fresh=1&t=${Date.now()}`, { cache: 'no-store' })
       .then(res => res.ok ? res.json() : null)
       .then(data => {
         if (data && data.ok && data.ratings) {
-          applyRatings(data.ratings);
-        } else {
-          return fetch('/data/cache/imdb_ratings_live.json')
-            .then(r => r.ok ? r.json() : null)
-            .then(map => {
-              if (map && typeof map === 'object') applyRatings(map);
-            });
+          applyRatings(data.ratings, { fillMissingOnly: false });
+          return;
         }
+        return fetch('/data/cache/imdb_ratings_live.json')
+          .then(r => r.ok ? r.json() : null)
+          .then(map => {
+            if (map && typeof map === 'object') applyRatings(map, { fillMissingOnly: true });
+          });
       })
       .catch(() => {
         fetch('/data/cache/imdb_ratings_live.json')
           .then(r => r.ok ? r.json() : null)
           .then(map => {
-            if (map && typeof map === 'object') applyRatings(map);
+            if (map && typeof map === 'object') applyRatings(map, { fillMissingOnly: true });
           })
           .catch(() => {});
       });
@@ -1544,7 +1545,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
                         display: 'inline-block'
                       }}
                     />
-                    {computeReleaseStatus(activeFilm.releaseDate, getDeviceToday()) || 'Not currently showing'}
+                    {computeReleaseStatus(activeFilm.releaseDate, getDeviceToday())}
                   </p>
                 </div>
 

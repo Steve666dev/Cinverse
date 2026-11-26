@@ -8,7 +8,7 @@ export { formatImdbVotes };
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
-const CACHE_FILE = path.join(ROOT_DIR, 'data', 'cache', 'imdb_ratings_live.json');
+const CACHE_FILE = path.join(ROOT_DIR, 'public', 'data', 'cache', 'imdb_ratings_live.json');
 
 // In-memory cache
 const ratingsCache = new Map();
@@ -75,7 +75,7 @@ export async function fetchLiveImdbRating(imdbId, { forceLive = false } = {}) {
   }
 
   // 1. Fast OMDb API check (~100ms) for catalog & established releases
-  const omdbKey = process.env.OMDB_API_KEY || process.env.VITE_OMDB_API_KEY || '';
+  const omdbKey = process.env.OMDB_API_KEY || '';
   if (omdbKey) {
     try {
       const urls = [
@@ -199,9 +199,29 @@ export async function fetchLiveImdbRating(imdbId, { forceLive = false } = {}) {
   return cached || null;
 }
 
+async function runWithConcurrency(limit, items, worker) {
+  const results = [];
+  const executing = [];
+  for (const item of items) {
+    const p = Promise.resolve().then(() => worker(item));
+    results.push(p);
+    if (limit <= items.length) {
+      const e = p.then(() => {
+        const idx = executing.indexOf(e);
+        if (idx >= 0) executing.splice(idx, 1);
+      });
+      executing.push(e);
+      if (executing.length >= limit) {
+        await Promise.race(executing);
+      }
+    }
+  }
+  return Promise.allSettled(results);
+}
+
 /**
- * Fast batch resolver using IMDb's daily public dataset (with ETag 304 caching)
- * while preserving any newer local live-scraped entries.
+ * Fast batch resolver: queries live OMDb in parallel (cap 5) when forceLive or uncached,
+ * falling back to IMDb daily dataset and persistent cache.
  */
 export async function fetchBatchLiveImdbRatings(ids, { forceLive = false } = {}) {
   const cleanIds = [...new Set(
@@ -211,13 +231,32 @@ export async function fetchBatchLiveImdbRatings(ids, { forceLive = false } = {})
   )];
   if (cleanIds.length === 0) return {};
 
-  const seedIds = [...new Set([...ratingsCache.keys(), ...cleanIds])];
+  const out = {};
+  const unresolvedIds = [];
+
+  if (process.env.OMDB_API_KEY) {
+    await runWithConcurrency(5, cleanIds, async (singleId) => {
+      const live = await fetchLiveImdbRating(singleId, { forceLive });
+      if (live && live.numericRating > 0 && live.rating) {
+        out[singleId] = live;
+      } else {
+        unresolvedIds.push(singleId);
+      }
+    });
+  } else {
+    unresolvedIds.push(...cleanIds);
+  }
+
+  if (unresolvedIds.length === 0) {
+    return out;
+  }
+
+  const seedIds = [...new Set([...ratingsCache.keys(), ...unresolvedIds])];
   const datasetRatings = await lookupImdbDatasetRatings(seedIds, { forceRefresh: forceLive });
 
-  const out = {};
   let cacheChanged = false;
 
-  for (const id of cleanIds) {
+  for (const id of unresolvedIds) {
     const cached = ratingsCache.get(id);
     const ds = datasetRatings[id];
     const cachedValid = cached && cached.numericRating > 0 && cached.rating;

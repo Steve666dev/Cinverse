@@ -102,7 +102,9 @@ describe('Live TMDB / OMDb Serverless Endpoints & Fallback Behavior', () => {
     expect(body.ok).toBe(true);
     expect(body.fallback).toBe(false);
     expect(body.movies.length).toBe(1);
-    expect(body.movies[0].status).toBe('Released 4 days ago • Now in Theaters');
+    expect(body.movies[0].status).toBeUndefined();
+    expect(body.movies[0].releaseStatus).toBeUndefined();
+    expect(getReleaseStatus(body.movies[0].releaseDate, '2026-11-24').status).toBe('Released 4 days ago • Now in Theaters');
   });
 
   it('api/movies deduplicates 10 concurrent junk-query requests into 1 TMDB discover run', async () => {
@@ -163,9 +165,10 @@ describe('Live TMDB / OMDb Serverless Endpoints & Fallback Behavior', () => {
     expect(body.today).toBe('2026-11-25');
     expect(body.movies.length).toBeGreaterThan(0);
     for (const m of body.movies) {
+      expect(m.status).toBeUndefined();
+      expect(m.releaseStatus).toBeUndefined();
       const expected = getReleaseStatus(m.releaseDate, '2026-11-25').status;
-      expect(m.status).toBe(expected);
-      expect(m.releaseStatus).toBe(expected);
+      expect(expected).not.toBe('');
     }
   });
 
