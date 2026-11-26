@@ -7,7 +7,7 @@ export default async function handler(req, res) {
     return res.status(405).send('Method not allowed');
   }
 
-  if (!applyRateLimit(req, res, { name: 'poster-proxy', max: 120, windowMs: 60_000 })) {
+  if (!(await applyRateLimit(req, res, { name: 'poster-proxy', max: 120, windowMs: 60_000 }))) {
     return;
   }
 
@@ -23,7 +23,12 @@ export default async function handler(req, res) {
     return res.status(400).send('Invalid URL');
   }
 
-  if (parsed.protocol !== 'https:' || parsed.hostname !== 'image.tmdb.org') {
+  if (
+    parsed.protocol !== 'https:' ||
+    parsed.hostname !== 'image.tmdb.org' ||
+    parsed.username ||
+    parsed.password
+  ) {
     return res.status(403).send('Forbidden: only https://image.tmdb.org is permitted');
   }
 
@@ -57,7 +62,8 @@ export default async function handler(req, res) {
     res.setHeader('Content-Type', contentType);
     res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
     return res.status(200).send(buffer);
-  } catch {
+  } catch (err) {
+    console.warn('[api/poster-proxy] Upstream error:', err?.message || 'proxy failed');
     return res.status(502).send('Proxy error');
   }
 }

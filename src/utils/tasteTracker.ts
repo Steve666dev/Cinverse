@@ -37,7 +37,8 @@ export const getTopTastes = (limit = 3): number[] => {
       .sort(([, a], [, b]) => (b as number) - (a as number));
     
     return sorted.map(([id]) => parseInt(id)).slice(0, limit);
-  } catch {
+  } catch (err) {
+    console.warn('[tasteTracker] Failed reading top tastes:', err);
     return [];
   }
 };
@@ -49,7 +50,8 @@ export const getTopActors = (limit = 2): number[] => {
       .sort(([, a], [, b]) => (b as number) - (a as number));
     
     return sorted.map(([id]) => parseInt(id)).slice(0, limit);
-  } catch {
+  } catch (err) {
+    console.warn('[tasteTracker] Failed reading top actors:', err);
     return [];
   }
 };

@@ -1,19 +1,32 @@
-import { validateFeedbackPayload } from '../lib/feedback.js';
+import { validateFeedbackPayload, deliverFeedback } from '../lib/feedback.js';
 import { applyRateLimit } from '../lib/rateLimit.js';
+
+const MAX_RAW_BODY_BYTES = 16 * 1024;
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
   }
 
-  if (!applyRateLimit(req, res, { name: 'feedback', max: 5, windowMs: 60_000 })) {
+  if (!(await applyRateLimit(req, res, { name: 'feedback', max: 5, windowMs: 60_000 }))) {
     return;
   }
 
   let parsedBody = req.body;
   if (typeof parsedBody === 'string') {
+    if (Buffer.byteLength(parsedBody, 'utf8') > MAX_RAW_BODY_BYTES) {
+      return res.status(413).json({ ok: false, error: 'Feedback payload is too large.' });
+    }
     try {
       parsedBody = JSON.parse(parsedBody);
+    } catch {
+      return res.status(400).json({ ok: false, error: 'Invalid JSON payload' });
+    }
+  } else if (parsedBody && typeof parsedBody === 'object') {
+    try {
+      if (Buffer.byteLength(JSON.stringify(parsedBody), 'utf8') > MAX_RAW_BODY_BYTES) {
+        return res.status(413).json({ ok: false, error: 'Feedback payload is too large.' });
+      }
     } catch {
       return res.status(400).json({ ok: false, error: 'Invalid JSON payload' });
     }
@@ -25,52 +38,12 @@ export default async function handler(req, res) {
   }
 
   const entry = validation.entry;
-  const kvUrl = (process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '').trim().replace(/\/+$/, '');
-  const kvToken = (process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '').trim();
-  const webhookUrl = (process.env.FEEDBACK_WEBHOOK_URL || '').trim();
-
-  if (kvUrl && kvToken) {
-    try {
-      const kvRes = await fetch(`${kvUrl}/lpush/cineverse:feedback`, {
-        method: 'POST',
-        redirect: 'error',
-        signal: AbortSignal.timeout(5000),
-        headers: {
-          Authorization: `Bearer ${kvToken}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(entry)
-      });
-      if (!kvRes.ok) {
-        return res.status(502).json({ ok: false, error: 'Could not save feedback' });
-      }
-      return res.status(200).json({ ok: true, id: entry.id });
-    } catch {
-      return res.status(502).json({ ok: false, error: 'Could not save feedback' });
-    }
+  const delivery = await deliverFeedback(entry);
+  if (delivery.ok) {
+    return res.status(200).json({ ok: true, id: entry.id });
   }
-
-  if (webhookUrl) {
-    try {
-      const parsedWebhook = new URL(webhookUrl);
-      if (parsedWebhook.protocol !== 'https:') {
-        return res.status(503).json({ ok: false, error: 'Could not save feedback' });
-      }
-      const whRes = await fetch(parsedWebhook.toString(), {
-        method: 'POST',
-        redirect: 'error',
-        signal: AbortSignal.timeout(5000),
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(entry)
-      });
-      if (!whRes.ok) {
-        return res.status(502).json({ ok: false, error: 'Could not save feedback' });
-      }
-      return res.status(200).json({ ok: true, id: entry.id });
-    } catch {
-      return res.status(502).json({ ok: false, error: 'Could not save feedback' });
-    }
-  }
-
-  return res.status(503).json({ ok: false, error: 'Could not save feedback' });
+  return res.status(delivery.status || 503).json({
+    ok: false,
+    error: delivery.error || 'Feedback storage is not configured on the server.'
+  });
 }

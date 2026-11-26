@@ -1,4 +1,5 @@
 import { applyRateLimit } from '../lib/rateLimit.js';
+import { parseYMD } from '../lib/releaseWindow.js';
 import {
   resolveTodayStr,
   fetchLiveMoviesFromTmdbAndOmdb,
@@ -29,8 +30,16 @@ export default async function handler(req, res) {
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
   }
 
-  if (!applyRateLimit(req, res, { name: 'movies', max: 30, windowMs: 60_000 })) {
+  if (!(await applyRateLimit(req, res, { name: 'movies', max: 30, windowMs: 60_000 }))) {
     return;
+  }
+
+  const rawToday = req?.query?.today;
+  if (rawToday !== undefined) {
+    const trimmed = typeof rawToday === 'string' ? rawToday.trim() : '';
+    if (!trimmed || !parseYMD(trimmed)) {
+      return res.status(400).json({ ok: false, error: 'Invalid today parameter. Expected YYYY-MM-DD.' });
+    }
   }
 
   // Ignore all query parameters except `today` so cache-buster params cannot bypass caching

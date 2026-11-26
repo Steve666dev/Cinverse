@@ -70,3 +70,9 @@ LIVE_TESTS=1 npm test
 - Typed `src/data/api.ts` TMDB/OMDb response shapes, removing `any` casts and `@ts-ignore`.
 - Code-split `MoviesGallery` (Three.js carousel), `MovieModal`, `ActorModal`, and `FeedbackModalContent` via `React.lazy` plus Vite vendor chunks so no minified JS chunk exceeds 500 kB.
 - Removed obsolete root debug/fix scratch scripts and PNG screenshots, added `.github/workflows/ci.yml`, and replaced Playwright scraping in `server/imdbLiveService.js` with OMDb/dataset lookups while removing `playwright` from `package.json`.
+
+### Phase 5 — Final Hardening, Distributed Rate Limits & CSP Alignment
+- Removed `crypto-js`, `@types/crypto-js`, and hardcoded `SECRET_KEY` watchlist encryption from `WatchlistContext.tsx` / `watchlistStore.ts`, replacing it with validated plain JSON persistence that safely ignores legacy AES ciphertexts, and removed unused `@smithy/*` packages.
+- Upgraded `lib/rateLimit.js` with Upstash/Vercel KV distributed REST `/pipeline` enforcement (with in-memory fallback) and enforced `applyRateLimit`, explicit `400` client-key rejection, cache-buster suppression, concurrency bounds, and response caching/deduplication across all 7 Vercel functions (`api/movies.js`, `api/imdb-rating.js`, `api/tmdb.js`, `api/omdb.js`, `api/feedback.js`, `api/trailer.js`, `api/poster-proxy.js`).
+- Replaced permanent `localStorage` feedback history in `FeedbackModal.tsx` with single-draft recovery cleared on delivery + 8s timeout handling, and serialized local Express feedback writes via async queuing in `server/index.js`.
+- Eliminated bare silent `catch {}` blocks, fixed `MovieModal.tsx` trailer thumbnail origin to `https://i.ytimg.com` to match Vercel CSP `img-src`, deleted `public/preview.html` & `public/search-motion.html`, organized utility icon scripts into `scripts/dev/`, and expanded unit tests (`tests/watchlist.test.ts`, `tests/liveApi.test.js`).

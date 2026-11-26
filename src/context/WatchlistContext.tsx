@@ -1,52 +1,69 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import type { ReactNode } from 'react';
-import CryptoJS from 'crypto-js';
-import { WatchlistContext } from './watchlistStore';
-
-const STORAGE_KEY = 'cinematix_watchlist';
-const SECRET_KEY = 'c1n3m4t1x_s3cr3t_k3y_!@#'; // Client-side encryption key for obfuscation
+import {
+  WATCHLIST_STORAGE_KEY,
+  WatchlistContext,
+  isValidMovieId,
+  parseWatchlistStorage,
+  serializeWatchlistStorage,
+} from './watchlistStore';
 
 export const WatchlistProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
   const [watchlist, setWatchlist] = useState<Set<number>>(() => {
     try {
-      const storedEncrypted = localStorage.getItem(STORAGE_KEY);
-      if (storedEncrypted) {
-        const bytes = CryptoJS.AES.decrypt(storedEncrypted, SECRET_KEY);
-        const decryptedStr = bytes.toString(CryptoJS.enc.Utf8);
-        if (decryptedStr) {
-          return new Set(JSON.parse(decryptedStr));
-        }
-      }
-    } catch (e) {
-      console.error('Failed to decrypt and load watchlist from local storage', e);
+      return parseWatchlistStorage(localStorage.getItem(WATCHLIST_STORAGE_KEY));
+    } catch (err) {
+      console.warn('[Watchlist] Could not read watchlist from localStorage:', err instanceof Error ? err.message : 'storage unavailable');
+      return new Set();
     }
-    return new Set();
   });
 
   useEffect(() => {
     try {
-      const dataStr = JSON.stringify([...watchlist]);
-      const encryptedStr = CryptoJS.AES.encrypt(dataStr, SECRET_KEY).toString();
-      localStorage.setItem(STORAGE_KEY, encryptedStr);
-    } catch (e) {
-      console.error('Failed to encrypt and save watchlist to local storage', e);
+      localStorage.setItem(WATCHLIST_STORAGE_KEY, serializeWatchlistStorage(watchlist));
+    } catch (err) {
+      console.warn('[Watchlist] Could not persist watchlist to localStorage:', err instanceof Error ? err.message : 'storage unavailable');
     }
   }, [watchlist]);
 
-  const toggleWatch = (id: number) => {
+  const toggleWatch = useCallback((id: number) => {
+    if (!isValidMovieId(id)) return;
     setWatchlist((prev) => {
-      const newWatchlist = new Set(prev);
-      if (newWatchlist.has(id)) {
-        newWatchlist.delete(id);
+      const next = new Set(prev);
+      if (next.has(id)) {
+        next.delete(id);
       } else {
-        newWatchlist.add(id);
+        next.add(id);
       }
-      return newWatchlist;
+      return next;
     });
-  };
+  }, []);
+
+  const addWatch = useCallback((id: number) => {
+    if (!isValidMovieId(id)) return;
+    setWatchlist((prev) => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  }, []);
+
+  const removeWatch = useCallback((id: number) => {
+    setWatchlist((prev) => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+  }, []);
+
+  const clearWatchlist = useCallback(() => {
+    setWatchlist(new Set());
+  }, []);
 
   return (
-    <WatchlistContext.Provider value={{ watchlist, toggleWatch }}>
+    <WatchlistContext.Provider value={{ watchlist, toggleWatch, addWatch, removeWatch, clearWatchlist }}>
       {children}
     </WatchlistContext.Provider>
   );

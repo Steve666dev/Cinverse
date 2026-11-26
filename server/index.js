@@ -26,7 +26,7 @@ import {
 import { CircuitBreaker, fetchWithFullJitterRetry } from './circuitBreaker.js';
 import { enrichMoviesWithLiveImdb, fetchLiveImdbRating, fetchBatchLiveImdbRatings } from './imdbLiveService.js';
 import { resolveTmdbTrailerId } from '../lib/trailer.js';
-import { validateFeedbackPayload } from '../lib/feedback.js';
+import { validateFeedbackPayload, deliverFeedback } from '../lib/feedback.js';
 import tmdbProxyHandler from '../api/tmdb.js';
 import omdbProxyHandler from '../api/omdb.js';
 
@@ -82,6 +82,13 @@ const trailerLimiter = createRateLimiter({
   max: 30,
   windowMs: 60 * 1000,
   message: 'Trailer search rate limit exceeded. Protected by Cloudflare Safeguard.'
+});
+
+const imdbRatingLimiter = createRateLimiter({
+  name: 'api-imdb-rating',
+  max: 60,
+  windowMs: 60 * 1000,
+  message: 'IMDb rating lookup limit exceeded. Protected by Cloudflare Safeguard.'
 });
 
 // 5. Hardened CORS & Request Limits (explicit allowlist from ALLOWED_ORIGINS)
@@ -397,7 +404,7 @@ app.get('/api/trailer', trailerLimiter, async (req, res) => {
  * On-demand live IMDb rating & votes resolver endpoint
  * GET /api/imdb-rating?id=tt... or /api/imdb-rating?ids=tt1,tt2,tt3
  */
-app.get('/api/imdb-rating', async (req, res) => {
+app.get('/api/imdb-rating', imdbRatingLimiter, async (req, res) => {
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
   res.setHeader('Pragma', 'no-cache');
   const { id, ids, fresh } = req.query;
@@ -445,22 +452,49 @@ const feedbackLimiter = createRateLimiter({
   message: 'Too many feedback submissions. Please try again shortly.'
 });
 
-app.post('/api/feedback', feedbackLimiter, (req, res) => {
+let feedbackWriteQueue = Promise.resolve();
+
+function appendLocalFeedbackEntry(entry) {
+  const feedbackFile = path.join(os.tmpdir(), 'cineverse_user_feedback.json');
+  const next = feedbackWriteQueue.then(async () => {
+    let list = [];
+    try {
+      const raw = await fs.promises.readFile(feedbackFile, 'utf8');
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) list = parsed;
+    } catch (err) {
+      if (err?.code !== 'ENOENT') {
+        console.warn('[server/feedback] Re-initializing corrupt local feedback store:', err?.message || 'parse error');
+      }
+    }
+    list.unshift(entry);
+    await fs.promises.writeFile(feedbackFile, JSON.stringify(list.slice(0, 50), null, 2), 'utf8');
+  });
+  feedbackWriteQueue = next.catch((err) => {
+    console.warn('[server/feedback] Queued feedback write failed:', err?.message || 'write error');
+  });
+  return next;
+}
+
+app.post('/api/feedback', feedbackLimiter, async (req, res) => {
   const validation = validateFeedbackPayload(req.body);
   if (!validation.ok) {
     return res.status(400).json({ ok: false, error: validation.error });
   }
 
-  try {
-    const feedbackFile = path.join(os.tmpdir(), 'cineverse_user_feedback.json');
-    let list = [];
-    if (fs.existsSync(feedbackFile)) {
-      list = JSON.parse(fs.readFileSync(feedbackFile, 'utf8'));
+  const delivery = await deliverFeedback(validation.entry);
+  if (delivery.configured) {
+    if (delivery.ok) {
+      return res.json({ ok: true, id: validation.entry.id });
     }
-    list.unshift(validation.entry);
-    fs.writeFileSync(feedbackFile, JSON.stringify(list.slice(0, 50), null, 2), 'utf8');
+    return res.status(delivery.status || 502).json({ ok: false, error: delivery.error || 'Could not save feedback' });
+  }
+
+  try {
+    await appendLocalFeedbackEntry(validation.entry);
     return res.json({ ok: true, id: validation.entry.id });
-  } catch {
+  } catch (err) {
+    console.error('[server/feedback] Local feedback fallback failed:', err?.message || 'write error');
     return res.status(500).json({ ok: false, error: 'Could not save feedback' });
   }
 });

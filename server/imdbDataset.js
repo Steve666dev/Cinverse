@@ -52,7 +52,11 @@ function hydrateFromTmp() {
         }
       }
     }
-  } catch {}
+  } catch (err) {
+    if (err?.code !== 'ENOENT') {
+      console.warn('[imdbDataset] Failed reading /tmp dataset cache:', err?.message || 'read error');
+    }
+  }
 }
 
 function saveToTmp() {
@@ -65,7 +69,9 @@ function saveToTmp() {
       ratings: Object.fromEntries(state.ratings.entries())
     };
     fs.writeFileSync(TMP_CACHE_FILE, JSON.stringify(obj), 'utf8');
-  } catch {}
+  } catch (err) {
+    console.warn('[imdbDataset] Failed saving /tmp dataset cache:', err?.message || 'write error');
+  }
 }
 
 function streamDatasetForIds(scanIds, { useEtag = true } = {}) {

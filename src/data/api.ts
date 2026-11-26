@@ -326,7 +326,9 @@ export const fetchLiveImdbRatingForMovie = async (
         };
       }
     }
-  } catch {}
+  } catch (err) {
+    console.warn('[api] /api/imdb-rating lookup failed:', err);
+  }
 
   // 2. Live OMDb server proxy fallback
   try {
@@ -341,7 +343,9 @@ export const fetchLiveImdbRatingForMovie = async (
         };
       }
     }
-  } catch {}
+  } catch (err) {
+    console.warn('[api] /api/omdb lookup failed:', err);
+  }
 
   // 3. Last-resort static fallback (never used ahead of live API)
   try {
@@ -356,7 +360,9 @@ export const fetchLiveImdbRatingForMovie = async (
         };
       }
     }
-  } catch {}
+  } catch (err) {
+    console.warn('[api] Static IMDb cache fallback failed:', err);
+  }
 
   return null;
 };
@@ -761,7 +767,9 @@ export const loadStaticImdbCache = async (): Promise<void> => {
       }
     }
     isLiveCacheLoaded = true;
-  } catch {}
+  } catch (err) {
+    console.warn('[api] Static IMDb ratings cache load failed:', err);
+  }
 };
 
 export const enrichMoviesWithLiveImdb = async (movies: Movie[]): Promise<Movie[]> => {
@@ -821,7 +829,9 @@ export const enrichMoviesWithLiveImdb = async (movies: Movie[]): Promise<Movie[]
             if (data.imdbID) memoryImdbIdMap.set(data.imdbID, entry);
           }
         }
-      } catch {}
+      } catch (err) {
+        console.warn('[api] OMDb enrichment item lookup failed:', err);
+      }
     });
 
     await Promise.allSettled(lookups);
@@ -1059,7 +1069,9 @@ export const fetchRomanceDramaMovies = async (): Promise<Movie[]> => {
             }
           }
         }
-      } catch {}
+      } catch (err) {
+        console.warn('[api] Popular drama fallback fetch failed:', err);
+      }
     }
 
     const movies = validItems.slice(0, 14).map((m, i) => parseTMDBDiscoverMovie(m, i));

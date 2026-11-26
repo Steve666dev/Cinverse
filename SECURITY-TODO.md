@@ -10,13 +10,22 @@ The following secrets/sensitive data were previously exposed in git history and/
    - Any `VITE_TMDB_API_KEY`, `VITE_OMDB_API_KEY`, or `VITE_OMDB_API_KEY_ENC` value used in prior builds was inlined directly into public JavaScript bundles (`dist/assets/*.js`).
    - Revoke those keys in your TMDB and OMDb dashboards, issue fresh server-only keys, and configure ONLY `TMDB_KEY` and `OMDB_API_KEY` (never `VITE_*`) in your hosting environment.
 
-3. **Purge leaked user feedback files from Git history & force-push**
-   - `data/cache/user_feedback.json` and `public/data/cache/user_feedback.json` previously contained user email addresses and messages in git history.
-   - Both files have been deleted from `HEAD` and added to `.gitignore`, but still exist in older commits until history is rewritten.
+3. **Purge leaked files & hardcoded secrets from Git history & force-push**
+   - `data/cache/user_feedback.json` and `public/data/cache/user_feedback.json` previously contained user email addresses and messages, and `encrypt-keys.js` previously contained key-encryption material in git history.
+   - All three files have been deleted from `HEAD` (and `user_feedback.json` is added to `.gitignore`), but still exist in older commits until history is rewritten.
    - Install `git-filter-repo` (`pip install git-filter-repo`) and run the following on a fresh mirror clone, then coordinate a force-push with any collaborators:
 
 ```bash
-git filter-repo --invert-paths --path data/cache/user_feedback.json --path public/data/cache/user_feedback.json --force
+# 1. Remove leaked files from all historical commits
+git filter-repo --invert-paths --path data/cache/user_feedback.json --path public/data/cache/user_feedback.json --path encrypt-keys.js --force
+
+# 2. Scrub any literal leaked keys (e.g., OMDb key a7d0a9ca and prior TMDB/encryption keys) from blobs
+cat <<'EOF' > replacements.txt
+a7d0a9ca==>REMOVED_SECRET
+EOF
+git filter-repo --replace-text replacements.txt --force
+
+# 3. Force-push rewritten refs and tags
 git push --force --all
 git push --force --tags
 ```

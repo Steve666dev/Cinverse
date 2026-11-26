@@ -98,7 +98,9 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
               }
             }
           }
-        } catch { }
+        } catch (err) {
+          console.warn('[IntroLoader] Failed loading live poster textures:', err);
+        }
       };
 
       loadPosters();

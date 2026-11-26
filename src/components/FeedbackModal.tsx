@@ -12,13 +12,49 @@ interface FeedbackModalProps {
 
 const COMMON_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif';
 
+const FEEDBACK_DRAFT_KEY = 'cineverse_feedback_draft';
+
+function loadFeedbackDraft(): { email: string; subject: string; description: string } {
+  try {
+    // Purge legacy permanent feedback history key if present on returning clients
+    localStorage.removeItem('cineverse_feedback_drafts');
+    const raw = localStorage.getItem(FEEDBACK_DRAFT_KEY);
+    if (!raw) return { email: '', subject: '', description: '' };
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object') {
+      return {
+        email: typeof parsed.email === 'string' ? parsed.email : '',
+        subject: typeof parsed.subject === 'string' ? parsed.subject : '',
+        description: typeof parsed.description === 'string' ? parsed.description : ''
+      };
+    }
+  } catch (err) {
+    console.warn('[FeedbackModal] Could not restore feedback draft:', err);
+  }
+  return { email: '', subject: '', description: '' };
+}
+
 export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
-  const [email, setEmail] = useState('');
-  const [subject, setSubject] = useState('');
-  const [description, setDescription] = useState('');
+  const [initialDraft] = useState(loadFeedbackDraft);
+  const [email, setEmail] = useState(initialDraft.email);
+  const [subject, setSubject] = useState(initialDraft.subject);
+  const [description, setDescription] = useState(initialDraft.description);
   const [submitted, setSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (submitted) return;
+    try {
+      if (!email && !subject && !description) {
+        localStorage.removeItem(FEEDBACK_DRAFT_KEY);
+      } else {
+        localStorage.setItem(FEEDBACK_DRAFT_KEY, JSON.stringify({ email, subject, description }));
+      }
+    } catch (err) {
+      console.warn('[FeedbackModal] Could not save feedback draft:', err);
+    }
+  }, [email, subject, description, submitted]);
 
   // Trigger side cannons confetti effect on submit
   const triggerSideCannons = () => {
@@ -60,22 +96,11 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
     setSubmitError(null);
     setIsSubmitting(true);
 
-    // Save local draft so user doesn't lose text if offline or server fails
-    try {
-      const stored = JSON.parse(localStorage.getItem('cineverse_feedback_drafts') || '[]');
-      stored.unshift({
-        email: email.trim(),
-        subject: subject.trim(),
-        description: description.trim(),
-        timestamp: new Date().toISOString()
-      });
-      localStorage.setItem('cineverse_feedback_drafts', JSON.stringify(stored.slice(0, 10)));
-    } catch {}
-
     try {
       const res = await fetch('/api/feedback', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: AbortSignal.timeout(8000),
         body: JSON.stringify({
           email: email.trim(),
           subject: subject.trim(),
@@ -84,13 +109,24 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
       });
       const data = await res.json().catch(() => null);
       if (res.ok && data?.ok === true) {
+        try {
+          localStorage.removeItem(FEEDBACK_DRAFT_KEY);
+        } catch (storageErr) {
+          console.warn('[FeedbackModal] Failed to clear submitted draft:', storageErr);
+        }
         triggerSideCannons();
         setSubmitted(true);
       } else {
-        setSubmitError(data?.error || 'Could not send feedback right now. Please try again later.');
+        setSubmitError(data?.error || 'Could not send feedback right now. Your draft is saved locally.');
       }
-    } catch {
-      setSubmitError('Network error while sending feedback. Your draft was saved locally.');
+    } catch (err) {
+      const isTimeout =
+        err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+      setSubmitError(
+        isTimeout
+          ? 'Feedback request timed out. Your draft is saved locally — please try again.'
+          : 'Network error while sending feedback. Your draft is saved locally.'
+      );
     } finally {
       setIsSubmitting(false);
     }

@@ -1,12 +1,21 @@
 import { applyRateLimit } from '../lib/rateLimit.js';
 import { resolveTmdbTrailerId } from '../lib/trailer.js';
 
+const TRAILER_TTL_MS = 300_000;
+const trailerCache = new Map();
+const inFlight = new Map();
+
+export function _resetTrailerCacheForTests() {
+  trailerCache.clear();
+  inFlight.clear();
+}
+
 export default async function handler(req, res) {
   if (req.method && req.method !== 'GET') {
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
   }
 
-  if (!applyRateLimit(req, res, { name: 'trailer', max: 30, windowMs: 60_000 })) {
+  if (!(await applyRateLimit(req, res, { name: 'trailer', max: 30, windowMs: 60_000 }))) {
     return;
   }
 
@@ -30,11 +39,33 @@ export default async function handler(req, res) {
     return res.status(503).json({ ok: false, error: 'Trailer service unconfigured' });
   }
 
-  try {
-    const videoId = await resolveTmdbTrailerId({ title, year, tmdbId, tmdbKey });
+  const cacheKey = tmdbId ? `tmdb:${tmdbId}` : `title:${title.toLowerCase()}:${year}`;
+  const cached = trailerCache.get(cacheKey);
+  if (cached && Date.now() < cached.expiresAt) {
     res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=7200');
-    return res.status(200).json({ ok: true, videoId: videoId || null });
-  } catch {
+    return res.status(200).json({ ok: true, videoId: cached.videoId });
+  }
+
+  let run = inFlight.get(cacheKey);
+  if (!run) {
+    run = resolveTmdbTrailerId({ title, year, tmdbId, tmdbKey })
+      .then((videoId) => {
+        const cleanId = videoId || null;
+        trailerCache.set(cacheKey, { videoId: cleanId, expiresAt: Date.now() + TRAILER_TTL_MS });
+        return cleanId;
+      })
+      .finally(() => {
+        inFlight.delete(cacheKey);
+      });
+    inFlight.set(cacheKey, run);
+  }
+
+  try {
+    const videoId = await run;
+    res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=7200');
+    return res.status(200).json({ ok: true, videoId });
+  } catch (err) {
+    console.warn('[api/trailer] Resolution error:', err?.message || 'upstream error');
     return res.status(502).json({ ok: false, error: 'Failed to resolve trailer video' });
   }
 }

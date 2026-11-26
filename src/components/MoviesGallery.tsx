@@ -216,7 +216,9 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         }
       }
       keysToRemove.forEach(k => localStorage.removeItem(k));
-    } catch {}
+    } catch (err) {
+      console.warn('[MoviesGallery] Local cache cleanup skipped:', err);
+    }
     // The ONLY source for the carousel is the verified output of /api/movies
     return [];
   });
@@ -372,7 +374,9 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         setApiError(null);
         try {
           localStorage.setItem('cinverse_last_device_date', clientToday.iso);
-        } catch {}
+        } catch (err) {
+          console.warn('[MoviesGallery] Could not persist device date:', err);
+        }
         return true;
       }
       return false;

@@ -523,7 +523,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                   >
                     <img
                       src={videoId 
-                        ? `https://img.youtube.com/vi/${videoId}/hqdefault.jpg`
+                        ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`
                         : movie.img || ''}
                       alt={`${movie.t} trailer`}
                       loading="lazy"
