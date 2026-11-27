@@ -5,7 +5,7 @@ import { getReleaseStatus } from '../server/verifyMovie.js';
 import { formatImdbVotes } from '../server/imdbDataset.js';
 import moviesHandler, { _resetMoviesCacheForTests } from '../api/movies.js';
 import imdbRatingHandler, { _resetImdbRatingCacheForTests } from '../api/imdb-rating.js';
-import tmdbProxyHandler, { _resetTmdbCacheForTests } from '../api/tmdb/[...path].js';
+import tmdbProxyHandler, { _resetTmdbCacheForTests } from '../api/tmdb.js';
 import omdbProxyHandler, { _resetOmdbCacheForTests } from '../api/omdb.js';
 import feedbackHandler from '../api/feedback.js';
 import trailerHandler, { _resetTrailerCacheForTests } from '../api/trailer.js';

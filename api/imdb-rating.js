@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { applyRateLimit } from '../lib/rateLimit.js';
+import { getOmdbApiKey } from '../lib/serverKeys.js';
 import { formatImdbVotes, lookupImdbDatasetRatings } from '../server/imdbDataset.js';
 
 const RESPONSE_TTL_MS = 30_000;
@@ -139,7 +140,7 @@ export default async function handler(req, res) {
 
   const { id, ids, title, year, fresh } = query;
   const isFresh = fresh === '1';
-  const OMDB_KEY = (process.env.OMDB_API_KEY || '').trim();
+  const OMDB_KEY = getOmdbApiKey();
 
   // Validate and build normalized cache key ignoring cache-busters
   let mode = '';

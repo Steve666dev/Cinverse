@@ -142,7 +142,7 @@ describe('Client API latency, coalescing, and rating consistency', () => {
   it('fetchTMDBMovieById deduplicates concurrent hover and modal-open requests', async () => {
     const fetchMock = vi.fn(async (url: string | URL | Request) => {
       await new Promise((r) => setTimeout(r, 15));
-      expect(String(url)).toContain('/api/tmdb/movie/777123');
+      expect(String(url)).toMatch(/\/api\/tmdb\?path=movie(%2F|\/)777123/);
       return new Response(JSON.stringify({
         id: 777123,
         title: 'Concurrent Film',
@@ -205,7 +205,7 @@ describe('Client API latency, coalescing, and rating consistency', () => {
       if (u.startsWith('/api/omdb')) {
         return new Response(JSON.stringify({ Response: 'False', Error: 'Movie not found!' }), { status: 200 });
       }
-      if (u.includes('/api/tmdb/movie/991122')) {
+      if (u.includes('/api/tmdb') && (u.includes('movie/991122') || u.includes('movie%2F991122'))) {
         return new Response(JSON.stringify({
           id: 991122,
           title: 'Ranabaali',

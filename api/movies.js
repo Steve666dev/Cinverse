@@ -1,4 +1,5 @@
 import { applyRateLimit } from '../lib/rateLimit.js';
+import { getTmdbApiKey, getOmdbApiKey } from '../lib/serverKeys.js';
 import { parseYMD } from '../lib/releaseWindow.js';
 import {
   resolveTodayStr,
@@ -55,8 +56,8 @@ export default async function handler(req, res) {
   let runPromise = inFlightByDay.get(todayStr);
   if (!runPromise) {
     runPromise = (async () => {
-      const TMDB_KEY = (process.env.TMDB_KEY || '').trim();
-      const OMDB_KEY = (process.env.OMDB_API_KEY || '').trim();
+      const TMDB_KEY = getTmdbApiKey();
+      const OMDB_KEY = getOmdbApiKey();
 
       let liveError = null;
 

@@ -1,4 +1,5 @@
 import { applyRateLimit } from '../lib/rateLimit.js';
+import { getTmdbApiKey } from '../lib/serverKeys.js';
 import { resolveTmdbTrailerId } from '../lib/trailer.js';
 
 const TRAILER_TTL_MS = 300_000;
@@ -38,7 +39,7 @@ export default async function handler(req, res) {
     return res.status(400).json({ ok: false, error: 'Title, tmdbId, or imdbId parameter is required' });
   }
 
-  const tmdbKey = (process.env.TMDB_KEY || '').trim();
+  const tmdbKey = getTmdbApiKey();
   if (!tmdbKey) {
     return res.status(503).json({ ok: false, error: 'Trailer service unconfigured' });
   }

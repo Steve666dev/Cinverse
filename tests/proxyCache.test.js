@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import tmdbHandler from '../api/tmdb/[...path].js';
+import tmdbHandler from '../api/tmdb.js';
 import omdbHandler from '../api/omdb.js';
 import {
   clearProxyCache,

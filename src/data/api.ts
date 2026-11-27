@@ -117,13 +117,13 @@ export const TMDB_IMG = 'https://image.tmdb.org/t/p/w780';
 const tmdbProxyUrl = (path: string, params?: Record<string, string | number | undefined>): string => {
   const cleanPath = path.trim().replace(/^\/+/, '').replace(/\/+$/, '');
   const sp = new URLSearchParams();
+  sp.set('path', cleanPath);
   if (params) {
     for (const [k, v] of Object.entries(params)) {
       if (v !== undefined && v !== '') sp.set(k, String(v));
     }
   }
-  const qs = sp.toString();
-  return qs ? `/api/tmdb/${cleanPath}?${qs}` : `/api/tmdb/${cleanPath}`;
+  return `/api/tmdb?${sp.toString()}`;
 };
 
 const omdbProxyUrl = (params: { i?: string; t?: string; y?: string | number; plot?: 'short' | 'full' }): string => {
@@ -1022,6 +1022,7 @@ const inFlightTitleLookups = new Map<string, Promise<void>>();
 const inFlightImdbById = new Map<string, Promise<{ rating?: string; votes?: string; numericRating?: number } | null>>();
 let isLiveCacheLoaded = false;
 let liveCachePromise: Promise<void> | null = null;
+let omdbServiceUnavailable = false;
 
 function indexTitleKeyForId(imdbId: string | undefined, key: string) {
   if (!imdbId || !key) return;
@@ -1264,12 +1265,13 @@ export const enrichMoviesWithLiveImdb = async (movies: Movie[]): Promise<Movie[]
     }
 
     // 3. Coalesce duplicate unindexed title lookups via module-level Map<string, Promise<void>> keyed by `${title}|${year}`
-    if (!cleanTitle) continue;
+    if (!cleanTitle || omdbServiceUnavailable) continue;
     const rawTitleKey = `${(m.t || '').trim().toLowerCase()}|${m.y || ''}`;
     let lookupPromise = inFlightTitleLookups.get(rawTitleKey);
     if (!lookupPromise) {
       lookupPromise = (async () => {
         try {
+          if (omdbServiceUnavailable) return;
           const exactTitle = m.t.trim();
           const baseTitle = exactTitle.replace(/[:\-–—].*$/, '').trim();
           const candidates = baseTitle && baseTitle !== exactTitle ? [exactTitle, baseTitle] : [exactTitle];
@@ -1277,7 +1279,12 @@ export const enrichMoviesWithLiveImdb = async (movies: Movie[]): Promise<Movie[]
             const res = await fetch(omdbProxyUrl({ t: candidateTitle, y: m.y || undefined }), {
               signal: AbortSignal.timeout(4000)
             }).catch(() => null);
-            if (!res || !res.ok) break;
+            if (!res) break;
+            if (res.status === 503) {
+              omdbServiceUnavailable = true;
+              break;
+            }
+            if (!res.ok) break;
             const data = await res.json().catch(() => null);
             const formatted = formatImdbRatingValue(data?.imdbRating);
             if (data && data.Response !== 'False' && formatted) {

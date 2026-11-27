@@ -1,4 +1,5 @@
 import { applyRateLimit } from '../lib/rateLimit.js';
+import { getOmdbApiKey } from '../lib/serverKeys.js';
 import { clearProxyCache, fetchUpstreamWithCache } from '../lib/upstreamProxy.js';
 
 const ALLOWED_QUERY_KEYS = new Set(['i', 't', 'y', 'plot']);
@@ -53,7 +54,7 @@ export default async function handler(req, res) {
     return res.status(400).json({ ok: false, error: 'Invalid plot parameter' });
   }
 
-  const omdbKey = (process.env.OMDB_API_KEY || '').trim();
+  const omdbKey = getOmdbApiKey();
   if (!omdbKey) {
     return res.status(503).json({ ok: false, error: 'OMDb service unconfigured' });
   }

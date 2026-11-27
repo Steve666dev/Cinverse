@@ -1,5 +1,6 @@
-import { applyRateLimit } from '../../lib/rateLimit.js';
-import { clearProxyCache, fetchUpstreamWithCache } from '../../lib/upstreamProxy.js';
+import { applyRateLimit } from '../lib/rateLimit.js';
+import { getTmdbApiKey } from '../lib/serverKeys.js';
+import { clearProxyCache, fetchUpstreamWithCache } from '../lib/upstreamProxy.js';
 
 const ALLOWED_PATH_PATTERNS = [
   /^discover\/movie$/,
@@ -63,7 +64,7 @@ export default async function handler(req, res) {
     return res.status(400).json({ ok: false, error: 'Invalid or unsupported TMDB path' });
   }
 
-  const tmdbKey = (process.env.TMDB_KEY || '').trim();
+  const tmdbKey = getTmdbApiKey();
   if (!tmdbKey) {
     return res.status(503).json({ ok: false, error: 'TMDB service unconfigured' });
   }

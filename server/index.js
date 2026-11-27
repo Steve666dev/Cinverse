@@ -27,7 +27,8 @@ import { CircuitBreaker, fetchWithFullJitterRetry } from './circuitBreaker.js';
 import { enrichMoviesWithLiveImdb, fetchLiveImdbRating, fetchBatchLiveImdbRatings } from './imdbLiveService.js';
 import { resolveTmdbTrailerId } from '../lib/trailer.js';
 import { validateFeedbackPayload, deliverFeedback } from '../lib/feedback.js';
-import tmdbProxyHandler from '../api/tmdb/[...path].js';
+import { getTmdbApiKey, getOmdbApiKey } from '../lib/serverKeys.js';
+import tmdbProxyHandler from '../api/tmdb.js';
 import omdbProxyHandler from '../api/omdb.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -46,8 +47,8 @@ dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 3001;
-const TMDB_KEY = process.env.TMDB_KEY || '';
-const OMDB_KEY = process.env.OMDB_API_KEY || '';
+const TMDB_KEY = getTmdbApiKey();
+const OMDB_KEY = getOmdbApiKey();
 
 // ── Cloudflare Edge Safeguards ──
 app.disable('x-powered-by');
