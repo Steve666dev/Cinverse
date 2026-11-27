@@ -17,6 +17,7 @@ import { useWatchlist } from './context/watchlistStore';
 import { GlowEffectButton } from './components/GlowEffectButton';
 import IntroLoader from './components/IntroLoader';
 import type { Movie, CastMember } from './types';
+import type { A24Film } from './data/a24Films';
 import { LocomotiveScrollProvider } from './context/LocomotiveScrollContext';
 import { useLocomotiveScroll } from './context/locomotiveStore';
 import { getTopTastes, getTopActors, recordTaste, recordActor } from './utils/tasteTracker';
@@ -98,6 +99,8 @@ function AppInner() {
     if (hasTriggeredFadeRef.current) return;
     hasTriggeredFadeRef.current = true;
     setIsIntroFadingOut(true);
+    // Warm up MovieModal chunk cleanly after initial hero/rails are ready for 0ms modal open
+    void import('./components/MovieModal');
     setTimeout(() => {
       setIsIntroMounted(false);
     }, 700);
@@ -282,14 +285,54 @@ function AppInner() {
     if (!selectedMovie) locoScroll?.start();
   }, [locoScroll, selectedMovie]);
 
-  const handleOpenA24Details = useCallback(async (filmTitle: string) => {
-    const existing = Array.from(uniqueMoviesMap.values()).find(
-      m => m.t.toLowerCase() === filmTitle.toLowerCase()
+  const handleOpenA24Details = useCallback(async (filmOrTitle: A24Film | string) => {
+    const filmObj = typeof filmOrTitle === 'string' ? null : filmOrTitle;
+    const filmTitle = filmObj ? filmObj.title : String(filmOrTitle);
+    const existing = Array.from(uniqueMoviesMap.values()).find((m) =>
+      (filmObj?.tmdbId && m.id === filmObj.tmdbId) ||
+      (filmObj?.imdbId && m.imdbId === filmObj.imdbId) ||
+      m.t.toLowerCase() === filmTitle.toLowerCase()
     );
     if (existing) {
       handleOpenModal(existing);
       return;
     }
+
+    if (filmObj) {
+      const numericId =
+        typeof filmObj.tmdbId === 'number' && filmObj.tmdbId > 0
+          ? filmObj.tmdbId
+          : (parseInt(String(filmObj.imdbId || filmObj.id).replace(/\D/g, ''), 10) || Date.now());
+      const runtimeMins = filmObj.runtime ? (parseInt(String(filmObj.runtime).match(/\d+/)?.[0] || '0', 10) || 0) : 0;
+      const instantMovie: Movie = {
+        id: numericId,
+        tmdbId: filmObj.tmdbId,
+        imdbId: filmObj.imdbId || (/^tt\d+$/.test(String(filmObj.id)) ? String(filmObj.id) : undefined),
+        imdbRating: filmObj.imdbRating,
+        imdbVotes: filmObj.imdbVotes,
+        t: filmObj.title,
+        y: filmObj.year || 0,
+        g: filmObj.genre || filmObj.industry || 'Theatrical',
+        r: typeof filmObj.rating === 'number' && filmObj.rating > 0
+          ? filmObj.rating
+          : (filmObj.imdbRating ? parseFloat(filmObj.imdbRating) || 0 : 0),
+        runtime: runtimeMins,
+        dir: filmObj.director || 'Unknown',
+        cast: Array.isArray(filmObj.starring) ? filmObj.starring.join(', ') : undefined,
+        tagline: filmObj.industry ? `${filmObj.industry} · ${filmObj.year || ''}`.trim() : String(filmObj.year || ''),
+        blurb: filmObj.overview || '',
+        mood: ['all'],
+        motif: 'drama',
+        lang: filmObj.language,
+        img: filmObj.posterUrl || filmObj.discArtUrl,
+        trailerYoutubeId: filmObj.trailerYoutubeId,
+        trailerUrl: filmObj.trailerUrl || (filmObj.trailerYoutubeId ? `https://www.youtube.com/watch?v=${filmObj.trailerYoutubeId}` : ''),
+        reviews: []
+      };
+      handleOpenModal(instantMovie);
+      return;
+    }
+
     try {
       const results = await fetchMoviesFromAPI(filmTitle);
       if (results && results.length > 0) {

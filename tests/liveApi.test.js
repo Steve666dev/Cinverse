@@ -386,20 +386,33 @@ describe('Live TMDB / OMDb Serverless Endpoints & Hardening', () => {
     expect(Number(sixth.headers['retry-after'])).toBeGreaterThan(0);
   });
 
-  it('api/trailer validates params and resolves via TMDB without scraping YouTube', async () => {
+  it('api/trailer validates params and resolves via tmdbId or imdbId without scraping YouTube', async () => {
     process.env.TMDB_KEY = 'server_secret_tmdb';
     expect((await invokeHandler(trailerHandler, { method: 'POST', query: { title: 'Dune' } })).statusCode).toBe(405);
     expect((await invokeHandler(trailerHandler, { method: 'GET', query: { tmdbId: 'abc' } })).statusCode).toBe(400);
+    expect((await invokeHandler(trailerHandler, { method: 'GET', query: { imdbId: 'invalid' } })).statusCode).toBe(400);
 
-    const fetchMock = vi.fn(async () => new Response(JSON.stringify({
-      results: [{ site: 'YouTube', type: 'Trailer', official: true, key: 'n9xhJrPXop4' }]
-    }), { status: 200 }));
+    const fetchMock = vi.fn(async (url) => {
+      const u = String(url);
+      if (u.includes('/find/tt27988879')) {
+        return new Response(JSON.stringify({ movie_results: [{ id: 656908 }] }), { status: 200 });
+      }
+      return new Response(JSON.stringify({
+        results: [{ site: 'YouTube', type: 'Trailer', official: true, key: 'n9xhJrPXop4' }]
+      }), { status: 200 });
+    });
     vi.stubGlobal('fetch', fetchMock);
 
     const res = await invokeHandler(trailerHandler, { method: 'GET', query: { tmdbId: '438631' } });
     expect(res.statusCode).toBe(200);
     expect(res.body).toEqual({ ok: true, videoId: 'n9xhJrPXop4' });
     expect(String(fetchMock.mock.calls[0][0])).toContain('api.themoviedb.org/3/movie/438631/videos');
+
+    const byImdb = await invokeHandler(trailerHandler, { method: 'GET', query: { imdbId: 'tt27988879' } });
+    expect(byImdb.statusCode).toBe(200);
+    expect(byImdb.body).toEqual({ ok: true, videoId: 'n9xhJrPXop4' });
+    expect(fetchMock.mock.calls.some((c) => String(c[0]).includes('/find/tt27988879'))).toBe(true);
+    expect(fetchMock.mock.calls.some((c) => String(c[0]).includes('/movie/656908/videos'))).toBe(true);
   });
 
   it('api/poster-proxy enforces HTTPS image.tmdb.org allowlist, no URL credentials, image/* MIME check, and 2 MB cap', async () => {

@@ -1,5 +1,6 @@
 export interface A24Film {
   id: string;
+  tmdbId?: number;
   title: string;
   year: number;
   director?: string;

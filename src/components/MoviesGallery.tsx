@@ -12,12 +12,12 @@ import {
   computeReleaseStatus,
   isInDisplayWindow
 } from '../utils/releaseStatus';
-import { fetchLiveImdbRatingForMovie } from '../data/api';
+import { fetchLiveImdbRatingForMovie, fetchTrailerVideoId } from '../data/api';
 import { A24TrailerLightbox } from './A24TrailerLightbox';
 import { ChevronLeft, ChevronRight, Play, Info, List, ExternalLink } from 'lucide-react';
 
 export interface MoviesGalleryProps {
-  onOpenMovieModal?: (movieTitle: string) => void;
+  onOpenMovieModal?: (filmOrTitle: A24Film | string) => void;
   onHeroReady?: () => void;
 }
 export type A24DiscGalleryProps = MoviesGalleryProps;
@@ -138,11 +138,20 @@ function loadPosterDiscTextures(
     }
   };
 
+  const backTexture = new THREE.Texture();
+
+  const applySharedImageToBack = (img: HTMLImageElement | undefined) => {
+    if (!img) return;
+    backTexture.image = img;
+    configureTexture(backTexture, true);
+    backTexture.needsUpdate = true;
+  };
+
   const frontTexture = textureLoader.load(
     artUrl,
     (tex) => {
-      console.log('[Disc Texture Loaded]', film.title, artUrl, tex.image?.naturalWidth || tex.image?.width);
       configureTexture(tex, false);
+      applySharedImageToBack(tex.image as HTMLImageElement | undefined);
     },
     undefined,
     (err) => {
@@ -152,25 +161,7 @@ function loadPosterDiscTextures(
           configureTexture(fallback, false);
           frontTexture.image = fallback.image;
           frontTexture.needsUpdate = true;
-          if (onLoaded) onLoaded();
-        });
-      }
-    }
-  );
-
-  const backTexture = textureLoader.load(
-    artUrl,
-    (tex) => {
-      configureTexture(tex, true);
-    },
-    undefined,
-    (err) => {
-      console.error('[Disc Back Texture Failed]', film.title, artUrl, err);
-      if (artUrl !== fallbackUrl) {
-        textureLoader.load(fallbackUrl, (fallback) => {
-          configureTexture(fallback, true);
-          backTexture.image = fallback.image;
-          backTexture.needsUpdate = true;
+          applySharedImageToBack(fallback.image as HTMLImageElement | undefined);
           if (onLoaded) onLoaded();
         });
       }
@@ -546,9 +537,13 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     .filter((id): id is string => Boolean(id))
     .join(',');
 
+  const batchRatingResolvedAtRef = useRef<Map<string, number>>(new Map());
+
   useEffect(() => {
     if (!filmIdsKey) return;
     const ids = filmIdsKey.split(',');
+    const now = Date.now();
+    ids.forEach((id) => batchRatingResolvedAtRef.current.set(id, now));
 
     let isCancelled = false;
 
@@ -607,14 +602,19 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
   }, [filmIdsKey]);
 
   const activeFilmId = activeFilm?.id;
+  const activeFilmTmdbId = activeFilm?.tmdbId;
   const activeImdbId = activeFilm?.imdbId;
+  const activeFilmHasRating = Boolean(activeFilm?.imdbRating && activeFilm.imdbRating !== 'N/A');
   const activeTrailerMissing = Boolean(activeFilm && !activeFilm.trailerYoutubeId);
   const activeFilmTitle = activeFilm?.title;
   const activeFilmReleaseYear = (activeFilm?.releaseDate || '').slice(0, 4) || activeFilm?.year;
 
-  // Connect existing IMDb API globally to ensure active film has live authentic score and votes
+  // Connect existing IMDb API globally to ensure active film has live authentic score and votes (skip duplicating recent batch call)
   useEffect(() => {
     if (!activeFilmId || !activeImdbId) return;
+    const batchTs = batchRatingResolvedAtRef.current.get(activeImdbId) || 0;
+    if (activeFilmHasRating && Date.now() - batchTs < 120_000) return;
+    if (Date.now() - batchTs < 15_000) return;
     let isCancelled = false;
     fetchLiveImdbRatingForMovie(activeImdbId, true).then((live) => {
       if (!isCancelled && live && live.rating) {
@@ -638,40 +638,49 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
           return next;
         });
       }
-    }).catch(() => {});
+    }).catch((err) => {
+      console.warn('[MoviesGallery] Active IMDb lookup failed:', err);
+    });
     return () => {
       isCancelled = true;
     };
-  }, [activeFilmId, activeImdbId]);
+  }, [activeFilmId, activeImdbId, activeFilmHasRating]);
 
-  // Pre-warm official trailer for active film in background for 0-delay instant playback
+  // Pre-warm official trailer for active film in background using valid numeric tmdbId or imdbId (never pass tt... as tmdbId)
   useEffect(() => {
     if (!activeFilmId || !activeTrailerMissing || !activeFilmTitle) return;
     let isCancelled = false;
-    const tmdbIdParam = `&tmdbId=${activeFilmId}`;
-    fetch(`/api/trailer?title=${encodeURIComponent(activeFilmTitle)}&year=${encodeURIComponent(String(activeFilmReleaseYear || ''))}${tmdbIdParam}`)
-      .then(r => r.json())
-      .then(data => {
-        if (!isCancelled && data?.ok && data.videoId) {
-          setFilms(prev => prev.map(f => (
-            f.id === activeFilmId && !f.trailerYoutubeId
-              ? { ...f, trailerYoutubeId: data.videoId, trailerUrl: `https://www.youtube.com/watch?v=${data.videoId}` }
-              : f
-          )));
-        }
-      })
-      .catch(() => {});
+    const rawId = String(activeFilmId).trim();
+    const numericTmdb = activeFilmTmdbId ?? (/^\d{1,10}$/.test(rawId) ? rawId : undefined);
+    const cleanImdb = activeImdbId || (/^tt\d{5,12}$/.test(rawId) ? rawId : undefined);
+    fetchTrailerVideoId({
+      title: activeFilmTitle,
+      year: activeFilmReleaseYear,
+      tmdbId: numericTmdb,
+      imdbId: cleanImdb
+    }).then((videoId) => {
+      if (!isCancelled && videoId) {
+        setFilms(prev => prev.map(f => (
+          f.id === activeFilmId && !f.trailerYoutubeId
+            ? { ...f, trailerYoutubeId: videoId, trailerUrl: `https://www.youtube.com/watch?v=${videoId}` }
+            : f
+        )));
+      }
+    });
     return () => {
       isCancelled = true;
     };
-  }, [activeFilmId, activeTrailerMissing, activeFilmTitle, activeFilmReleaseYear]);
+  }, [activeFilmId, activeFilmTmdbId, activeImdbId, activeTrailerMissing, activeFilmTitle, activeFilmReleaseYear]);
 
-  // Circle active or clicked disc 360 degrees
+  // Circle active or clicked disc 360 degrees cleanly
   const triggerDiscSpin = useCallback((_film: A24Film, targetDisc?: THREE.Group, discIndex?: number, onFinish?: () => void) => {
     if (isSpinningRef.current) return;
     const currentIdx = typeof discIndex === 'number' ? discIndex : activeIndexRef.current;
     const disc = targetDisc || discsRef.current[currentIdx];
-    if (!disc) return;
+    if (!disc) {
+      onFinish?.();
+      return;
+    }
 
     spinningDiscIdxRef.current = currentIdx;
     isSpinningRef.current = true;
@@ -680,38 +689,31 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
 
     const spinTimeline = gsap.timeline({
       onComplete: () => {
-        // Ensure resting transformation is exact without any angle or depth snapping
         disc.rotation.y = 0;
         disc.rotation.z = 0;
         disc.position.z = 0;
         spinningDiscIdxRef.current = null;
         isSpinningRef.current = false;
-
-        // Clean breathing gap so Three.js renders the settled resting frame before modal fades in
-        setTimeout(() => {
-          onFinish?.();
-        }, 80);
+        onFinish?.();
       }
     });
 
-    // 1. One complete, smooth 360-degree rotation that lands seamlessly at -Math.PI * 2 (0° at center)
     spinTimeline.to(disc.rotation, {
       y: -Math.PI * 2,
-      duration: 0.90,
+      duration: 0.4,
       ease: 'power2.inOut'
     }, 0);
 
-    // 2. Smooth elevation pop forward and return directly to 0 (active center z-depth)
     spinTimeline.to(disc.position, {
-      z: 0.36,
-      duration: 0.45,
+      z: 0.34,
+      duration: 0.2,
       ease: 'power2.out'
     }, 0);
     spinTimeline.to(disc.position, {
       z: 0,
-      duration: 0.45,
+      duration: 0.2,
       ease: 'power2.in'
-    }, 0.45);
+    }, 0.2);
   }, []);
 
   const triggerSpinRef = useRef<(film: A24Film, disc?: THREE.Group, discIndex?: number, onFinish?: () => void) => void>(() => {});
@@ -1426,6 +1428,15 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         }
 
         if (discToSpin) {
+          if (!filmToPlay.trailerYoutubeId) {
+            const rawId = String(filmToPlay.id || '').trim();
+            fetchTrailerVideoId({
+              title: filmToPlay.title,
+              year: filmToPlay.year,
+              tmdbId: filmToPlay.tmdbId ?? (/^\d{1,10}$/.test(rawId) ? rawId : undefined),
+              imdbId: filmToPlay.imdbId || (/^tt\d{5,12}$/.test(rawId) ? rawId : undefined)
+            });
+          }
           triggerSpinRef.current(targetFilm, discToSpin, resolvedIdx, () => {
             setSelectedFilmForTrailer(filmToPlay);
             setIsTrailerOpen(true);
@@ -1625,7 +1636,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
 
                 <button
                   className="a24-btn-details"
-                  onClick={() => onOpenMovieModal?.(activeFilm.title)}
+                  onClick={() => onOpenMovieModal?.(activeFilm)}
                   title="View full film details"
                 >
                   <Info size={14} />

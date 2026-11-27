@@ -35,6 +35,7 @@ export interface WatchProvider {
 
 export interface Movie {
   id: number;
+  tmdbId?: number;
   t: string;       // Title
   y: number;       // Year
   g: string;       // Genre
@@ -51,6 +52,7 @@ export interface Movie {
   castMembers?: CastMember[]; // Full cast with photos & character details
   img?: string;
   trailerUrl?: string;
+  trailerYoutubeId?: string;
   reviews?: Review[];
   isAdult?: boolean; // Flag for age restriction
   watchProviders?: WatchProvider[];

@@ -370,6 +370,7 @@ export function verifyMovie(tier1Data, omdbData, todayInput) {
     cleanedMovie = {
       id: imdbId,
       imdbId,
+      tmdbId: typeof tier1Data.id === 'number' ? tier1Data.id : tier1Data.tmdbId,
       title: finalTitle,
       year: statedYear,
       releaseDate: rawDateISO,

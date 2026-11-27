@@ -128,14 +128,16 @@ async function fetchWithRetry(url, options = {}, retries = 3, backoffMs = 500) {
 /**
  * Resolve official trailer YouTube key strictly via TMDB Videos API
  */
-async function fetchYoutubeTrailerId(title, year, tmdbId) {
-  if (!title && !tmdbId) return null;
-  const cacheKey = tmdbId ? `tmdb_${tmdbId}` : `${String(title || '').toLowerCase().trim()}_${year || ''}`;
+async function fetchYoutubeTrailerId(title, year, tmdbId, imdbId) {
+  if (!title && !tmdbId && !imdbId) return null;
+  const cacheKey = tmdbId
+    ? `tmdb_${tmdbId}`
+    : (imdbId ? `imdb_${imdbId}` : `${String(title || '').toLowerCase().trim()}_${year || ''}`);
   if (trailerCache.has(cacheKey)) {
     return trailerCache.get(cacheKey);
   }
 
-  const key = await resolveTmdbTrailerId({ title, year, tmdbId, tmdbKey: TMDB_KEY });
+  const key = await resolveTmdbTrailerId({ title, year, tmdbId, imdbId, tmdbKey: TMDB_KEY });
   if (key) {
     trailerCache.set(cacheKey, key);
   }
@@ -382,17 +384,24 @@ app.get('/api/poster-proxy', async (req, res) => {
  * GET /api/trailer?title=...&year=...
  */
 app.get('/api/trailer', trailerLimiter, async (req, res) => {
-  const { title, year, tmdbId } = req.query;
+  const { title, year, tmdbId, imdbId } = req.query;
   const cleanTitle = title && typeof title === 'string' ? sanitizeInput(title, 100) : '';
   const cleanYear = year ? sanitizeInput(String(year), 4).replace(/\D/g, '') : '';
-  const cleanTmdbId = tmdbId ? sanitizeInput(String(tmdbId), 20) : '';
+  const cleanTmdbId = tmdbId ? sanitizeInput(String(tmdbId), 20).trim() : '';
+  const cleanImdbId = imdbId ? sanitizeInput(String(imdbId), 20).trim() : '';
 
-  if (!cleanTitle && !cleanTmdbId) {
-    return res.status(400).json({ error: 'Title or tmdbId parameter is required' });
+  if (cleanTmdbId && !/^\d{1,10}$/.test(cleanTmdbId)) {
+    return res.status(400).json({ ok: false, error: 'Invalid tmdbId parameter' });
+  }
+  if (cleanImdbId && !/^tt\d{5,12}$/.test(cleanImdbId)) {
+    return res.status(400).json({ ok: false, error: 'Invalid imdbId parameter' });
+  }
+  if (!cleanTitle && !cleanTmdbId && !cleanImdbId) {
+    return res.status(400).json({ ok: false, error: 'Title, tmdbId, or imdbId parameter is required' });
   }
 
   try {
-    const videoId = await fetchYoutubeTrailerId(cleanTitle, cleanYear, cleanTmdbId);
+    const videoId = await fetchYoutubeTrailerId(cleanTitle, cleanYear, cleanTmdbId, cleanImdbId);
     return res.json({ ok: true, videoId: videoId || null });
   } catch (err) {
     console.error(`[Trailer Resolver Error]:`, err.message);

@@ -456,6 +456,7 @@ const parseTMDb = (data: TmdbMovieDetail | null | undefined, index: number): Mov
 
   return {
     id: data.id || Date.now() + index,
+    tmdbId: typeof data.id === 'number' ? data.id : undefined,
     imdbId,
     t: data.title, y: year, g: genre, genre_ids, r: rating,
     runtime: data.runtime || 0,
@@ -475,41 +476,100 @@ const parseTMDb = (data: TmdbMovieDetail | null | undefined, index: number): Mov
   };
 };
 
-// ─── In-memory session caches ──────────────────────────────────────────────────
+// ─── In-memory session caches & in-flight deduplication ───────────────────────
 const sessionCache = new Map<string, Movie | null>();
 const listSessionCache = new Map<string, Movie[]>();
+const inFlightMovieCache = new Map<string, Promise<Movie | null>>();
+const trailerMemoryCache = new Map<string, string | null>();
+const inFlightTrailerCache = new Map<string, Promise<string | null>>();
+
+export const fetchTrailerVideoId = async ({
+  title,
+  year,
+  tmdbId,
+  imdbId
+}: {
+  title?: string;
+  year?: string | number;
+  tmdbId?: number | string;
+  imdbId?: string;
+}): Promise<string | null> => {
+  const cleanTmdb = tmdbId !== undefined && /^\d{1,10}$/.test(String(tmdbId).trim()) ? String(tmdbId).trim() : '';
+  const rawImdb = imdbId || (!cleanTmdb && typeof tmdbId === 'string' && /^tt\d{5,12}$/.test(tmdbId.trim()) ? tmdbId.trim() : '');
+  const cleanImdb = /^tt\d{5,12}$/.test(rawImdb) ? rawImdb : '';
+  const cleanTitle = (title || '').trim();
+  const cleanYear = year ? String(year).replace(/\D/g, '').slice(0, 4) : '';
+  if (!cleanTmdb && !cleanImdb && !cleanTitle) return null;
+
+  const key = cleanTmdb
+    ? `tmdb:${cleanTmdb}`
+    : (cleanImdb ? `imdb:${cleanImdb}` : `title:${cleanTitle.toLowerCase()}:${cleanYear}`);
+
+  if (trailerMemoryCache.has(key)) {
+    return trailerMemoryCache.get(key) ?? null;
+  }
+  const pending = inFlightTrailerCache.get(key);
+  if (pending) return pending;
+
+  const params = new URLSearchParams();
+  if (cleanTitle) params.set('title', cleanTitle);
+  if (cleanYear) params.set('year', cleanYear);
+  if (cleanTmdb) params.set('tmdbId', cleanTmdb);
+  else if (cleanImdb) params.set('imdbId', cleanImdb);
+
+  const run = fetch(`/api/trailer?${params.toString()}`, { signal: AbortSignal.timeout(6500) })
+    .then(async (res) => {
+      if (!res.ok) return null;
+      const data = await res.json().catch(() => null);
+      const videoId = typeof data?.videoId === 'string' && data.videoId ? data.videoId : null;
+      if (videoId) trailerMemoryCache.set(key, videoId);
+      return videoId;
+    })
+    .catch((err) => {
+      console.warn('[api] Trailer lookup failed:', err);
+      return null;
+    })
+    .finally(() => {
+      inFlightTrailerCache.delete(key);
+    });
+
+  inFlightTrailerCache.set(key, run);
+  return run;
+};
 
 // ─── Fetch a single movie by IMDB ID via OMDb + TMDB trailer ─────────────────
 export const fetchMovieById = async (imdbId: string, index: number): Promise<Movie | null> => {
   const cacheKey = `omdb_${imdbId}`;
   if (sessionCache.has(cacheKey)) return sessionCache.get(cacheKey) ?? null;
+  const pending = inFlightMovieCache.get(cacheKey);
+  if (pending) return pending;
 
-  try {
-    // 1. Fetch full movie details from server OMDb proxy
-    const res = await fetch(omdbProxyUrl({ i: imdbId, plot: 'full' }));
-    if (!res.ok) throw new Error(`OMDb ${res.status}`);
-    const data = await res.json();
-    const movie = parseOMDb(data, index);
-    if (!movie) { sessionCache.set(cacheKey, null); return null; }
-
-    // 2. Fetch TMDB details + videos via proxy using IMDB external ID lookup
+  const run = (async (): Promise<Movie | null> => {
     try {
-      const findRes = await fetch(
-        tmdbProxyUrl(`find/${imdbId}`, { external_source: 'imdb_id' })
-      );
-      if (findRes.ok) {
-        const findData = await findRes.json();
-        const tmdbId: number | undefined = findData.movie_results?.[0]?.id;
-        if (tmdbId) {
-          const detailRes = await fetch(
-            tmdbProxyUrl(`movie/${tmdbId}`, { append_to_response: 'videos,credits,watch/providers,reviews' })
-          );
+      // 1. Fetch full movie details from server OMDb proxy
+      const res = await fetch(omdbProxyUrl({ i: imdbId, plot: 'full' }));
+      if (!res.ok) throw new Error(`OMDb ${res.status}`);
+      const data = await res.json();
+      const movie = parseOMDb(data, index);
+      if (!movie) { sessionCache.set(cacheKey, null); return null; }
+
+      // 2. Fetch TMDB details + videos via proxy using IMDB external ID lookup
+      try {
+        const findRes = await fetch(
+          tmdbProxyUrl(`find/${imdbId}`, { external_source: 'imdb_id' })
+        );
+        if (findRes.ok) {
+          const findData = await findRes.json();
+          const tmdbId: number | undefined = findData.movie_results?.[0]?.id;
+          if (tmdbId) {
+            movie.tmdbId = tmdbId;
+            const detailRes = await fetch(
+              tmdbProxyUrl(`movie/${tmdbId}`, { append_to_response: 'videos,credits,watch/providers,reviews' })
+            );
             if (detailRes.ok) {
               const detailData = await detailRes.json();
-              // Fill in extras OMDb doesn't have
               if (detailData.runtime) movie.runtime = detailData.runtime;
-              if (detailData.tagline)  movie.tagline = detailData.tagline;
-              // ✅ Override with TMDB HD poster (w780) — always sharper than Amazon thumbnail
+              if (detailData.tagline) movie.tagline = detailData.tagline;
               if (detailData.poster_path) {
                 movie.img = formatPosterUrl(detailData.poster_path, 'w500');
               }
@@ -527,7 +587,9 @@ export const fetchMovieById = async (imdbId: string, index: number): Promise<Mov
                 const dirObj = detailData.credits.crew.find((c: TmdbCrewItem) => c.job === 'Director');
                 if (dirObj?.name) movie.dir = dirObj.name;
               }
-              movie.trailerUrl = pickTrailerKey(detailData.videos?.results, movie.t);
+              const trailerStr = pickTrailerKey(detailData.videos?.results, movie.t);
+              const fallbackTrailerKey = !trailerStr ? pickCleanTrailerKey(detailData.videos?.results) : '';
+              movie.trailerUrl = trailerStr || (fallbackTrailerKey ? `https://www.youtube.com/embed/${fallbackTrailerKey}?rel=0&modestbranding=1&enablejsapi=1` : '');
 
               if (detailData['watch/providers']) {
                 const { providers, watchUrl } = generateWatchProviders(movie.t, detailData['watch/providers']);
@@ -554,77 +616,71 @@ export const fetchMovieById = async (imdbId: string, index: number): Promise<Mov
             }
           }
         }
-      } catch {
-        // Trailer/providers enrichment is non-critical — ignore and continue
+      } catch (err) {
+        console.warn('[api] TMDB enrichment fallback skipped:', err);
       }
 
-    // 3. Enrich with authentic live IMDb score & votes asynchronously in background (do not block)
-    if (movie.imdbId) {
-      fetchLiveImdbRatingForMovie(movie.imdbId).then(live => {
-        if (live && live.numericRating) {
-          movie.imdbRating = live.rating;
-          movie.imdbVotes = live.votes || movie.imdbVotes;
-          movie.r = live.numericRating;
-        }
-      }).catch(() => {});
+      sessionCache.set(cacheKey, movie);
+      return movie;
+    } catch {
+      return null;
+    } finally {
+      inFlightMovieCache.delete(cacheKey);
     }
+  })();
 
-    sessionCache.set(cacheKey, movie);
-    return movie;
-  } catch {
-    return null;
-  }
+  inFlightMovieCache.set(cacheKey, run);
+  return run;
 };
 
 // ─── Fetch a single TMDB movie by its native TMDB ID (used in search & modal enrichment) ─────────
 export const fetchTMDBMovieById = async (tmdbId: number | string, index: number = 0): Promise<Movie | null> => {
   const cacheKey = `tmdb_${tmdbId}`;
   if (sessionCache.has(cacheKey)) return sessionCache.get(cacheKey) ?? null;
+  const pending = inFlightMovieCache.get(cacheKey);
+  if (pending) return pending;
 
-  try {
-    let resolvedId: number | null = null;
-    if (typeof tmdbId === 'string' && tmdbId.startsWith('tt')) {
-      const findRes = await fetch(tmdbProxyUrl(`find/${tmdbId}`, { external_source: 'imdb_id' }));
-      if (findRes.ok) {
-        const findData = await findRes.json();
-        const found = findData.movie_results?.[0];
-        if (found?.id) resolvedId = found.id;
-      }
-    } else {
-      resolvedId = typeof tmdbId === 'number' ? tmdbId : parseInt(String(tmdbId), 10);
-    }
-
-    if (!resolvedId || isNaN(resolvedId)) {
+  const run = (async (): Promise<Movie | null> => {
+    try {
+      let resolvedId: number | null = null;
       if (typeof tmdbId === 'string' && tmdbId.startsWith('tt')) {
-        return await fetchMovieById(tmdbId, index);
-      }
-      return null;
-    }
-
-    const res = await fetch(
-      tmdbProxyUrl(`movie/${resolvedId}`, { append_to_response: 'external_ids,videos,credits,watch/providers,reviews' })
-    );
-    if (!res.ok) throw new Error(`TMDB detail ${res.status}`);
-    const data = await res.json();
-    const movie = parseTMDb(data, index);
-    if (!movie) { sessionCache.set(cacheKey, null); return null; }
-
-    // Enrich IMDb rating asynchronously in background (instant non-blocking modal display)
-    if (movie.imdbId) {
-      fetchLiveImdbRatingForMovie(movie.imdbId).then(live => {
-        if (live && live.numericRating) {
-          movie.imdbRating = live.rating;
-          movie.imdbVotes = live.votes;
-          movie.r = live.numericRating;
+        const findRes = await fetch(tmdbProxyUrl(`find/${tmdbId}`, { external_source: 'imdb_id' }));
+        if (findRes.ok) {
+          const findData = await findRes.json();
+          const found = findData.movie_results?.[0];
+          if (found?.id) resolvedId = found.id;
         }
-      }).catch(() => {});
-    }
+      } else {
+        resolvedId = typeof tmdbId === 'number' ? tmdbId : parseInt(String(tmdbId), 10);
+      }
 
-    sessionCache.set(cacheKey, movie);
-    return movie;
-  } catch {
-    return null;
-  }
+      if (!resolvedId || isNaN(resolvedId)) {
+        if (typeof tmdbId === 'string' && tmdbId.startsWith('tt')) {
+          return await fetchMovieById(tmdbId, index);
+        }
+        return null;
+      }
+
+      const res = await fetch(
+        tmdbProxyUrl(`movie/${resolvedId}`, { append_to_response: 'external_ids,videos,credits,watch/providers,reviews' })
+      );
+      if (!res.ok) throw new Error(`TMDB detail ${res.status}`);
+      const data = await res.json();
+      const movie = parseTMDb(data, index);
+      if (!movie) { sessionCache.set(cacheKey, null); return null; }
+
+      sessionCache.set(cacheKey, movie);
+      return movie;
+    } catch (err) {
+      console.warn('[api] fetchTMDBMovieById error:', err);
+      return null;
+    } finally {
+      inFlightMovieCache.delete(cacheKey);
+    }
+  })();
+
+  inFlightMovieCache.set(cacheKey, run);
+  return run;
 };
 
 // ─── Fetch an Actor's Details & Full Filmography ──────────────────────────────
@@ -721,62 +777,69 @@ interface LiveImdbEntry {
 const memoryImdbTitleMap = new Map<string, LiveImdbEntry>();
 const memoryImdbIdMap = new Map<string, LiveImdbEntry>();
 let isLiveCacheLoaded = false;
+let liveCachePromise: Promise<void> | null = null;
 
 export const loadStaticImdbCache = async (): Promise<void> => {
   if (isLiveCacheLoaded) return;
-  try {
-    const todayStr = getIndiaToday().iso;
-    // Live /api/movies runs first so newer OMDb/live ratings cannot be overwritten by static fallback
-    const dailyRes = await fetch(`/api/movies?today=${todayStr}`, { cache: 'no-store' }).catch(() => null);
-    if (dailyRes && dailyRes.ok) {
-      const data = await dailyRes.json().catch(() => null);
-      if (Array.isArray(data?.movies)) {
-        for (const m of data.movies) {
-          if (m.title && m.imdbRating) {
-            const cleanTitle = m.title.toLowerCase().replace(/[^a-z0-9]/g, '');
-            const entry: LiveImdbEntry = {
-              rating: String(m.imdbRating),
-              votes: m.imdbVotes,
-              numericRating: typeof m.rating === 'number' ? m.rating : parseFloat(m.imdbRating) || 0,
-              imdbId: m.imdbId
-            };
-            memoryImdbTitleMap.set(cleanTitle, entry);
-            if (m.imdbId) {
-              memoryImdbIdMap.set(m.imdbId, entry);
+  if (liveCachePromise) return liveCachePromise;
+
+  liveCachePromise = (async () => {
+    try {
+      const todayStr = getIndiaToday().iso;
+      // Live /api/movies runs first so newer OMDb/live ratings cannot be overwritten by static fallback
+      const dailyRes = await fetch(`/api/movies?today=${todayStr}`, { cache: 'no-store' }).catch(() => null);
+      if (dailyRes && dailyRes.ok) {
+        const data = await dailyRes.json().catch(() => null);
+        if (Array.isArray(data?.movies)) {
+          for (const m of data.movies) {
+            if (m.title && m.imdbRating) {
+              const cleanTitle = m.title.toLowerCase().replace(/[^a-z0-9]/g, '');
+              const entry: LiveImdbEntry = {
+                rating: String(m.imdbRating),
+                votes: m.imdbVotes,
+                numericRating: typeof m.rating === 'number' ? m.rating : parseFloat(m.imdbRating) || 0,
+                imdbId: m.imdbId
+              };
+              memoryImdbTitleMap.set(cleanTitle, entry);
+              if (m.imdbId) {
+                memoryImdbIdMap.set(m.imdbId, entry);
+              }
             }
           }
         }
       }
-    }
 
-    const liveRes = await fetch('/data/cache/imdb_ratings_live.json').catch(() => null);
-    if (liveRes && liveRes.ok) {
-      const map = await liveRes.json().catch(() => null);
-      if (map && typeof map === 'object') {
-        for (const [id, val] of Object.entries(map as Record<string, Partial<LiveImdbEntry>>)) {
-          if (val && val.rating && !memoryImdbIdMap.has(id)) {
-            const entry: LiveImdbEntry = {
-              rating: String(val.rating),
-              votes: val.votes,
-              numericRating: typeof val.numericRating === 'number' ? val.numericRating : parseFloat(val.rating) || 0,
-              imdbId: id
-            };
-            memoryImdbIdMap.set(id, entry);
+      const liveRes = await fetch('/data/cache/imdb_ratings_live.json').catch(() => null);
+      if (liveRes && liveRes.ok) {
+        const map = await liveRes.json().catch(() => null);
+        if (map && typeof map === 'object') {
+          for (const [id, val] of Object.entries(map as Record<string, Partial<LiveImdbEntry>>)) {
+            if (val && val.rating && !memoryImdbIdMap.has(id)) {
+              const entry: LiveImdbEntry = {
+                rating: String(val.rating),
+                votes: val.votes,
+                numericRating: typeof val.numericRating === 'number' ? val.numericRating : parseFloat(val.rating) || 0,
+                imdbId: id
+              };
+              memoryImdbIdMap.set(id, entry);
+            }
           }
         }
       }
+      isLiveCacheLoaded = true;
+    } catch (err) {
+      console.warn('[api] Static IMDb ratings cache load failed:', err);
+    } finally {
+      liveCachePromise = null;
     }
-    isLiveCacheLoaded = true;
-  } catch (err) {
-    console.warn('[api] Static IMDb ratings cache load failed:', err);
-  }
+  })();
+
+  return liveCachePromise;
 };
 
 export const enrichMoviesWithLiveImdb = async (movies: Movie[]): Promise<Movie[]> => {
   if (!movies || movies.length === 0) return movies;
   await loadStaticImdbCache();
-
-  const toFetchOmdb: Movie[] = [];
 
   for (const m of movies) {
     if (!m) continue;
@@ -789,7 +852,7 @@ export const enrichMoviesWithLiveImdb = async (movies: Movie[]): Promise<Movie[]
       continue;
     }
 
-    // 2. Title match
+    // 2. Title match (avoids 80+ blocking OMDb requests across homepage reels on boot; MovieModal resolves live OMDb on demand)
     const cleanTitle = (m.t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
     if (cleanTitle && memoryImdbTitleMap.has(cleanTitle)) {
       const entry = memoryImdbTitleMap.get(cleanTitle)!;
@@ -797,44 +860,7 @@ export const enrichMoviesWithLiveImdb = async (movies: Movie[]): Promise<Movie[]
       if (entry.votes) m.imdbVotes = entry.votes;
       m.r = entry.numericRating;
       if (!m.imdbId && entry.imdbId) m.imdbId = entry.imdbId;
-      continue;
     }
-
-    // If still missing authentic rating, schedule for fast OMDb lookup
-    if (!m.imdbRating || m.imdbRating === 'N/A') {
-      toFetchOmdb.push(m);
-    }
-  }
-
-  // 3. Fast OMDb lookup for unindexed titles (parallel via server proxy)
-  if (toFetchOmdb.length > 0) {
-    const lookups = toFetchOmdb.slice(0, 16).map(async (m) => {
-      try {
-        const queryTitle = m.t.replace(/[:\-–—].*$/, '').trim() || m.t;
-        const res = await fetch(omdbProxyUrl({ t: queryTitle, y: m.y || undefined })).catch(() => null);
-        if (res && res.ok) {
-          const data = await res.json().catch(() => null);
-          if (data && data.Response !== 'False' && data.imdbRating && data.imdbRating !== 'N/A') {
-            const ratingStr = String(data.imdbRating);
-            const num = parseFloat(ratingStr) || 0;
-            const votes = data.imdbVotes && data.imdbVotes !== 'N/A' ? formatImdbVoteCount(data.imdbVotes) : undefined;
-            m.imdbRating = ratingStr;
-            m.imdbVotes = votes;
-            m.r = num;
-            if (data.imdbID) m.imdbId = data.imdbID;
-
-            const cleanT = (m.t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-            const entry: LiveImdbEntry = { rating: ratingStr, votes, numericRating: num, imdbId: data.imdbID };
-            if (cleanT) memoryImdbTitleMap.set(cleanT, entry);
-            if (data.imdbID) memoryImdbIdMap.set(data.imdbID, entry);
-          }
-        }
-      } catch (err) {
-        console.warn('[api] OMDb enrichment item lookup failed:', err);
-      }
-    });
-
-    await Promise.allSettled(lookups);
   }
 
   return movies;

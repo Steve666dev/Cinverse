@@ -22,16 +22,20 @@ export default async function handler(req, res) {
   const query = req.query && typeof req.query === 'object' ? req.query : {};
   const title = typeof query.title === 'string' ? query.title.trim().slice(0, 100) : '';
   const year = query.year !== undefined ? String(query.year).trim() : '';
-  const tmdbId = query.tmdbId !== undefined ? String(query.tmdbId).trim() : '';
+  const rawTmdbId = query.tmdbId !== undefined ? String(query.tmdbId).trim() : '';
+  const rawImdbId = query.imdbId !== undefined ? String(query.imdbId).trim() : '';
 
-  if (tmdbId && !/^\d{1,10}$/.test(tmdbId)) {
+  if (rawTmdbId && !/^\d{1,10}$/.test(rawTmdbId)) {
     return res.status(400).json({ ok: false, error: 'Invalid tmdbId parameter' });
+  }
+  if (rawImdbId && !/^tt\d{5,12}$/.test(rawImdbId)) {
+    return res.status(400).json({ ok: false, error: 'Invalid imdbId parameter' });
   }
   if (year && !/^\d{4}$/.test(year)) {
     return res.status(400).json({ ok: false, error: 'Invalid year parameter' });
   }
-  if (!title && !tmdbId) {
-    return res.status(400).json({ ok: false, error: 'Title or tmdbId parameter is required' });
+  if (!title && !rawTmdbId && !rawImdbId) {
+    return res.status(400).json({ ok: false, error: 'Title, tmdbId, or imdbId parameter is required' });
   }
 
   const tmdbKey = (process.env.TMDB_KEY || '').trim();
@@ -39,7 +43,9 @@ export default async function handler(req, res) {
     return res.status(503).json({ ok: false, error: 'Trailer service unconfigured' });
   }
 
-  const cacheKey = tmdbId ? `tmdb:${tmdbId}` : `title:${title.toLowerCase()}:${year}`;
+  const cacheKey = rawTmdbId
+    ? `tmdb:${rawTmdbId}`
+    : (rawImdbId ? `imdb:${rawImdbId}` : `title:${title.toLowerCase()}:${year}`);
   const cached = trailerCache.get(cacheKey);
   if (cached && Date.now() < cached.expiresAt) {
     res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=7200');
@@ -48,7 +54,7 @@ export default async function handler(req, res) {
 
   let run = inFlight.get(cacheKey);
   if (!run) {
-    run = resolveTmdbTrailerId({ title, year, tmdbId, tmdbKey })
+    run = resolveTmdbTrailerId({ title, year, tmdbId: rawTmdbId, imdbId: rawImdbId, tmdbKey })
       .then((videoId) => {
         const cleanId = videoId || null;
         trailerCache.set(cacheKey, { videoId: cleanId, expiresAt: Date.now() + TRAILER_TTL_MS });

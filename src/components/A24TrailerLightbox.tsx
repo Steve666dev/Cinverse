@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useCallback } from 'react';
 import gsap from 'gsap';
 import './A24TrailerLightbox.css';
 import type { A24Film } from '../data/a24Films';
+import { fetchTrailerVideoId } from '../data/api';
 
 interface A24TrailerLightboxProps {
   film: A24Film | null;
@@ -50,24 +51,23 @@ export const A24TrailerLightbox: React.FC<A24TrailerLightboxProps> = ({ film, is
     });
   }, [onClose]);
 
-  // Fetch trailer dynamically only when missing on opened film (no sync setState)
+  // Fetch trailer dynamically only when missing on opened film (uses shared cache & safe tmdbId/imdbId)
   useEffect(() => {
     if (!isOpen || !film || directId) return;
     let isCancelled = false;
-    const queryYear = film.year ? String(film.year) : '';
-    const tmdbIdParam = film.id ? `&tmdbId=${film.id}` : '';
-    fetch(`/api/trailer?title=${encodeURIComponent(film.title)}&year=${encodeURIComponent(queryYear)}${tmdbIdParam}`)
-      .then((r) => r.json())
-      .then((data) => {
-        if (!isCancelled) {
-          setResolvedFor({ key: filmKey, videoId: data?.videoId || null });
-        }
-      })
-      .catch(() => {
-        if (!isCancelled) {
-          setResolvedFor({ key: filmKey, videoId: null });
-        }
-      });
+    const rawId = String(film.id || '').trim();
+    const numericTmdb = film.tmdbId ?? (/^\d{1,10}$/.test(rawId) ? rawId : undefined);
+    const cleanImdb = film.imdbId || (/^tt\d{5,12}$/.test(rawId) ? rawId : undefined);
+    fetchTrailerVideoId({
+      title: film.title,
+      year: film.year,
+      tmdbId: numericTmdb,
+      imdbId: cleanImdb
+    }).then((videoId) => {
+      if (!isCancelled) {
+        setResolvedFor({ key: filmKey, videoId: videoId || null });
+      }
+    });
     return () => {
       isCancelled = true;
     };

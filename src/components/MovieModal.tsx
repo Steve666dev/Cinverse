@@ -1,17 +1,14 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { Movie, Review, CastMember } from '../types';
 import { useWatchlist } from '../context/watchlistStore';
 import { ScrollProgress } from '@/components/core/scroll-progress';
 import { GlowEffect } from '@/components/core/glow-effect';
 import { TextShimmerWave } from '@/components/core/text-shimmer-wave';
-import { fetchTMDBMovieById, fetchLiveImdbRatingForMovie } from '../data/api';
-import { gsap } from 'gsap';
-import { Flip } from 'gsap/Flip';
+import { fetchTMDBMovieById, fetchLiveImdbRatingForMovie, fetchTrailerVideoId } from '../data/api';
 import './MovieModal.css';
 import { recordTaste } from '../utils/tasteTracker';
 import { BookmarkIcon } from './BookmarkIcon';
-gsap.registerPlugin(Flip);
 
 interface MovieModalProps {
   movie: Movie | null;
@@ -21,7 +18,7 @@ interface MovieModalProps {
 
 const getYouTubeVideoId = (movie: Movie): string | null => {
   // Parse trailerYoutubeId or trailerUrl if provided from API
-  const url = ((movie as any).trailerYoutubeId || movie.trailerUrl || '').trim();
+  const url = (movie.trailerYoutubeId || movie.trailerUrl || '').trim();
   if (url) {
     if (url.includes('/embed/')) {
       const id = url.split('/embed/')[1]?.split('?')[0]?.split('&')[0];
@@ -50,7 +47,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
   const [dynamicTrailerId, setDynamicTrailerId] = useState<string | null>(null);
   const [activePlayingTrailerId, setActivePlayingTrailerId] = useState<string | null>(null);
   const [isResolvingTrailer, setIsResolvingTrailer] = useState<boolean>(false);
-  const [, setEnrichTick] = useState(0);
+  const [resolvedState, setResolvedState] = useState<{ key: string; patch: Partial<Movie> } | null>(null);
   const { watchlist, toggleWatch } = useWatchlist();
   const contentRef = useRef<HTMLDivElement>(null);
   const movieRef = useRef<Movie | null>(movie);
@@ -58,12 +55,22 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
     movieRef.current = movie;
   });
 
+  const modalKey = movie ? `${movie.tmdbId ?? movie.imdbId ?? movie.id}:${movie.t}` : '';
+  const displayMovie = useMemo<Movie | null>(() => {
+    if (!movie) return null;
+    if (resolvedState && resolvedState.key === modalKey) {
+      return { ...movie, ...resolvedState.patch };
+    }
+    return movie;
+  }, [movie, resolvedState, modalKey]);
+
   const movieId = movie?.id;
+  const movieTmdbId = movie?.tmdbId;
   const movieTitle = movie?.t || '';
   const movieYear = movie?.y || '';
   const movieImdbId = movie?.imdbId;
 
-  // Reset trailer dynamic state & automatically enrich full details without sync setState in effect
+  // Reset modal state cleanly and enrich full TMDB/IMDb/trailer metadata with zero duplicate waterfalls
   useEffect(() => {
     const targetMovie = movieRef.current;
     let isCancelled = false;
@@ -79,120 +86,179 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
       return () => { isCancelled = true; };
     }
 
+    const mergePatch = (patch: Partial<Movie>) => {
+      setResolvedState((prev) => {
+        const base = prev && prev.key === modalKey ? prev.patch : {};
+        return { key: modalKey, patch: { ...base, ...patch } };
+      });
+    };
+
     const existingId = getYouTubeVideoId(targetMovie);
+    const isSyntheticImdbId = Boolean(
+      movieImdbId &&
+      !movieTmdbId &&
+      movieId === parseInt(String(movieImdbId).replace(/\D/g, ''), 10)
+    );
+    const tmdbLookupKey: number | string = movieTmdbId ?? (isSyntheticImdbId && movieImdbId ? movieImdbId : movieId);
+    const safeNumericTmdbId = movieTmdbId ?? (!isSyntheticImdbId && typeof movieId === 'number' ? movieId : undefined);
+
     queueMicrotask(() => {
       if (isCancelled) return;
-      if (existingId) {
-        setDynamicTrailerId(existingId);
-        setIsResolvingTrailer(false);
-      } else {
-        setDynamicTrailerId(null);
-        setActivePlayingTrailerId(null);
-        setIsResolvingTrailer(true);
-        fetch(`/api/trailer?title=${encodeURIComponent(movieTitle)}&year=${encodeURIComponent(String(movieYear))}&tmdbId=${movieId}`)
-          .then((r) => r.json())
-          .then((data) => {
-            if (!isCancelled && data?.videoId && movieRef.current) {
-              setDynamicTrailerId((prev) => prev || data.videoId);
-              setActivePlayingTrailerId((prev) => prev || data.videoId);
-              (movieRef.current as Movie & { trailerYoutubeId?: string }).trailerYoutubeId = data.videoId;
-              movieRef.current.trailerUrl = `https://www.youtube.com/watch?v=${data.videoId}`;
-            }
-          })
-          .catch(() => {})
-          .finally(() => {
-            if (!isCancelled) setIsResolvingTrailer(false);
-          });
-      }
+      setDynamicTrailerId(existingId);
+      setActivePlayingTrailerId(null);
+      setIsResolvingTrailer(false);
     });
 
     const resolveImdbRating = (targetImdbId: string) => {
-      fetchLiveImdbRatingForMovie(targetImdbId, true).then((live) => {
-        if (!isCancelled && live && live.rating && movieRef.current) {
-          movieRef.current.imdbId = targetImdbId;
-          movieRef.current.imdbRating = live.rating;
-          if (live.votes) movieRef.current.imdbVotes = live.votes;
-          if (live.numericRating) movieRef.current.r = live.numericRating;
-          setEnrichTick((v) => v + 1);
-        }
-      }).catch(() => {});
+      fetchLiveImdbRatingForMovie(targetImdbId, false)
+        .then((live) => {
+          if (!isCancelled && live && live.rating) {
+            mergePatch({
+              imdbId: targetImdbId,
+              imdbRating: live.rating,
+              ...(live.votes ? { imdbVotes: live.votes } : {}),
+              ...(live.numericRating ? { r: live.numericRating } : {})
+            });
+          }
+        })
+        .catch((err) => {
+          console.warn('[MovieModal] IMDb rating lookup failed:', err);
+        });
     };
 
     const initialImdbId = movieImdbId || (String(movieId).startsWith('tt') ? String(movieId) : null);
-    if (initialImdbId) {
+    if (initialImdbId && !targetMovie.imdbRating) {
       resolveImdbRating(initialImdbId);
     }
 
-    fetchTMDBMovieById(movieId, 0).then((full) => {
-      const m = movieRef.current;
-      if (!isCancelled && full && m) {
-        if (full.castMembers?.length) m.castMembers = full.castMembers;
-        if (full.watchProviders?.length) m.watchProviders = full.watchProviders;
-        if (full.runtime) m.runtime = full.runtime;
-        if (full.dir && full.dir !== 'Unknown') m.dir = full.dir;
-        if (full.imdbId) {
-          m.imdbId = full.imdbId;
-          if (full.imdbRating) {
-            m.imdbRating = full.imdbRating;
-            m.imdbVotes = full.imdbVotes;
-            if (full.r) m.r = full.r;
-          } else {
-            resolveImdbRating(full.imdbId);
+    fetchTMDBMovieById(tmdbLookupKey, 0)
+      .then((full) => {
+        if (isCancelled) return;
+        const patch: Partial<Movie> = {};
+        let resolvedTrailerId = existingId;
+
+        if (full) {
+          if (full.tmdbId) patch.tmdbId = full.tmdbId;
+          if (full.castMembers?.length) {
+            patch.castMembers = full.castMembers;
+            patch.cast = full.castMembers.map((c) => c.name).join(', ');
+          }
+          if (full.watchProviders?.length) patch.watchProviders = full.watchProviders;
+          if (full.watchUrl) patch.watchUrl = full.watchUrl;
+          if (full.runtime) patch.runtime = full.runtime;
+          if (full.dir && full.dir !== 'Unknown') patch.dir = full.dir;
+          if (full.imdbId) {
+            patch.imdbId = full.imdbId;
+            if (full.imdbRating) {
+              patch.imdbRating = full.imdbRating;
+              if (full.imdbVotes) patch.imdbVotes = full.imdbVotes;
+              if (full.r) patch.r = full.r;
+            } else if (!targetMovie.imdbRating) {
+              resolveImdbRating(full.imdbId);
+            }
+          }
+          if (full.trailerUrl) {
+            patch.trailerUrl = full.trailerUrl;
+            const fullTid = getYouTubeVideoId(full);
+            if (fullTid) {
+              resolvedTrailerId = fullTid;
+              patch.trailerYoutubeId = fullTid;
+              setDynamicTrailerId(fullTid);
+            }
+          }
+          if (full.tagline && full.tagline !== targetMovie.tagline) patch.tagline = full.tagline;
+          if (full.blurb && full.blurb.length > (targetMovie.blurb?.length || 0)) patch.blurb = full.blurb;
+          if (full.reviews?.length) patch.reviews = full.reviews;
+
+          if (Object.keys(patch).length > 0) {
+            mergePatch(patch);
           }
         }
-        if (full.trailerUrl) {
-          m.trailerUrl = full.trailerUrl;
-          const fullTid = getYouTubeVideoId(full);
-          if (fullTid) {
-            setDynamicTrailerId((prev) => prev || fullTid);
-            setIsResolvingTrailer(false);
-          }
+
+        // Only hit /api/trailer fallback when TMDB movie details didn't yield a trailer
+        if (!resolvedTrailerId && !isCancelled) {
+          fetchTrailerVideoId({
+            title: movieTitle,
+            year: movieYear,
+            tmdbId: full?.tmdbId ?? safeNumericTmdbId,
+            imdbId: full?.imdbId || initialImdbId || undefined
+          }).then((videoId) => {
+            if (!isCancelled && videoId) {
+              setDynamicTrailerId((prev) => prev || videoId);
+              mergePatch({
+                trailerYoutubeId: videoId,
+                trailerUrl: `https://www.youtube.com/watch?v=${videoId}`
+              });
+            }
+          });
         }
-        if (full.tagline && full.tagline !== m.tagline) m.tagline = full.tagline;
-        if (full.blurb && full.blurb.length > (m.blurb?.length || 0)) m.blurb = full.blurb;
-        if (full.reviews?.length) m.reviews = full.reviews;
-        setEnrichTick((v) => v + 1);
-      }
-    }).catch(() => {});
+      })
+      .catch((err) => {
+        console.warn('[MovieModal] TMDB detail enrichment failed:', err);
+      });
 
     return () => {
       isCancelled = true;
     };
-  }, [movieId, movieTitle, movieYear, movieImdbId]);
-  
+  }, [modalKey, movieId, movieTmdbId, movieTitle, movieYear, movieImdbId]);
+
+  const resolveAndPlayTrailer = (target: Movie) => {
+    const existingId = dynamicTrailerId || getYouTubeVideoId(target);
+    if (existingId) {
+      setActivePlayingTrailerId(existingId);
+      setTrailerOpen(true);
+      return;
+    }
+
+    setTrailerOpen(true);
+    setIsResolvingTrailer(true);
+    const isSyntheticImdb = Boolean(
+      target.imdbId &&
+      !target.tmdbId &&
+      target.id === parseInt(String(target.imdbId).replace(/\D/g, ''), 10)
+    );
+    fetchTrailerVideoId({
+      title: target.t,
+      year: target.y,
+      tmdbId: target.tmdbId ?? (!isSyntheticImdb ? target.id : undefined),
+      imdbId: target.imdbId
+    })
+      .then((videoId) => {
+        if (videoId) {
+          setDynamicTrailerId((prev) => prev || videoId);
+          setActivePlayingTrailerId((prev) => prev || videoId);
+          setResolvedState((prev) => {
+            const base = prev && prev.key === modalKey ? prev.patch : {};
+            return {
+              key: modalKey,
+              patch: {
+                ...base,
+                trailerYoutubeId: videoId,
+                trailerUrl: `https://www.youtube.com/watch?v=${videoId}`
+              }
+            };
+          });
+        }
+      })
+      .catch((err) => {
+        console.warn('[MovieModal] Trailer fallback lookup failed:', err);
+      })
+      .finally(() => {
+        setIsResolvingTrailer(false);
+      });
+  };
+
   const handleOpenTrailer = (e?: React.MouseEvent | React.KeyboardEvent) => {
     if (e) e.stopPropagation();
-    if (!movie) return;
-    recordTaste(movie);
+    if (!displayMovie) return;
+    recordTaste(displayMovie);
 
-    if (movie.isAdult) {
+    if (displayMovie.isAdult) {
       setShowAgeGate(true);
       return;
     }
 
-    const existingId = dynamicTrailerId || getYouTubeVideoId(movie);
-    if (existingId) {
-      setActivePlayingTrailerId(existingId);
-    }
-    setTrailerOpen(true);
-
-    if (!existingId) {
-      setIsResolvingTrailer(true);
-      fetch(`/api/trailer?title=${encodeURIComponent(movie.t)}&year=${encodeURIComponent(String(movie.y || ''))}&tmdbId=${movie.id}`)
-        .then((r) => r.json())
-        .then((data) => {
-          if (data?.videoId) {
-            setDynamicTrailerId((prev) => prev || data.videoId);
-            setActivePlayingTrailerId((prev) => prev || data.videoId);
-            (movie as any).trailerYoutubeId = data.videoId;
-            movie.trailerUrl = `https://www.youtube.com/watch?v=${data.videoId}`;
-          }
-        })
-        .catch(() => {})
-        .finally(() => {
-          setIsResolvingTrailer(false);
-        });
-    }
+    resolveAndPlayTrailer(displayMovie);
   };
 
   useEffect(() => {
@@ -223,47 +289,15 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [trailerOpen, movie, onClose]);
 
-  // FLIP responsive animation for layout changes (768px breakpoint)
-  useEffect(() => {
-    if (!movie) return;
-    const elements = document.querySelectorAll('#modalCard, #modalPoster, #modalBody');
-    let state: Flip.FlipState;
-    
-    const ctx = gsap.matchMedia();
-    
-    ctx.add({
-      reduceMotion: "(prefers-reduced-motion: reduce)",
-      isMobile: "(max-width: 768px)",
-      isDesktop: "(min-width: 769px)"
-    }, (context) => {
-      const { reduceMotion } = context.conditions as { reduceMotion?: boolean };
-      
-      if (state) {
-        Flip.from(state, { 
-          duration: reduceMotion ? 0 : 0.6, 
-          ease: 'power2.inOut', 
-          absolute: true, 
-          scale: true 
-        });
-      }
-      
-      // Cleanup runs *before* the media query change takes effect
-      return () => {
-        state = Flip.getState(elements);
-      };
-    });
+  if (!displayMovie) return null;
 
-    return () => ctx.revert();
-  }, [movie]);
-
-  if (!movie) return null;
-
-  const isSaved = watchlist.has(movie.id);
-  const videoId = dynamicTrailerId || getYouTubeVideoId(movie);
+  const activeMovie = displayMovie;
+  const isSaved = watchlist.has(activeMovie.id);
+  const videoId = dynamicTrailerId || getYouTubeVideoId(activeMovie);
   const playingVideoId = activePlayingTrailerId || videoId;
   const directYouTubeUrl = (playingVideoId || videoId)
     ? `https://www.youtube.com/watch?v=${playingVideoId || videoId}`
-    : `https://www.youtube.com/results?search_query=${encodeURIComponent(`${movie.t} ${movie.y || ''} official trailer`.trim())}`;
+    : `https://www.youtube.com/results?search_query=${encodeURIComponent(`${activeMovie.t} ${activeMovie.y || ''} official trailer`.trim())}`;
 
   return createPortal(
     <>
@@ -279,8 +313,8 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
           <div id="modalCard" data-lenis-prevent="true" data-locomotive-scroll-stop onClick={e => e.stopPropagation()} onWheel={e => e.stopPropagation()}>
             <div
             id="modalPoster"
-            className={`motif-${movie.motif}`}
-            style={movie.img ? { backgroundImage: `url('${movie.img}')`, backgroundSize: 'cover', backgroundPosition: 'center' } : {}}
+            className={`motif-${activeMovie.motif}`}
+            style={activeMovie.img ? { backgroundImage: `url('${activeMovie.img}')`, backgroundSize: 'cover', backgroundPosition: 'center' } : {}}
             onClick={handleOpenTrailer}
             title="Click to play trailer"
           >
@@ -302,7 +336,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
             <div className="modal-top-actions">
               <button
                 className={`modal-top-watchlist-btn ${isSaved ? 'saved' : ''}`}
-                onClick={() => toggleWatch(movie.id)}
+                onClick={() => toggleWatch(activeMovie.id)}
                 aria-label={isSaved ? "Remove from watchlist" : "Add to watchlist"}
                 title={isSaved ? "Remove from watchlist" : "Add to watchlist"}
               >
@@ -315,7 +349,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
               />
             </div>
 
-            <div id="modalTagline">{movie.tagline}</div>
+            <div id="modalTagline">{activeMovie.tagline}</div>
             <h2 id="modalTitle">
               <TextShimmerWave
                 duration={2}
@@ -328,7 +362,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                   '--base-gradient-color': '#f5c518',
                 } as React.CSSProperties}
               >
-                {movie.t}
+                {activeMovie.t}
               </TextShimmerWave>
             </h2>
 
@@ -374,28 +408,28 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
               {activeTab === 'overview' && (
                 <div className="tab-pane overview-pane">
                   <div id="modalMeta">
-                    {movie.y > 0 && <span className="meta-year">{movie.y}</span>}
-                    {movie.g && <span className="meta-genre">{movie.g}</span>}
-                    {movie.runtime > 0 && <span className="meta-runtime">{movie.runtime} min</span>}
-                    {movie.dir && movie.dir !== 'Unknown' && movie.dir !== 'Director' && (
-                      <span className="meta-dir">Dir. {movie.dir}</span>
+                    {activeMovie.y > 0 && <span className="meta-year">{activeMovie.y}</span>}
+                    {activeMovie.g && <span className="meta-genre">{activeMovie.g}</span>}
+                    {activeMovie.runtime > 0 && <span className="meta-runtime">{activeMovie.runtime} min</span>}
+                    {activeMovie.dir && activeMovie.dir !== 'Unknown' && activeMovie.dir !== 'Director' && (
+                      <span className="meta-dir">Dir. {activeMovie.dir}</span>
                     )}
-                    {movie.imdbRating && movie.imdbRating !== 'N/A' ? (
+                    {activeMovie.imdbRating && activeMovie.imdbRating !== 'N/A' ? (
                       <span className="meta-rating" style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
                         <span style={{ background: '#f5c518', color: '#000000', fontSize: '0.65rem', fontWeight: 900, padding: '1px 5px', borderRadius: '3px', letterSpacing: '0.04em', lineHeight: 1.2 }}>IMDb</span>
-                        ★ {movie.imdbRating}/10
-                        {movie.imdbVotes && <span style={{ color: '#888', fontSize: '0.75rem' }}>({movie.imdbVotes})</span>}
+                        ★ {activeMovie.imdbRating}/10
+                        {activeMovie.imdbVotes && <span style={{ color: '#888', fontSize: '0.75rem' }}>({activeMovie.imdbVotes})</span>}
                       </span>
-                    ) : (typeof movie.r === 'number' && movie.r > 0 ? (
+                    ) : (typeof activeMovie.r === 'number' && activeMovie.r > 0 ? (
                       <span className="meta-rating" style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
                         <span style={{ background: 'rgba(255, 255, 255, 0.1)', color: '#e2e8f0', fontSize: '0.65rem', fontWeight: 700, padding: '1px 5px', borderRadius: '3px', letterSpacing: '0.04em', lineHeight: 1.2 }}>RATING</span>
-                        ★ {movie.r.toFixed(1)}/10
+                        ★ {activeMovie.r.toFixed(1)}/10
                       </span>
                     ) : (
                       <span className="meta-rating" style={{ color: '#888', fontSize: '0.8rem' }}>Unrated</span>
                     ))}
                   </div>
-                  <p id="modalBlurb">{movie.blurb || 'No synopsis available for this title.'}</p>
+                  <p id="modalBlurb">{activeMovie.blurb || 'No synopsis available for this title.'}</p>
                   
                   {/* Direct Streaming Providers */}
                   <div className="modal-watch-quick-bar" style={{ marginTop: '30px' }}>
@@ -406,14 +440,14 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                       </div>
                     </div>
                     <div className="watch-quick-providers">
-                      {(movie.watchProviders || []).map((provider, i) => (
+                      {(activeMovie.watchProviders || []).map((provider, i) => (
                         <a
                           key={i}
                           href={provider.url}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="quick-provider-pill"
-                          title={`Watch ${movie.t} on ${provider.name}`}
+                          title={`Watch ${activeMovie.t} on ${provider.name}`}
                           onClick={e => e.stopPropagation()}
                         >
                           {provider.logo ? (
@@ -428,7 +462,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                     </div>
                   </div>
 
-                  {((movie.castMembers && movie.castMembers.length > 0) || movie.cast) && (
+                  {((activeMovie.castMembers && activeMovie.castMembers.length > 0) || activeMovie.cast) && (
                     <div className="modal-cast-section">
                       <div className="cast-header-row">
                         <div className="cast-label">
@@ -438,8 +472,8 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                         <div className="cast-hint">Click actor to view their movies ↗</div>
                       </div>
                       <div className="cast-cards-grid">
-                        {movie.castMembers && movie.castMembers.length > 0 ? (
-                          movie.castMembers.map((member, idx) => (
+                        {activeMovie.castMembers && activeMovie.castMembers.length > 0 ? (
+                          activeMovie.castMembers.map((member, idx) => (
                             <div
                               key={member.id || idx}
                               className="cast-card"
@@ -475,8 +509,8 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                               </div>
                             </div>
                           ))
-                        ) : movie.cast ? (
-                          movie.cast.split(',').map((name, idx) => {
+                        ) : activeMovie.cast ? (
+                          activeMovie.cast.split(',').map((name, idx) => {
                             const trimmedName = name.trim();
                             const castObj: CastMember = { name: trimmedName };
                             return (
@@ -524,8 +558,8 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                     <img
                       src={videoId 
                         ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`
-                        : movie.img || ''}
-                      alt={`${movie.t} trailer`}
+                        : activeMovie.img || ''}
+                      alt={`${activeMovie.t} trailer`}
                       loading="lazy"
                     />
                     <div className="trailer-thumb-overlay">
@@ -560,9 +594,9 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
 
               {activeTab === 'reviews' && (
                 <div className="tab-pane reviews-pane">
-                  {movie.reviews && movie.reviews.length > 0 ? (
+                  {activeMovie.reviews && activeMovie.reviews.length > 0 ? (
                     <div className="reviews-list">
-                      {movie.reviews.map((review: Review, i: number) => (
+                      {activeMovie.reviews.map((review: Review, i: number) => (
                         <div key={i} className="review-card">
                           <div className="review-header">
                             <span className="review-author">{review.author}</span>
@@ -604,7 +638,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
             <div className="trailer-lightbox-header">
               <div className="trailer-lightbox-title">
                 <span className="trailer-lightbox-label">Trailer</span>
-                <span className="trailer-lightbox-name">{movie.t} ({movie.y})</span>
+                <span className="trailer-lightbox-name">{activeMovie.t} ({activeMovie.y})</span>
               </div>
               <div className="trailer-lightbox-actions">
                 <a
@@ -646,7 +680,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                 <iframe
                   key={playingVideoId}
                   src={`https://www.youtube-nocookie.com/embed/${playingVideoId}?autoplay=1&playsinline=1&rel=0&iv_load_policy=3`}
-                  title={`${movie.t} Official Trailer`}
+                  title={`${activeMovie.t} Official Trailer`}
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                   allowFullScreen
                   loading="eager"
@@ -654,7 +688,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
               ) : !isResolvingTrailer ? (
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', gap: '16px', textAlign: 'center', padding: '20px' }}>
                   <p style={{ color: '#ccc', fontSize: '1rem', margin: 0 }}>
-                    Official trailer for <strong>{movie.t}</strong> is available on YouTube.
+                    Official trailer for <strong>{activeMovie.t}</strong> is available on YouTube.
                   </p>
                   <a
                     href={directYouTubeUrl}
@@ -691,7 +725,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                 style={{ flex: 1, padding: '12px 24px', background: '#ff2e54', color: 'white', border: 'none', borderRadius: '8px', cursor: 'pointer', fontSize: '1.1rem', fontWeight: 'bold' }}
                 onClick={() => {
                   setShowAgeGate(false);
-                  setTrailerOpen(true);
+                  resolveAndPlayTrailer(activeMovie);
                 }}
               >
                 Yes, I am 18+
