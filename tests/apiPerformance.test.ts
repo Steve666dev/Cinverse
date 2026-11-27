@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { enrichMoviesWithLiveImdb, fetchTMDBMovieById, fetchTrailerVideoId, loadStaticImdbCache } from '../src/data/api';
+import { enrichMoviesWithLiveImdb, fetchTMDBMovieById, fetchTrailerVideoId, loadStaticImdbCache, parseTMDBDiscoverMovie, MOVIE_METADATA_UPDATED_EVENT } from '../src/data/api';
+import { formatDisplayRating, getImdbUrl } from '../src/utils/imdb';
 import type { Movie } from '../src/types';
 
 function makeStubMovie(id: number, title: string, year = 2026): Movie {
@@ -190,8 +191,81 @@ describe('Client API latency, coalescing, and rating consistency', () => {
     expect(v1).toBe('n9xhJrPXop4');
     expect(v2).toBe('n9xhJrPXop4');
   });
+
+  it('resolves IMDb rating and real runtime via TMDB external_ids + /api/imdb-rating batch when OMDb title lookup misses', async () => {
+    vi.resetModules();
+    vi.stubGlobal('fetch', vi.fn(async (url: string | URL | Request) => {
+      const u = String(url);
+      if (u.startsWith('/api/movies')) {
+        return new Response(JSON.stringify({ ok: true, movies: [] }), { status: 200 });
+      }
+      if (u.includes('imdb_ratings_live.json')) {
+        return new Response(JSON.stringify({}), { status: 200 });
+      }
+      if (u.startsWith('/api/omdb')) {
+        return new Response(JSON.stringify({ Response: 'False', Error: 'Movie not found!' }), { status: 200 });
+      }
+      if (u.includes('/api/tmdb/movie/991122')) {
+        return new Response(JSON.stringify({
+          id: 991122,
+          title: 'Ranabaali',
+          release_date: '2026-09-18',
+          vote_average: 5.7,
+          runtime: 179,
+          external_ids: { imdb_id: 'tt9911220' },
+          credits: { crew: [{ job: 'Director', name: 'Rahul Sankrityayan' }], cast: [] },
+          videos: { results: [] }
+        }), { status: 200 });
+      }
+      if (u.startsWith('/api/imdb-rating?ids=tt9911220')) {
+        return new Response(JSON.stringify({
+          ok: true,
+          ratings: {
+            tt9911220: {
+              imdbId: 'tt9911220',
+              rating: '7.0',
+              votes: '6.4K votes',
+              numericRating: 7.0
+            }
+          }
+        }), { status: 200 });
+      }
+      throw new Error(`Unexpected URL: ${u}`);
+    }));
+
+    const freshApi = await import('../src/data/api');
+    const card = freshApi.parseTMDBDiscoverMovie({
+      id: 991122,
+      title: 'Ranabaali',
+      release_date: '2026-09-18',
+      vote_average: 5.7,
+      genre_ids: [36],
+      poster_path: '/ranabaali.jpg'
+    }, 0);
+    // Discover items must not invent a fake 120m runtime before real details resolve
+    expect(card.runtime).toBe(0);
+    expect(card.tmdbId).toBe(991122);
+
+    await freshApi.enrichMoviesWithLiveImdb([card]);
+    expect(card.imdbId).toBe('tt9911220');
+    expect(card.imdbRating).toBe('7.0');
+    expect(card.imdbVotes).toBe('6.4K votes');
+    expect(card.r).toBe(7.0);
+    expect(card.runtime).toBe(179);
+  });
+
+  it('builds safe IMDb platform URLs and formats card/modal ratings consistently', () => {
+    expect(getImdbUrl('tt27988879', 'Ramayana', 2026)).toBe('https://www.imdb.com/title/tt27988879/');
+    expect(getImdbUrl(undefined, 'Ranabaali', 2026)).toBe('https://www.imdb.com/find/?q=Ranabaali%202026&s=tt');
+    expect(getImdbUrl(undefined, 'Unknown', 2026, 'https://www.imdb.com/title/undefined/')).toBe('https://www.imdb.com/find/?q=Unknown%202026&s=tt');
+    expect(formatDisplayRating('7')).toBe('7.0');
+    expect(formatDisplayRating('N/A', 5.7)).toBe('5.7');
+    expect(formatDisplayRating('8.2', 5.7)).toBe('8.2');
+  });
 });
 
 // Keep unused imports tree-shaken cleanly
 void loadStaticImdbCache;
 void enrichMoviesWithLiveImdb;
+void parseTMDBDiscoverMovie;
+void MOVIE_METADATA_UPDATED_EVENT;

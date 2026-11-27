@@ -122,7 +122,7 @@ export default async function handler(req, res) {
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
   }
 
-  if (!(await applyRateLimit(req, res, { name: 'imdb-rating', max: 60, windowMs: 60_000 }))) {
+  if (!(await applyRateLimit(req, res, { name: 'imdb-rating', max: 120, windowMs: 60_000 }))) {
     return;
   }
 

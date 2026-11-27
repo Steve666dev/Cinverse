@@ -313,6 +313,149 @@ const formatImdbRatingValue = (raw?: string | number): { rating: string; numeric
   return { rating: num.toFixed(1), numericRating: num };
 };
 
+export const MOVIE_METADATA_UPDATED_EVENT = 'movie_metadata_updated';
+
+export interface MovieMetadataPatch {
+  id?: number;
+  tmdbId?: number;
+  imdbId?: string;
+  imdbRating?: string;
+  imdbVotes?: string;
+  r?: number;
+  runtime?: number;
+  dir?: string;
+  tagline?: string;
+  blurb?: string;
+  reviews?: Review[];
+  castMembers?: CastMember[];
+  cast?: string;
+  watchProviders?: WatchProvider[];
+  watchUrl?: string;
+  trailerUrl?: string;
+  trailerYoutubeId?: string;
+}
+
+const patchListEntries = (list: Movie[], detail: MovieMetadataPatch): { list: Movie[]; changed: boolean } => {
+  let changed = false;
+  const next = list.map((m) => {
+    const matchesTmdb = typeof detail.tmdbId === 'number' && detail.tmdbId > 0 && (m.id === detail.tmdbId || m.tmdbId === detail.tmdbId);
+    const matchesId = typeof detail.id === 'number' && detail.id > 0 && m.id === detail.id;
+    const matchesImdb = Boolean(detail.imdbId && m.imdbId === detail.imdbId);
+    if (!matchesTmdb && !matchesId && !matchesImdb) return m;
+
+    const updated: Movie = { ...m };
+    let itemChanged = false;
+    if (detail.tmdbId && !updated.tmdbId) { updated.tmdbId = detail.tmdbId; itemChanged = true; }
+    if (detail.imdbId && updated.imdbId !== detail.imdbId) { updated.imdbId = detail.imdbId; itemChanged = true; }
+    if (detail.imdbRating && detail.imdbRating !== 'N/A' && updated.imdbRating !== detail.imdbRating) {
+      updated.imdbRating = detail.imdbRating;
+      itemChanged = true;
+    }
+    if (detail.imdbVotes && updated.imdbVotes !== detail.imdbVotes) {
+      updated.imdbVotes = detail.imdbVotes;
+      itemChanged = true;
+    }
+    if (typeof detail.r === 'number' && detail.r > 0 && updated.r !== detail.r) {
+      updated.r = detail.r;
+      itemChanged = true;
+    }
+    if (typeof detail.runtime === 'number' && detail.runtime > 0 && updated.runtime !== detail.runtime) {
+      updated.runtime = detail.runtime;
+      itemChanged = true;
+    }
+    if (detail.dir && detail.dir !== 'Unknown' && (!updated.dir || updated.dir === 'Unknown')) {
+      updated.dir = detail.dir;
+      itemChanged = true;
+    }
+    if (detail.tagline && detail.tagline !== updated.tagline) { updated.tagline = detail.tagline; itemChanged = true; }
+    if (detail.blurb && detail.blurb.length > (updated.blurb?.length || 0)) { updated.blurb = detail.blurb; itemChanged = true; }
+    if (detail.castMembers?.length && !updated.castMembers?.length) {
+      updated.castMembers = detail.castMembers;
+      updated.cast = detail.cast || detail.castMembers.map((c) => c.name).join(', ');
+      itemChanged = true;
+    }
+    if (detail.watchProviders?.length && !updated.watchProviders?.length) {
+      updated.watchProviders = detail.watchProviders;
+      if (detail.watchUrl) updated.watchUrl = detail.watchUrl;
+      itemChanged = true;
+    }
+    if (detail.trailerUrl && !updated.trailerUrl) { updated.trailerUrl = detail.trailerUrl; itemChanged = true; }
+    if (detail.trailerYoutubeId && !updated.trailerYoutubeId) { updated.trailerYoutubeId = detail.trailerYoutubeId; itemChanged = true; }
+    if (detail.reviews?.length && !updated.reviews?.length) { updated.reviews = detail.reviews; itemChanged = true; }
+
+    if (!itemChanged) return m;
+    changed = true;
+    return updated;
+  });
+  return { list: changed ? next : list, changed };
+};
+
+const patchSessionStorageLists = (detail: MovieMetadataPatch): void => {
+  try {
+    if (typeof sessionStorage === 'undefined') return;
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const k = sessionStorage.key(i);
+      if (!k || !k.endsWith(`_${CACHE_VERSION}`)) continue;
+      const raw = sessionStorage.getItem(k);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed) || parsed.length === 0) continue;
+      const { list, changed } = patchListEntries(parsed as Movie[], detail);
+      if (changed) {
+        sessionStorage.setItem(k, JSON.stringify(list));
+      }
+    }
+  } catch {
+    // Non-fatal storage update
+  }
+};
+
+export const broadcastMovieMetadataUpdate = (patch: MovieMetadataPatch): void => {
+  if (!patch) return;
+
+  // Keep TMDB detail sessionCache in sync so re-opening the modal shows updated live IMDb immediately
+  const candidateTmdbId = patch.tmdbId ?? (patch.id && patch.id > 0 ? patch.id : undefined);
+  if (candidateTmdbId) {
+    const tmdbCached = sessionCache.get(`tmdb_${candidateTmdbId}`);
+    if (tmdbCached) {
+      const { list, changed } = patchListEntries([tmdbCached], patch);
+      if (changed) sessionCache.set(`tmdb_${candidateTmdbId}`, list[0]);
+    }
+  }
+  if (patch.imdbId) {
+    const omdbCached = sessionCache.get(`omdb_${patch.imdbId}`);
+    if (omdbCached) {
+      const { list, changed } = patchListEntries([omdbCached], patch);
+      if (changed) sessionCache.set(`omdb_${patch.imdbId}`, list[0]);
+    }
+  }
+
+  patchSessionStorageLists(patch);
+
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(MOVIE_METADATA_UPDATED_EVENT, { detail: patch }));
+    if (patch.imdbId && patch.imdbRating) {
+      window.dispatchEvent(new CustomEvent('imdb_rating_updated', {
+        detail: {
+          imdbId: patch.imdbId,
+          rating: patch.imdbRating,
+          votes: patch.imdbVotes,
+          numericRating: patch.r,
+          tmdbId: candidateTmdbId,
+          runtime: patch.runtime
+        }
+      }));
+    }
+  }
+};
+
+export const hasFreshLiveImdb = (imdbId?: string): boolean => {
+  if (!imdbId) return false;
+  const entry = memoryImdbIdMap.get(imdbId);
+  if (!entry || entry.isFallback || !entry.rating) return false;
+  return Date.now() - (entry.updatedAt || 0) < 120_000;
+};
+
 export const fetchLiveImdbRatingForMovie = async (
   imdbId: string,
   forceFresh = false
@@ -340,7 +483,14 @@ export const fetchLiveImdbRatingForMovie = async (
             votes: data.votes as string | undefined,
             numericRating: formatted.numericRating
           };
-          syncImdbEntryInMemory({ ...result, rating: formatted.rating, numericRating: formatted.numericRating, imdbId, updatedAt: Date.now() }, undefined, undefined, !data.fallback);
+          syncImdbEntryInMemory({
+            ...result,
+            rating: formatted.rating,
+            numericRating: formatted.numericRating,
+            imdbId,
+            updatedAt: Date.now(),
+            isFallback: Boolean(data.fallback)
+          }, undefined, undefined, true);
           return result;
         }
       }
@@ -361,7 +511,16 @@ export const fetchLiveImdbRatingForMovie = async (
             votes,
             numericRating: formatted.numericRating
           };
-          syncImdbEntryInMemory({ ...result, rating: formatted.rating, numericRating: formatted.numericRating, imdbId, updatedAt: Date.now() }, undefined, undefined, true);
+          syncImdbEntryInMemory({
+            ...result,
+            rating: formatted.rating,
+            numericRating: formatted.numericRating,
+            runtime: parseRuntime(oData.Runtime) || undefined,
+            dir: (oData.Director && oData.Director !== 'N/A') ? oData.Director : undefined,
+            imdbId,
+            updatedAt: Date.now(),
+            isFallback: false
+          }, undefined, undefined, true);
           return result;
         }
       }
@@ -660,9 +819,19 @@ export const fetchMovieById = async (imdbId: string, index: number): Promise<Mov
 };
 
 // ─── Fetch a single TMDB movie by its native TMDB ID (used in search & modal enrichment) ─────────
-export const fetchTMDBMovieById = async (tmdbId: number | string, index: number = 0): Promise<Movie | null> => {
+export const fetchTMDBMovieById = async (
+  tmdbId: number | string,
+  index: number = 0,
+  options?: { skipBackgroundImdb?: boolean }
+): Promise<Movie | null> => {
   const cacheKey = `tmdb_${tmdbId}`;
-  if (sessionCache.has(cacheKey)) return sessionCache.get(cacheKey) ?? null;
+  if (sessionCache.has(cacheKey)) {
+    const cached = sessionCache.get(cacheKey) ?? null;
+    if (cached?.imdbId && !options?.skipBackgroundImdb && !hasFreshLiveImdb(cached.imdbId)) {
+      fetchLiveImdbRatingForMovie(cached.imdbId, false).catch(() => {});
+    }
+    return cached;
+  }
   const pending = inFlightMovieCache.get(cacheKey);
   if (pending) return pending;
 
@@ -695,7 +864,41 @@ export const fetchTMDBMovieById = async (tmdbId: number | string, index: number 
       const movie = parseTMDb(data, index);
       if (!movie) { sessionCache.set(cacheKey, null); return null; }
 
+      if (movie.imdbId) {
+        indexTmdbIdForImdbId(movie.imdbId, movie.tmdbId ?? resolvedId);
+        const cachedImdb = memoryImdbIdMap.get(movie.imdbId);
+        if (cachedImdb && cachedImdb.numericRating > 0 && cachedImdb.rating) {
+          movie.imdbRating = cachedImdb.rating;
+          if (cachedImdb.votes) movie.imdbVotes = cachedImdb.votes;
+          movie.r = cachedImdb.numericRating;
+        }
+      }
+
       sessionCache.set(cacheKey, movie);
+
+      broadcastMovieMetadataUpdate({
+        id: movie.id,
+        tmdbId: movie.tmdbId ?? resolvedId,
+        imdbId: movie.imdbId,
+        imdbRating: movie.imdbRating,
+        imdbVotes: movie.imdbVotes,
+        r: movie.imdbRating ? movie.r : undefined,
+        runtime: movie.runtime > 0 ? movie.runtime : undefined,
+        dir: movie.dir && movie.dir !== 'Unknown' ? movie.dir : undefined,
+        tagline: movie.tagline,
+        blurb: movie.blurb,
+        castMembers: movie.castMembers,
+        cast: movie.cast,
+        watchProviders: movie.watchProviders,
+        watchUrl: movie.watchUrl,
+        trailerUrl: movie.trailerUrl,
+        reviews: movie.reviews
+      });
+
+      if (movie.imdbId && !options?.skipBackgroundImdb && !hasFreshLiveImdb(movie.imdbId)) {
+        fetchLiveImdbRatingForMovie(movie.imdbId, false).catch(() => {});
+      }
+
       return movie;
     } catch (err) {
       console.warn('[api] fetchTMDBMovieById error:', err);
@@ -757,6 +960,7 @@ export const fetchActorFilmography = async (actorIdOrName: number | string): Pro
 
       return {
         id: m.id || Date.now() + idx,
+        tmdbId: typeof m.id === 'number' ? m.id : undefined,
         t: m.title || 'Untitled',
         y: year,
         g: genre,
@@ -772,6 +976,10 @@ export const fetchActorFilmography = async (actorIdOrName: number | string): Pro
         reviews: [],
       };
     });
+
+    if (movies.length > 0) {
+      await enrichMoviesWithLiveImdb(movies.slice(0, 16)).catch(() => {});
+    }
 
     return {
       id: personId,
@@ -790,7 +998,7 @@ export const fetchActorFilmography = async (actorIdOrName: number | string): Pro
 };
 
 // ─── sessionStorage catalog cache (cleared on version bump) ──────────────────
-const CACHE_VERSION = 'v10_synced_imdb';
+const CACHE_VERSION = 'v11_unified_imdb_runtime';
 let hasCleanedStaleSessionCache = false;
 
 interface LiveImdbEntry {
@@ -798,13 +1006,18 @@ interface LiveImdbEntry {
   votes?: string;
   numericRating: number;
   imdbId?: string;
+  tmdbId?: number;
+  runtime?: number;
+  dir?: string;
   updatedAt?: number;
   isFallback?: boolean;
 }
 
 const memoryImdbTitleMap = new Map<string, LiveImdbEntry>();
 const memoryImdbIdMap = new Map<string, LiveImdbEntry>();
+const memoryTmdbIdMap = new Map<number, LiveImdbEntry>();
 const memoryImdbIdToTitleKeys = new Map<string, Set<string>>();
+const memoryImdbIdToTmdbIds = new Map<string, Set<number>>();
 const inFlightTitleLookups = new Map<string, Promise<void>>();
 const inFlightImdbById = new Map<string, Promise<{ rating?: string; votes?: string; numericRating?: number } | null>>();
 let isLiveCacheLoaded = false;
@@ -820,18 +1033,38 @@ function indexTitleKeyForId(imdbId: string | undefined, key: string) {
   keys.add(key);
 }
 
+function indexTmdbIdForImdbId(imdbId: string | undefined, tmdbId: number | undefined) {
+  if (!imdbId || !tmdbId || tmdbId <= 0) return;
+  let ids = memoryImdbIdToTmdbIds.get(imdbId);
+  if (!ids) {
+    ids = new Set<number>();
+    memoryImdbIdToTmdbIds.set(imdbId, ids);
+  }
+  ids.add(tmdbId);
+}
+
 function syncImdbEntryInMemory(
   entry: LiveImdbEntry,
   cleanTitle?: string,
   year?: number | string,
   broadcast = false
 ) {
+  if (entry.tmdbId && entry.tmdbId > 0) {
+    memoryTmdbIdMap.set(entry.tmdbId, entry);
+    if (entry.imdbId) indexTmdbIdForImdbId(entry.imdbId, entry.tmdbId);
+  }
   if (entry.imdbId) {
     memoryImdbIdMap.set(entry.imdbId, entry);
     const knownKeys = memoryImdbIdToTitleKeys.get(entry.imdbId);
     if (knownKeys) {
       for (const k of knownKeys) {
         memoryImdbTitleMap.set(k, entry);
+      }
+    }
+    const knownTmdbIds = memoryImdbIdToTmdbIds.get(entry.imdbId);
+    if (knownTmdbIds) {
+      for (const tid of knownTmdbIds) {
+        memoryTmdbIdMap.set(tid, entry);
       }
     }
   }
@@ -845,8 +1078,31 @@ function syncImdbEntryInMemory(
       indexTitleKeyForId(entry.imdbId, qualifiedKey);
     }
   }
-  if (broadcast && typeof window !== 'undefined' && entry.imdbId) {
-    window.dispatchEvent(new CustomEvent('imdb_rating_updated', { detail: entry }));
+  if (broadcast && entry.imdbId) {
+    const linkedTmdbIds = memoryImdbIdToTmdbIds.get(entry.imdbId);
+    if (linkedTmdbIds && linkedTmdbIds.size > 0) {
+      for (const tid of linkedTmdbIds) {
+        broadcastMovieMetadataUpdate({
+          tmdbId: tid,
+          imdbId: entry.imdbId,
+          imdbRating: entry.rating,
+          imdbVotes: entry.votes,
+          r: entry.numericRating,
+          runtime: entry.runtime,
+          dir: entry.dir
+        });
+      }
+    } else {
+      broadcastMovieMetadataUpdate({
+        tmdbId: entry.tmdbId,
+        imdbId: entry.imdbId,
+        imdbRating: entry.rating,
+        imdbVotes: entry.votes,
+        r: entry.numericRating,
+        runtime: entry.runtime,
+        dir: entry.dir
+      });
+    }
   }
 }
 
@@ -868,6 +1124,8 @@ export const loadStaticImdbCache = async (): Promise<void> => {
         if (Array.isArray(data?.movies)) {
           for (const m of data.movies) {
             const formatted = formatImdbRatingValue(m.rating ?? m.imdbRating);
+            const parsedRuntime = typeof m.runtime === 'number' ? m.runtime : parseRuntime(m.runtime);
+            const tmdbIdNum = typeof m.tmdbId === 'number' && m.tmdbId > 0 ? m.tmdbId : undefined;
             if (m.title && formatted) {
               const cleanTitle = m.title.toLowerCase().replace(/[^a-z0-9]/g, '');
               const entry: LiveImdbEntry = {
@@ -875,6 +1133,9 @@ export const loadStaticImdbCache = async (): Promise<void> => {
                 votes: m.imdbVotes,
                 numericRating: formatted.numericRating,
                 imdbId: m.imdbId,
+                tmdbId: tmdbIdNum,
+                runtime: parsedRuntime > 0 ? parsedRuntime : undefined,
+                dir: m.director && m.director !== 'Unknown' ? m.director : undefined,
                 updatedAt: Number.isFinite(dailyFetchedMs) ? dailyFetchedMs : 0,
                 isFallback: dailyIsFallback
               };
@@ -904,6 +1165,9 @@ export const loadStaticImdbCache = async (): Promise<void> => {
                   votes: val.votes,
                   numericRating: formatted.numericRating,
                   imdbId: id,
+                  tmdbId: existing?.tmdbId,
+                  runtime: existing?.runtime,
+                  dir: existing?.dir,
                   updatedAt: valUpdated,
                   isFallback: true
                 };
@@ -924,6 +1188,44 @@ export const loadStaticImdbCache = async (): Promise<void> => {
   return liveCachePromise;
 };
 
+async function fetchBatchImdbRatings(imdbIds: string[]): Promise<void> {
+  const uniqueIds = Array.from(new Set(
+    imdbIds.filter((id) => /^tt\d{7,10}$/.test(id) && !hasFreshLiveImdb(id))
+  ));
+  if (uniqueIds.length === 0) return;
+
+  for (let i = 0; i < uniqueIds.length; i += 30) {
+    const chunk = uniqueIds.slice(i, i + 30);
+    try {
+      const res = await fetch(`/api/imdb-rating?ids=${encodeURIComponent(chunk.join(','))}`, {
+        cache: 'no-store',
+        signal: AbortSignal.timeout(5000)
+      }).catch(() => null);
+      if (!res || !res.ok) continue;
+      const data = await res.json().catch(() => null);
+      const ratings = data?.ok && data?.ratings && typeof data.ratings === 'object' ? data.ratings : null;
+      if (!ratings) continue;
+
+      const now = Date.now();
+      for (const [id, rawVal] of Object.entries(ratings as Record<string, Partial<LiveImdbEntry & { fallback?: boolean }>>)) {
+        const formatted = formatImdbRatingValue(rawVal?.numericRating ?? rawVal?.rating);
+        if (rawVal && formatted) {
+          syncImdbEntryInMemory({
+            rating: formatted.rating,
+            votes: rawVal.votes,
+            numericRating: formatted.numericRating,
+            imdbId: id,
+            updatedAt: now,
+            isFallback: Boolean(rawVal.fallback)
+          }, undefined, undefined, false);
+        }
+      }
+    } catch (err) {
+      console.warn('[api] Batch IMDb lookup failed:', err);
+    }
+  }
+}
+
 export const enrichMoviesWithLiveImdb = async (movies: Movie[]): Promise<Movie[]> => {
   if (!movies || movies.length === 0) return movies;
   await loadStaticImdbCache();
@@ -933,15 +1235,22 @@ export const enrichMoviesWithLiveImdb = async (movies: Movie[]): Promise<Movie[]
     if (entry.votes) m.imdbVotes = entry.votes;
     m.r = entry.numericRating;
     if (!m.imdbId && entry.imdbId) m.imdbId = entry.imdbId;
+    if (!m.tmdbId && entry.tmdbId) m.tmdbId = entry.tmdbId;
+    if ((!m.runtime || m.runtime <= 0) && entry.runtime && entry.runtime > 0) m.runtime = entry.runtime;
+    if ((!m.dir || m.dir === 'Unknown') && entry.dir) m.dir = entry.dir;
   };
 
   const pendingLookups: Promise<void>[] = [];
 
   for (const m of movies) {
     if (!m) continue;
-    // 1. Direct id match
+    // 1. Direct IMDb / TMDB id match
     if (m.imdbId && memoryImdbIdMap.has(m.imdbId)) {
       copyEntryToMovie(m, memoryImdbIdMap.get(m.imdbId)!);
+      continue;
+    }
+    if (m.tmdbId && memoryTmdbIdMap.has(m.tmdbId)) {
+      copyEntryToMovie(m, memoryTmdbIdMap.get(m.tmdbId)!);
       continue;
     }
 
@@ -961,11 +1270,14 @@ export const enrichMoviesWithLiveImdb = async (movies: Movie[]): Promise<Movie[]
     if (!lookupPromise) {
       lookupPromise = (async () => {
         try {
-          const queryTitle = m.t.replace(/[:\-–—].*$/, '').trim() || m.t;
-          const res = await fetch(omdbProxyUrl({ t: queryTitle, y: m.y || undefined }), {
-            signal: AbortSignal.timeout(4000)
-          }).catch(() => null);
-          if (res && res.ok) {
+          const exactTitle = m.t.trim();
+          const baseTitle = exactTitle.replace(/[:\-–—].*$/, '').trim();
+          const candidates = baseTitle && baseTitle !== exactTitle ? [exactTitle, baseTitle] : [exactTitle];
+          for (const candidateTitle of candidates) {
+            const res = await fetch(omdbProxyUrl({ t: candidateTitle, y: m.y || undefined }), {
+              signal: AbortSignal.timeout(4000)
+            }).catch(() => null);
+            if (!res || !res.ok) break;
             const data = await res.json().catch(() => null);
             const formatted = formatImdbRatingValue(data?.imdbRating);
             if (data && data.Response !== 'False' && formatted) {
@@ -975,9 +1287,13 @@ export const enrichMoviesWithLiveImdb = async (movies: Movie[]): Promise<Movie[]
                 votes,
                 numericRating: formatted.numericRating,
                 imdbId: data.imdbID,
-                updatedAt: Date.now()
+                runtime: parseRuntime(data.Runtime) || undefined,
+                dir: (data.Director && data.Director !== 'N/A') ? data.Director : undefined,
+                updatedAt: Date.now(),
+                isFallback: false
               };
               syncImdbEntryInMemory(entry, cleanTitle, m.y);
+              break;
             }
           }
         } catch (err) {
@@ -999,6 +1315,63 @@ export const enrichMoviesWithLiveImdb = async (movies: Movie[]): Promise<Movie[]
 
   if (pendingLookups.length > 0) {
     await Promise.allSettled(pendingLookups);
+  }
+
+  // 4. For TMDB-backed items where OMDb title lookup missed, resolve IMDb ID + real runtime from TMDB & batch /api/imdb-rating
+  const tmdbMisses = movies.filter(
+    (m) => m && !(m.imdbRating && m.imdbRating !== 'N/A') && typeof m.tmdbId === 'number' && m.tmdbId > 0
+  );
+  if (tmdbMisses.length > 0) {
+    const uniqueTmdbIds = Array.from(new Set(tmdbMisses.map((m) => m.tmdbId!)));
+    const resolvedDetails = new Map<number, Movie>();
+    let cursor = 0;
+    const workers = Array.from({ length: Math.min(4, uniqueTmdbIds.length) }, async () => {
+      while (cursor < uniqueTmdbIds.length) {
+        const tid = uniqueTmdbIds[cursor++];
+        const full = await fetchTMDBMovieById(tid, 0, { skipBackgroundImdb: true }).catch(() => null);
+        if (full) resolvedDetails.set(tid, full);
+      }
+    });
+    await Promise.allSettled(workers);
+
+    const missingImdbIds: string[] = [];
+    for (const m of tmdbMisses) {
+      const full = resolvedDetails.get(m.tmdbId!);
+      if (!full) continue;
+      if (full.imdbId && !m.imdbId) m.imdbId = full.imdbId;
+      if (full.runtime > 0 && (!m.runtime || m.runtime <= 0)) m.runtime = full.runtime;
+      if (full.dir && full.dir !== 'Unknown' && (!m.dir || m.dir === 'Unknown')) m.dir = full.dir;
+      if (full.tagline && full.tagline !== m.tagline) m.tagline = full.tagline;
+      if (full.blurb && full.blurb.length > (m.blurb?.length || 0)) m.blurb = full.blurb;
+      if (full.castMembers?.length && !m.castMembers?.length) {
+        m.castMembers = full.castMembers;
+        m.cast = full.cast;
+      }
+      if (full.watchProviders?.length && !m.watchProviders?.length) {
+        m.watchProviders = full.watchProviders;
+        if (full.watchUrl) m.watchUrl = full.watchUrl;
+      }
+      if (full.trailerUrl && !m.trailerUrl) m.trailerUrl = full.trailerUrl;
+      if (full.reviews?.length && !m.reviews?.length) m.reviews = full.reviews;
+
+      if (m.imdbId && memoryImdbIdMap.has(m.imdbId)) {
+        copyEntryToMovie(m, memoryImdbIdMap.get(m.imdbId)!);
+      } else if (m.imdbId && /^tt\d{7,10}$/.test(m.imdbId)) {
+        missingImdbIds.push(m.imdbId);
+      }
+    }
+
+    if (missingImdbIds.length > 0) {
+      await fetchBatchImdbRatings(missingImdbIds);
+      for (const m of tmdbMisses) {
+        if (m.imdbId && memoryImdbIdMap.has(m.imdbId)) {
+          const entry = memoryImdbIdMap.get(m.imdbId)!;
+          const cleanTitle = (m.t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+          syncImdbEntryInMemory({ ...entry, tmdbId: m.tmdbId, runtime: m.runtime > 0 ? m.runtime : entry.runtime }, cleanTitle, m.y);
+          copyEntryToMovie(m, entry);
+        }
+      }
+    }
   }
 
   return movies;
@@ -1062,12 +1435,13 @@ export const parseTMDBDiscoverMovie = (m: TmdbMovieDetail, index: number): Movie
   const { providers, watchUrl } = generateWatchProviders(m.title || '');
   return {
     id: m.id || Date.now() + index,
+    tmdbId: typeof m.id === 'number' ? m.id : undefined,
     t: m.title || 'Untitled',
     y: year,
     g: genre,
     genre_ids: m.genre_ids || [],
     r: rating,
-    runtime: m.runtime || 120,
+    runtime: m.runtime || 0,
     dir: (m.director || m.dir || '').trim(),
     tagline: m.tagline || `${genre}${year ? ` · ${year}` : ''}`,
     blurb: (m.overview && typeof m.overview === 'string') ? m.overview.trim() : '',

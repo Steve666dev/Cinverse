@@ -3,6 +3,7 @@ import type { Movie } from '../types';
 import { useWatchlist } from '../context/watchlistStore';
 import { BookmarkIcon } from './BookmarkIcon';
 import { fetchTMDBMovieById } from '../data/api';
+import { formatDisplayRating } from '../utils/imdb';
 import './MovieCard.css';
 
 interface MovieCardProps {
@@ -224,13 +225,10 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
         {/* Top Badges */}
         <div className="poster-top-bar">
           {movie.y > 0 && <span className="poster-year-badge">{movie.y}</span>}
-          {((movie.imdbRating && movie.imdbRating !== 'N/A') || (typeof movie.r === 'number' && movie.r > 0)) && (
-            <span className="poster-rating-badge">
-              ★ {movie.imdbRating && movie.imdbRating !== 'N/A'
-                ? (parseFloat(movie.imdbRating) > 0 ? parseFloat(movie.imdbRating).toFixed(1) : movie.imdbRating)
-                : (typeof movie.r === 'number' ? movie.r.toFixed(1) : '')}
-            </span>
-          )}
+          {(() => {
+            const badgeRating = formatDisplayRating(movie.imdbRating, movie.r);
+            return badgeRating ? <span className="poster-rating-badge">★ {badgeRating}</span> : null;
+          })()}
         </div>
 
         {/* Bottom Details Block */}

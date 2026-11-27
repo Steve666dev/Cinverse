@@ -12,7 +12,8 @@ import {
   computeReleaseStatus,
   isInDisplayWindow
 } from '../utils/releaseStatus';
-import { fetchLiveImdbRatingForMovie, fetchTrailerVideoId } from '../data/api';
+import { fetchLiveImdbRatingForMovie, fetchTrailerVideoId, MOVIE_METADATA_UPDATED_EVENT, type MovieMetadataPatch } from '../data/api';
+import { formatDisplayRating, getImdbUrl } from '../utils/imdb';
 import { A24TrailerLightbox } from './A24TrailerLightbox';
 import { ChevronLeft, ChevronRight, Play, Info, List, ExternalLink } from 'lucide-react';
 
@@ -645,6 +646,34 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       isCancelled = true;
     };
   }, [activeFilmId, activeImdbId, activeFilmHasRating]);
+
+  // Keep hero discs aligned when a modal or card resolves live IMDb metadata
+  useEffect(() => {
+    const handleMetadataUpdate = (evt: Event) => {
+      const detail = (evt as CustomEvent<MovieMetadataPatch>).detail;
+      if (!detail || !detail.imdbRating) return;
+      setFilms((prev) => {
+        let changed = false;
+        const next = prev.map((f) => {
+          const matchImdb = Boolean(detail.imdbId && f.imdbId === detail.imdbId);
+          const matchTmdb = Boolean(detail.tmdbId && f.tmdbId === detail.tmdbId);
+          if (!matchImdb && !matchTmdb) return f;
+          const nextVotes = detail.imdbVotes || f.imdbVotes;
+          const nextNum = detail.r || f.rating;
+          if (f.imdbRating === detail.imdbRating && f.imdbVotes === nextVotes && f.rating === nextNum) return f;
+          changed = true;
+          return { ...f, imdbRating: detail.imdbRating, imdbVotes: nextVotes, rating: nextNum };
+        });
+        if (!changed) return prev;
+        filmsSignatureRef.current = next
+          .map((f) => `${f.id}:${f.releaseDate}:${f.status}:${f.imdbRating || ''}:${f.imdbVotes || ''}`)
+          .join('|');
+        return next;
+      });
+    };
+    window.addEventListener(MOVIE_METADATA_UPDATED_EVENT, handleMetadataUpdate);
+    return () => window.removeEventListener(MOVIE_METADATA_UPDATED_EVENT, handleMetadataUpdate);
+  }, []);
 
   // Pre-warm official trailer for active film in background using valid numeric tmdbId or imdbId (never pass tt... as tmdbId)
   useEffect(() => {
@@ -1551,10 +1580,19 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
                 <div className="a24-info-panel">
                   <span className="a24-subheading-xs">IMDB RATING</span>
                   <p className="a24-paragraph-m" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                    <span style={{ background: '#f5c518', color: '#000000', fontSize: '0.65rem', fontWeight: 900, padding: '2px 6px', borderRadius: '3px', letterSpacing: '0.04em' }}>IMDb</span>
-                    {activeFilm.imdbRating && activeFilm.imdbRating !== 'N/A' ? (
+                    <a
+                      href={getImdbUrl(activeFilm.imdbId, activeFilm.title, activeFilm.year, activeFilm.imdbUrl)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ background: '#f5c518', color: '#000000', fontSize: '0.65rem', fontWeight: 900, padding: '2px 6px', borderRadius: '3px', letterSpacing: '0.04em', textDecoration: 'none', cursor: 'pointer' }}
+                      title={`View ${activeFilm.title} on IMDb`}
+                      aria-label={`View ${activeFilm.title} on IMDb`}
+                    >
+                      IMDb
+                    </a>
+                    {formatDisplayRating(activeFilm.imdbRating) ? (
                       <>
-                        <span style={{ color: '#f5c518', fontWeight: 800 }}>★ {activeFilm.imdbRating}/10</span>
+                        <span style={{ color: '#f5c518', fontWeight: 800 }}>★ {formatDisplayRating(activeFilm.imdbRating)}/10</span>
                         {activeFilm.imdbVotes && <span style={{ color: '#888', fontSize: '0.75rem' }}>({String(activeFilm.imdbVotes).replace(/\s*votes$/i, '')})</span>}
                       </>
                     ) : (
@@ -1624,11 +1662,11 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
                 </button>
 
                 <a
-                  href={activeFilm.imdbUrl || `https://www.imdb.com/title/${activeFilm.imdbId}/`}
+                  href={getImdbUrl(activeFilm.imdbId, activeFilm.title, activeFilm.year, activeFilm.imdbUrl)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="a24-btn-imdb"
-                  title="View Upcoming Release on IMDb"
+                  title="View Release on IMDb"
                 >
                   <ExternalLink size={13} />
                   <span>VIEW ON IMDB</span>
@@ -1705,8 +1743,8 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
                     {film.releaseDate}
                   </span>
                 )}
-                {film.imdbRating && film.imdbRating !== 'N/A' ? (
-                  <span>★ {film.imdbRating}</span>
+                {formatDisplayRating(film.imdbRating) ? (
+                  <span>★ {formatDisplayRating(film.imdbRating)}</span>
                 ) : (
                   <span style={{ color: '#888', fontWeight: 500 }}>Unrated</span>
                 )}

@@ -5,7 +5,8 @@ import { useWatchlist } from '../context/watchlistStore';
 import { ScrollProgress } from '@/components/core/scroll-progress';
 import { GlowEffect } from '@/components/core/glow-effect';
 import { TextShimmerWave } from '@/components/core/text-shimmer-wave';
-import { fetchTMDBMovieById, fetchLiveImdbRatingForMovie, fetchTrailerVideoId } from '../data/api';
+import { fetchTMDBMovieById, fetchLiveImdbRatingForMovie, fetchTrailerVideoId, broadcastMovieMetadataUpdate, hasFreshLiveImdb } from '../data/api';
+import { formatDisplayRating, getImdbUrl } from '../utils/imdb';
 import './MovieModal.css';
 import { recordTaste } from '../utils/tasteTracker';
 import { BookmarkIcon } from './BookmarkIcon';
@@ -113,11 +114,17 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
       fetchLiveImdbRatingForMovie(targetImdbId, false)
         .then((live) => {
           if (!isCancelled && live && live.rating) {
-            mergePatch({
+            const patch: Partial<Movie> = {
               imdbId: targetImdbId,
               imdbRating: live.rating,
               ...(live.votes ? { imdbVotes: live.votes } : {}),
               ...(live.numericRating ? { r: live.numericRating } : {})
+            };
+            mergePatch(patch);
+            broadcastMovieMetadataUpdate({
+              id: movieId,
+              tmdbId: safeNumericTmdbId,
+              ...patch
             });
           }
         })
@@ -127,11 +134,11 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
     };
 
     const initialImdbId = movieImdbId || (String(movieId).startsWith('tt') ? String(movieId) : null);
-    if (initialImdbId && !targetMovie.imdbRating) {
+    if (initialImdbId && !hasFreshLiveImdb(initialImdbId)) {
       resolveImdbRating(initialImdbId);
     }
 
-    fetchTMDBMovieById(tmdbLookupKey, 0)
+    fetchTMDBMovieById(tmdbLookupKey, 0, { skipBackgroundImdb: true })
       .then((full) => {
         if (isCancelled) return;
         const patch: Partial<Movie> = {};
@@ -153,7 +160,8 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
               patch.imdbRating = full.imdbRating;
               if (full.imdbVotes) patch.imdbVotes = full.imdbVotes;
               if (full.r) patch.r = full.r;
-            } else if (!targetMovie.imdbRating) {
+            }
+            if (!hasFreshLiveImdb(full.imdbId)) {
               resolveImdbRating(full.imdbId);
             }
           }
@@ -172,6 +180,12 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
 
           if (Object.keys(patch).length > 0) {
             mergePatch(patch);
+            broadcastMovieMetadataUpdate({
+              id: movieId,
+              tmdbId: full.tmdbId ?? safeNumericTmdbId,
+              ...patch,
+              r: patch.imdbRating ? patch.r : undefined
+            });
           }
         }
 
@@ -414,20 +428,63 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                     {activeMovie.dir && activeMovie.dir !== 'Unknown' && activeMovie.dir !== 'Director' && (
                       <span className="meta-dir">Dir. {activeMovie.dir}</span>
                     )}
-                    {activeMovie.imdbRating && activeMovie.imdbRating !== 'N/A' ? (
-                      <span className="meta-rating" style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                        <span style={{ background: '#f5c518', color: '#000000', fontSize: '0.65rem', fontWeight: 900, padding: '1px 5px', borderRadius: '3px', letterSpacing: '0.04em', lineHeight: 1.2 }}>IMDb</span>
-                        ★ {activeMovie.imdbRating}/10
-                        {activeMovie.imdbVotes && <span style={{ color: '#888', fontSize: '0.75rem' }}>({activeMovie.imdbVotes})</span>}
-                      </span>
-                    ) : (typeof activeMovie.r === 'number' && activeMovie.r > 0 ? (
-                      <span className="meta-rating" style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                        <span style={{ background: 'rgba(255, 255, 255, 0.1)', color: '#e2e8f0', fontSize: '0.65rem', fontWeight: 700, padding: '1px 5px', borderRadius: '3px', letterSpacing: '0.04em', lineHeight: 1.2 }}>RATING</span>
-                        ★ {activeMovie.r.toFixed(1)}/10
-                      </span>
-                    ) : (
-                      <span className="meta-rating" style={{ color: '#888', fontSize: '0.8rem' }}>Unrated</span>
-                    ))}
+                    {(() => {
+                      const imdbUrl = getImdbUrl(activeMovie.imdbId, activeMovie.t, activeMovie.y);
+                      const displayImdb = formatDisplayRating(activeMovie.imdbRating);
+                      if (displayImdb) {
+                        return (
+                          <span className="meta-rating" style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                            <a
+                              href={imdbUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              className="imdb-link-badge"
+                              title={`View ${activeMovie.t} on IMDb`}
+                              aria-label={`View ${activeMovie.t} on IMDb`}
+                            >
+                              IMDb
+                            </a>
+                            ★ {displayImdb}/10
+                            {activeMovie.imdbVotes && <span style={{ color: '#888', fontSize: '0.75rem' }}>({activeMovie.imdbVotes})</span>}
+                          </span>
+                        );
+                      }
+                      if (typeof activeMovie.r === 'number' && activeMovie.r > 0) {
+                        return (
+                          <span className="meta-rating" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                            <a
+                              href={imdbUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              className="imdb-link-badge"
+                              title={`View ${activeMovie.t} on IMDb`}
+                              aria-label={`View ${activeMovie.t} on IMDb`}
+                            >
+                              IMDb
+                            </a>
+                            <span>★ {activeMovie.r.toFixed(1)}/10</span>
+                          </span>
+                        );
+                      }
+                      return (
+                        <span className="meta-rating" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#888', fontSize: '0.8rem' }}>
+                          <a
+                            href={imdbUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="imdb-link-badge"
+                            title={`View ${activeMovie.t} on IMDb`}
+                            aria-label={`View ${activeMovie.t} on IMDb`}
+                          >
+                            IMDb
+                          </a>
+                          <span>Unrated</span>
+                        </span>
+                      );
+                    })()}
                   </div>
                   <p id="modalBlurb">{activeMovie.blurb || 'No synopsis available for this title.'}</p>
                   

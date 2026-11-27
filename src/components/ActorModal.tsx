@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { CastMember, ActorDetails, Movie } from '../types';
-import { fetchActorFilmography } from '../data/api';
+import { fetchActorFilmography, MOVIE_METADATA_UPDATED_EVENT, type MovieMetadataPatch } from '../data/api';
+import { formatDisplayRating } from '../utils/imdb';
 import { ScrollProgress } from '@/components/core/scroll-progress';
 import './ActorModal.css';
 
@@ -55,6 +56,40 @@ const ActorModal: React.FC<ActorModalProps> = ({ actor, onClose, onSelectMovie }
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [actor, onClose]);
+
+  useEffect(() => {
+    const handleMetadataUpdate = (evt: Event) => {
+      const detail = (evt as CustomEvent<MovieMetadataPatch>).detail;
+      if (!detail) return;
+      setResolved((prev) => {
+        if (!prev?.data?.movies?.length) return prev;
+        let changed = false;
+        const nextMovies = prev.data.movies.map((m) => {
+          const matchesTmdb = typeof detail.tmdbId === 'number' && detail.tmdbId > 0 && (m.id === detail.tmdbId || m.tmdbId === detail.tmdbId);
+          const matchesId = typeof detail.id === 'number' && detail.id > 0 && m.id === detail.id;
+          const matchesImdb = Boolean(detail.imdbId && m.imdbId === detail.imdbId);
+          if (!matchesTmdb && !matchesId && !matchesImdb) return m;
+          const updated: Movie = { ...m };
+          let itemChanged = false;
+          if (detail.imdbId && updated.imdbId !== detail.imdbId) { updated.imdbId = detail.imdbId; itemChanged = true; }
+          if (detail.imdbRating && detail.imdbRating !== 'N/A' && updated.imdbRating !== detail.imdbRating) {
+            updated.imdbRating = detail.imdbRating;
+            itemChanged = true;
+          }
+          if (detail.imdbVotes && updated.imdbVotes !== detail.imdbVotes) { updated.imdbVotes = detail.imdbVotes; itemChanged = true; }
+          if (typeof detail.r === 'number' && detail.r > 0 && updated.r !== detail.r) { updated.r = detail.r; itemChanged = true; }
+          if (typeof detail.runtime === 'number' && detail.runtime > 0 && updated.runtime !== detail.runtime) { updated.runtime = detail.runtime; itemChanged = true; }
+          if (!itemChanged) return m;
+          changed = true;
+          return updated;
+        });
+        if (!changed) return prev;
+        return { key: prev.key, data: { ...prev.data, movies: nextMovies } };
+      });
+    };
+    window.addEventListener(MOVIE_METADATA_UPDATED_EVENT, handleMetadataUpdate);
+    return () => window.removeEventListener(MOVIE_METADATA_UPDATED_EVENT, handleMetadataUpdate);
+  }, []);
 
   if (!actor) return null;
 
@@ -151,9 +186,10 @@ const ActorModal: React.FC<ActorModalProps> = ({ actor, onClose, onSelectMovie }
                     ) : (
                       <div className={`poster-art motif-${m.motif} w-full h-full`} />
                     )}
-                    {m.r > 0 && (
-                      <div className="filmo-rating">★ {m.r}</div>
-                    )}
+                    {(() => {
+                      const cardRating = formatDisplayRating(m.imdbRating, m.r);
+                      return cardRating ? <div className="filmo-rating">★ {cardRating}</div> : null;
+                    })()}
                   </div>
                   <div className="filmo-details">
                     <div className="filmo-title">{m.t}</div>

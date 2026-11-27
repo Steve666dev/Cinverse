@@ -12,7 +12,7 @@ import { ScrollArea } from './components/website/scroll-area';
 import MovieReel from './components/MovieReel';
 import Footer from './components/Footer';
 import MovieCard from './components/MovieCard';
-import { fetchMoviesFromAPI, fetchIndiaTrendingMovies, fetchTrendingMovies, fetchScifiMovies, fetchRomanceDramaMovies, fetchByGenreAndLanguage, fetchForYouMovies } from './data/api';
+import { fetchMoviesFromAPI, fetchIndiaTrendingMovies, fetchTrendingMovies, fetchScifiMovies, fetchRomanceDramaMovies, fetchByGenreAndLanguage, fetchForYouMovies, MOVIE_METADATA_UPDATED_EVENT, type MovieMetadataPatch } from './data/api';
 import { useWatchlist } from './context/watchlistStore';
 import { GlowEffectButton } from './components/GlowEffectButton';
 import IntroLoader from './components/IntroLoader';
@@ -90,18 +90,49 @@ function AppInner() {
     syncForYou();
     window.addEventListener('taste_updated', syncForYou);
 
-    const handleImdbRatingUpdate = (evt: Event) => {
-      const detail = (evt as CustomEvent<{ imdbId?: string; rating?: string; votes?: string; numericRating?: number }>).detail;
-      if (!detail?.imdbId || !detail?.rating) return;
+    const applyMetadataPatchToMovie = (m: Movie, detail: MovieMetadataPatch): Movie => {
+      const matchesTmdb = typeof detail.tmdbId === 'number' && detail.tmdbId > 0 && (m.id === detail.tmdbId || m.tmdbId === detail.tmdbId);
+      const matchesId = typeof detail.id === 'number' && detail.id > 0 && m.id === detail.id;
+      const matchesImdb = Boolean(detail.imdbId && m.imdbId === detail.imdbId);
+      if (!matchesTmdb && !matchesId && !matchesImdb) return m;
+
+      const updated: Movie = { ...m };
+      let changed = false;
+      if (detail.tmdbId && !updated.tmdbId) { updated.tmdbId = detail.tmdbId; changed = true; }
+      if (detail.imdbId && updated.imdbId !== detail.imdbId) { updated.imdbId = detail.imdbId; changed = true; }
+      if (detail.imdbRating && detail.imdbRating !== 'N/A' && updated.imdbRating !== detail.imdbRating) {
+        updated.imdbRating = detail.imdbRating;
+        changed = true;
+      }
+      if (detail.imdbVotes && updated.imdbVotes !== detail.imdbVotes) { updated.imdbVotes = detail.imdbVotes; changed = true; }
+      if (typeof detail.r === 'number' && detail.r > 0 && updated.r !== detail.r) { updated.r = detail.r; changed = true; }
+      if (typeof detail.runtime === 'number' && detail.runtime > 0 && updated.runtime !== detail.runtime) { updated.runtime = detail.runtime; changed = true; }
+      if (detail.dir && detail.dir !== 'Unknown' && (!updated.dir || updated.dir === 'Unknown')) { updated.dir = detail.dir; changed = true; }
+      if (detail.tagline && detail.tagline !== updated.tagline) { updated.tagline = detail.tagline; changed = true; }
+      if (detail.blurb && detail.blurb.length > (updated.blurb?.length || 0)) { updated.blurb = detail.blurb; changed = true; }
+      if (detail.castMembers?.length && !updated.castMembers?.length) {
+        updated.castMembers = detail.castMembers;
+        updated.cast = detail.cast || detail.castMembers.map((c) => c.name).join(', ');
+        changed = true;
+      }
+      if (detail.watchProviders?.length && !updated.watchProviders?.length) {
+        updated.watchProviders = detail.watchProviders;
+        if (detail.watchUrl) updated.watchUrl = detail.watchUrl;
+        changed = true;
+      }
+      if (detail.trailerUrl && !updated.trailerUrl) { updated.trailerUrl = detail.trailerUrl; changed = true; }
+      if (detail.trailerYoutubeId && !updated.trailerYoutubeId) { updated.trailerYoutubeId = detail.trailerYoutubeId; changed = true; }
+      if (detail.reviews?.length && !updated.reviews?.length) { updated.reviews = detail.reviews; changed = true; }
+      return changed ? updated : m;
+    };
+
+    const syncAllMovieCollections = (detail: MovieMetadataPatch) => {
       const patchList = (prev: Movie[]) => {
         let changed = false;
         const next = prev.map((m) => {
-          if (m.imdbId !== detail.imdbId) return m;
-          const nextNum = detail.numericRating || m.r;
-          const nextVotes = detail.votes || m.imdbVotes;
-          if (m.imdbRating === detail.rating && m.r === nextNum && m.imdbVotes === nextVotes) return m;
-          changed = true;
-          return { ...m, imdbRating: detail.rating, imdbVotes: nextVotes, r: nextNum };
+          const patched = applyMetadataPatchToMovie(m, detail);
+          if (patched !== m) changed = true;
+          return patched;
         });
         return changed ? next : prev;
       };
@@ -112,12 +143,34 @@ function AppInner() {
       setRomanceMovies(patchList);
       setSearchResults(patchList);
       setExploredMovies(patchList);
+      setSelectedMovie((prev) => (prev ? applyMetadataPatchToMovie(prev, detail) : prev));
     };
+
+    const handleMovieMetadataUpdate = (evt: Event) => {
+      const detail = (evt as CustomEvent<MovieMetadataPatch>).detail;
+      if (detail) syncAllMovieCollections(detail);
+    };
+
+    const handleImdbRatingUpdate = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ imdbId?: string; tmdbId?: number; rating?: string; votes?: string; numericRating?: number; runtime?: number }>).detail;
+      if (!detail?.imdbId || !detail?.rating) return;
+      syncAllMovieCollections({
+        tmdbId: detail.tmdbId,
+        imdbId: detail.imdbId,
+        imdbRating: detail.rating,
+        imdbVotes: detail.votes,
+        r: detail.numericRating,
+        runtime: detail.runtime
+      });
+    };
+
+    window.addEventListener(MOVIE_METADATA_UPDATED_EVENT, handleMovieMetadataUpdate);
     window.addEventListener('imdb_rating_updated', handleImdbRatingUpdate);
 
     return () => {
       cancelled = true;
       window.removeEventListener('taste_updated', syncForYou);
+      window.removeEventListener(MOVIE_METADATA_UPDATED_EVENT, handleMovieMetadataUpdate);
       window.removeEventListener('imdb_rating_updated', handleImdbRatingUpdate);
     };
   }, []);
@@ -242,11 +295,11 @@ function AppInner() {
   const uniqueMoviesMap = useMemo(() => {
     const map = new Map<number, Movie>();
     [
-      ...indiaTrendingMovies, ...trendingMovies, ...scifiMovies,
+      ...forYouMovies, ...indiaTrendingMovies, ...trendingMovies, ...scifiMovies,
       ...romanceMovies, ...searchResults, ...exploredMovies
     ].forEach(m => map.set(m.id, m));
     return map;
-  }, [indiaTrendingMovies, trendingMovies, scifiMovies, romanceMovies, searchResults, exploredMovies]);
+  }, [forYouMovies, indiaTrendingMovies, trendingMovies, scifiMovies, romanceMovies, searchResults, exploredMovies]);
 
   const watchlistMovies = Array.from(watchlist)
     .map(id => uniqueMoviesMap.get(id))
@@ -321,6 +374,22 @@ function AppInner() {
       m.t.toLowerCase() === filmTitle.toLowerCase()
     );
     if (existing) {
+      if (filmObj) {
+        const runtimeMins = filmObj.runtime ? (parseInt(String(filmObj.runtime).match(/\d+/)?.[0] || '0', 10) || 0) : 0;
+        const heroImdbNum = typeof filmObj.rating === 'number' && filmObj.rating > 0
+          ? filmObj.rating
+          : (filmObj.imdbRating ? parseFloat(filmObj.imdbRating) || 0 : 0);
+        handleOpenModal({
+          ...existing,
+          tmdbId: existing.tmdbId ?? filmObj.tmdbId,
+          imdbId: existing.imdbId || filmObj.imdbId || (/^tt\d+$/.test(String(filmObj.id)) ? String(filmObj.id) : undefined),
+          imdbRating: (filmObj.imdbRating && filmObj.imdbRating !== 'N/A') ? filmObj.imdbRating : existing.imdbRating,
+          imdbVotes: filmObj.imdbVotes || existing.imdbVotes,
+          r: (filmObj.imdbRating && filmObj.imdbRating !== 'N/A' && heroImdbNum > 0) ? heroImdbNum : existing.r,
+          runtime: existing.runtime > 0 ? existing.runtime : runtimeMins
+        });
+        return;
+      }
       handleOpenModal(existing);
       return;
     }
