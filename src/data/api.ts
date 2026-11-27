@@ -115,13 +115,15 @@ interface OmdbMoviePayload {
 export const TMDB_IMG = 'https://image.tmdb.org/t/p/w780';
 
 const tmdbProxyUrl = (path: string, params?: Record<string, string | number | undefined>): string => {
-  const sp = new URLSearchParams({ path });
+  const cleanPath = path.trim().replace(/^\/+/, '').replace(/\/+$/, '');
+  const sp = new URLSearchParams();
   if (params) {
     for (const [k, v] of Object.entries(params)) {
       if (v !== undefined && v !== '') sp.set(k, String(v));
     }
   }
-  return `/api/tmdb?${sp.toString()}`;
+  const qs = sp.toString();
+  return qs ? `/api/tmdb/${cleanPath}?${qs}` : `/api/tmdb/${cleanPath}`;
 };
 
 const omdbProxyUrl = (params: { i?: string; t?: string; y?: string | number; plot?: 'short' | 'full' }): string => {
@@ -304,67 +306,91 @@ export const formatImdbVoteCount = (count?: number | string): string | undefined
   return `${num} votes`;
 };
 
+const formatImdbRatingValue = (raw?: string | number): { rating: string; numericRating: number } | null => {
+  if (raw === undefined || raw === null) return null;
+  const num = typeof raw === 'number' ? raw : parseFloat(String(raw));
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return { rating: num.toFixed(1), numericRating: num };
+};
+
 export const fetchLiveImdbRatingForMovie = async (
   imdbId: string,
   forceFresh = false
 ): Promise<{ rating?: string; votes?: string; numericRating?: number } | null> => {
   if (!imdbId || !/^tt\d{7,10}$/.test(imdbId)) return null;
 
-  // 1. Live /api/imdb-rating (OMDb-first on server) always runs before static fallback
-  try {
-    const res = await fetch(
-      `/api/imdb-rating?id=${encodeURIComponent(imdbId)}${forceFresh ? `&fresh=1&t=${Date.now()}` : `&t=${Date.now()}`}`,
-      { cache: 'no-store' }
-    ).catch(() => null);
-    if (res && res.ok) {
-      const data = await res.json().catch(() => null);
-      if (data && data.ok && data.rating) {
-        return {
-          rating: data.rating,
-          votes: data.votes,
-          numericRating: data.numericRating
-        };
-      }
-    }
-  } catch (err) {
-    console.warn('[api] /api/imdb-rating lookup failed:', err);
+  if (!forceFresh) {
+    const pending = inFlightImdbById.get(imdbId);
+    if (pending) return pending;
   }
 
-  // 2. Live OMDb server proxy fallback
-  try {
-    const oRes = await fetch(omdbProxyUrl({ i: imdbId })).catch(() => null);
-    if (oRes && oRes.ok) {
-      const oData = await oRes.json().catch(() => null);
-      if (oData && oData.Response !== 'False' && oData.imdbRating && oData.imdbRating !== 'N/A') {
-        return {
-          rating: oData.imdbRating,
-          votes: oData.imdbVotes && oData.imdbVotes !== 'N/A' ? formatImdbVoteCount(oData.imdbVotes) : undefined,
-          numericRating: parseFloat(oData.imdbRating)
-        };
+  const run = (async (): Promise<{ rating?: string; votes?: string; numericRating?: number } | null> => {
+    // 1. Live /api/imdb-rating (OMDb-first on server) always runs before static fallback
+    try {
+      const res = await fetch(
+        `/api/imdb-rating?id=${encodeURIComponent(imdbId)}${forceFresh ? `&fresh=1&t=${Date.now()}` : ''}`,
+        { cache: 'no-store' }
+      ).catch(() => null);
+      if (res && res.ok) {
+        const data = await res.json().catch(() => null);
+        const formatted = formatImdbRatingValue(data?.numericRating ?? data?.rating);
+        if (data && data.ok && formatted) {
+          const result = {
+            rating: formatted.rating,
+            votes: data.votes as string | undefined,
+            numericRating: formatted.numericRating
+          };
+          syncImdbEntryInMemory({ ...result, rating: formatted.rating, numericRating: formatted.numericRating, imdbId, updatedAt: Date.now() }, undefined, undefined, !data.fallback);
+          return result;
+        }
       }
+    } catch (err) {
+      console.warn('[api] /api/imdb-rating lookup failed:', err);
     }
-  } catch (err) {
-    console.warn('[api] /api/omdb lookup failed:', err);
-  }
 
-  // 3. Last-resort static fallback (never used ahead of live API)
-  try {
-    const cacheRes = await fetch('/data/cache/imdb_ratings_live.json').catch(() => null);
-    if (cacheRes && cacheRes.ok) {
-      const map = await cacheRes.json().catch(() => null);
-      if (map && map[imdbId] && map[imdbId].rating && map[imdbId].numericRating > 0) {
-        return {
-          rating: map[imdbId].rating,
-          votes: map[imdbId].votes,
-          numericRating: map[imdbId].numericRating
-        };
+    // 2. Live OMDb server proxy fallback
+    try {
+      const oRes = await fetch(omdbProxyUrl({ i: imdbId })).catch(() => null);
+      if (oRes && oRes.ok) {
+        const oData = await oRes.json().catch(() => null);
+        const formatted = formatImdbRatingValue(oData?.imdbRating);
+        if (oData && oData.Response !== 'False' && formatted) {
+          const votes = oData.imdbVotes && oData.imdbVotes !== 'N/A' ? formatImdbVoteCount(oData.imdbVotes) : undefined;
+          const result = {
+            rating: formatted.rating,
+            votes,
+            numericRating: formatted.numericRating
+          };
+          syncImdbEntryInMemory({ ...result, rating: formatted.rating, numericRating: formatted.numericRating, imdbId, updatedAt: Date.now() }, undefined, undefined, true);
+          return result;
+        }
       }
+    } catch (err) {
+      console.warn('[api] /api/omdb lookup failed:', err);
     }
-  } catch (err) {
-    console.warn('[api] Static IMDb cache fallback failed:', err);
-  }
 
-  return null;
+    // 3. Last-resort static snapshot fallback via shared loadStaticImdbCache() (never fetched directly here)
+    await loadStaticImdbCache();
+    const cached = memoryImdbIdMap.get(imdbId);
+    if (cached && cached.numericRating > 0 && cached.rating) {
+      return {
+        rating: cached.rating,
+        votes: cached.votes,
+        numericRating: cached.numericRating
+      };
+    }
+
+    return null;
+  })().finally(() => {
+    if (!forceFresh) {
+      inFlightImdbById.delete(imdbId);
+    }
+  });
+
+  if (!forceFresh) {
+    inFlightImdbById.set(imdbId, run);
+  }
+  return run;
 };
 
 // ─── Parse OMDb response → Movie ──────────────────────────────────────────────
@@ -764,7 +790,7 @@ export const fetchActorFilmography = async (actorIdOrName: number | string): Pro
 };
 
 // ─── sessionStorage catalog cache (cleared on version bump) ──────────────────
-const CACHE_VERSION = 'v9_authentic_imdb';
+const CACHE_VERSION = 'v10_synced_imdb';
 let hasCleanedStaleSessionCache = false;
 
 interface LiveImdbEntry {
@@ -772,12 +798,57 @@ interface LiveImdbEntry {
   votes?: string;
   numericRating: number;
   imdbId?: string;
+  updatedAt?: number;
+  isFallback?: boolean;
 }
 
 const memoryImdbTitleMap = new Map<string, LiveImdbEntry>();
 const memoryImdbIdMap = new Map<string, LiveImdbEntry>();
+const memoryImdbIdToTitleKeys = new Map<string, Set<string>>();
+const inFlightTitleLookups = new Map<string, Promise<void>>();
+const inFlightImdbById = new Map<string, Promise<{ rating?: string; votes?: string; numericRating?: number } | null>>();
 let isLiveCacheLoaded = false;
 let liveCachePromise: Promise<void> | null = null;
+
+function indexTitleKeyForId(imdbId: string | undefined, key: string) {
+  if (!imdbId || !key) return;
+  let keys = memoryImdbIdToTitleKeys.get(imdbId);
+  if (!keys) {
+    keys = new Set<string>();
+    memoryImdbIdToTitleKeys.set(imdbId, keys);
+  }
+  keys.add(key);
+}
+
+function syncImdbEntryInMemory(
+  entry: LiveImdbEntry,
+  cleanTitle?: string,
+  year?: number | string,
+  broadcast = false
+) {
+  if (entry.imdbId) {
+    memoryImdbIdMap.set(entry.imdbId, entry);
+    const knownKeys = memoryImdbIdToTitleKeys.get(entry.imdbId);
+    if (knownKeys) {
+      for (const k of knownKeys) {
+        memoryImdbTitleMap.set(k, entry);
+      }
+    }
+  }
+  if (cleanTitle) {
+    memoryImdbTitleMap.set(cleanTitle, entry);
+    indexTitleKeyForId(entry.imdbId, cleanTitle);
+    const yStr = year ? String(year).trim() : '';
+    if (yStr) {
+      const qualifiedKey = `${cleanTitle}|${yStr}`;
+      memoryImdbTitleMap.set(qualifiedKey, entry);
+      indexTitleKeyForId(entry.imdbId, qualifiedKey);
+    }
+  }
+  if (broadcast && typeof window !== 'undefined' && entry.imdbId) {
+    window.dispatchEvent(new CustomEvent('imdb_rating_updated', { detail: entry }));
+  }
+}
 
 export const loadStaticImdbCache = async (): Promise<void> => {
   if (isLiveCacheLoaded) return;
@@ -788,22 +859,26 @@ export const loadStaticImdbCache = async (): Promise<void> => {
       const todayStr = getIndiaToday().iso;
       // Live /api/movies runs first so newer OMDb/live ratings cannot be overwritten by static fallback
       const dailyRes = await fetch(`/api/movies?today=${todayStr}`, { cache: 'no-store' }).catch(() => null);
+      let dailyIsFallback = true;
+      let dailyFetchedMs = 0;
       if (dailyRes && dailyRes.ok) {
         const data = await dailyRes.json().catch(() => null);
+        dailyIsFallback = Boolean(data?.fallback);
+        dailyFetchedMs = data?.meta?.fetchedAt ? new Date(data.meta.fetchedAt).getTime() : 0;
         if (Array.isArray(data?.movies)) {
           for (const m of data.movies) {
-            if (m.title && m.imdbRating) {
+            const formatted = formatImdbRatingValue(m.rating ?? m.imdbRating);
+            if (m.title && formatted) {
               const cleanTitle = m.title.toLowerCase().replace(/[^a-z0-9]/g, '');
               const entry: LiveImdbEntry = {
-                rating: String(m.imdbRating),
+                rating: formatted.rating,
                 votes: m.imdbVotes,
-                numericRating: typeof m.rating === 'number' ? m.rating : parseFloat(m.imdbRating) || 0,
-                imdbId: m.imdbId
+                numericRating: formatted.numericRating,
+                imdbId: m.imdbId,
+                updatedAt: Number.isFinite(dailyFetchedMs) ? dailyFetchedMs : 0,
+                isFallback: dailyIsFallback
               };
-              memoryImdbTitleMap.set(cleanTitle, entry);
-              if (m.imdbId) {
-                memoryImdbIdMap.set(m.imdbId, entry);
-              }
+              syncImdbEntryInMemory(entry, cleanTitle, m.year);
             }
           }
         }
@@ -814,14 +889,26 @@ export const loadStaticImdbCache = async (): Promise<void> => {
         const map = await liveRes.json().catch(() => null);
         if (map && typeof map === 'object') {
           for (const [id, val] of Object.entries(map as Record<string, Partial<LiveImdbEntry>>)) {
-            if (val && val.rating && !memoryImdbIdMap.has(id)) {
-              const entry: LiveImdbEntry = {
-                rating: String(val.rating),
-                votes: val.votes,
-                numericRating: typeof val.numericRating === 'number' ? val.numericRating : parseFloat(val.rating) || 0,
-                imdbId: id
-              };
-              memoryImdbIdMap.set(id, entry);
+            const formatted = formatImdbRatingValue(val?.numericRating ?? val?.rating);
+            if (val && formatted) {
+              const existing = memoryImdbIdMap.get(id);
+              const valUpdated = typeof val.updatedAt === 'number' ? val.updatedAt : 0;
+              const existingUpdated = existing?.updatedAt || 0;
+              const shouldOverride =
+                !existing ||
+                existing.isFallback ||
+                valUpdated > existingUpdated;
+              if (shouldOverride) {
+                const entry: LiveImdbEntry = {
+                  rating: formatted.rating,
+                  votes: val.votes,
+                  numericRating: formatted.numericRating,
+                  imdbId: id,
+                  updatedAt: valUpdated,
+                  isFallback: true
+                };
+                syncImdbEntryInMemory(entry);
+              }
             }
           }
         }
@@ -841,26 +928,77 @@ export const enrichMoviesWithLiveImdb = async (movies: Movie[]): Promise<Movie[]
   if (!movies || movies.length === 0) return movies;
   await loadStaticImdbCache();
 
+  const copyEntryToMovie = (m: Movie, entry: LiveImdbEntry) => {
+    m.imdbRating = entry.rating;
+    if (entry.votes) m.imdbVotes = entry.votes;
+    m.r = entry.numericRating;
+    if (!m.imdbId && entry.imdbId) m.imdbId = entry.imdbId;
+  };
+
+  const pendingLookups: Promise<void>[] = [];
+
   for (const m of movies) {
     if (!m) continue;
     // 1. Direct id match
     if (m.imdbId && memoryImdbIdMap.has(m.imdbId)) {
-      const entry = memoryImdbIdMap.get(m.imdbId)!;
-      m.imdbRating = entry.rating;
-      if (entry.votes) m.imdbVotes = entry.votes;
-      m.r = entry.numericRating;
+      copyEntryToMovie(m, memoryImdbIdMap.get(m.imdbId)!);
       continue;
     }
 
-    // 2. Title match (avoids 80+ blocking OMDb requests across homepage reels on boot; MovieModal resolves live OMDb on demand)
+    // 2. Title|year or title match from instant memory map
     const cleanTitle = (m.t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
-    if (cleanTitle && memoryImdbTitleMap.has(cleanTitle)) {
-      const entry = memoryImdbTitleMap.get(cleanTitle)!;
-      m.imdbRating = entry.rating;
-      if (entry.votes) m.imdbVotes = entry.votes;
-      m.r = entry.numericRating;
-      if (!m.imdbId && entry.imdbId) m.imdbId = entry.imdbId;
+    const qualifiedKey = `${cleanTitle}|${m.y || ''}`;
+    const titleHit = memoryImdbTitleMap.get(qualifiedKey) || (cleanTitle ? memoryImdbTitleMap.get(cleanTitle) : undefined);
+    if (titleHit) {
+      copyEntryToMovie(m, titleHit);
+      continue;
     }
+
+    // 3. Coalesce duplicate unindexed title lookups via module-level Map<string, Promise<void>> keyed by `${title}|${year}`
+    if (!cleanTitle) continue;
+    const rawTitleKey = `${(m.t || '').trim().toLowerCase()}|${m.y || ''}`;
+    let lookupPromise = inFlightTitleLookups.get(rawTitleKey);
+    if (!lookupPromise) {
+      lookupPromise = (async () => {
+        try {
+          const queryTitle = m.t.replace(/[:\-–—].*$/, '').trim() || m.t;
+          const res = await fetch(omdbProxyUrl({ t: queryTitle, y: m.y || undefined }), {
+            signal: AbortSignal.timeout(4000)
+          }).catch(() => null);
+          if (res && res.ok) {
+            const data = await res.json().catch(() => null);
+            const formatted = formatImdbRatingValue(data?.imdbRating);
+            if (data && data.Response !== 'False' && formatted) {
+              const votes = data.imdbVotes && data.imdbVotes !== 'N/A' ? formatImdbVoteCount(data.imdbVotes) : undefined;
+              const entry: LiveImdbEntry = {
+                rating: formatted.rating,
+                votes,
+                numericRating: formatted.numericRating,
+                imdbId: data.imdbID,
+                updatedAt: Date.now()
+              };
+              syncImdbEntryInMemory(entry, cleanTitle, m.y);
+            }
+          }
+        } catch (err) {
+          console.warn('[api] OMDb title enrichment failed:', err);
+        } finally {
+          inFlightTitleLookups.delete(rawTitleKey);
+        }
+      })();
+      inFlightTitleLookups.set(rawTitleKey, lookupPromise);
+    }
+
+    pendingLookups.push(
+      lookupPromise.then(() => {
+        const resolved = memoryImdbTitleMap.get(qualifiedKey) || memoryImdbTitleMap.get(cleanTitle);
+        if (resolved) copyEntryToMovie(m, resolved);
+      })
+    );
+  }
+
+  if (pendingLookups.length > 0) {
+    await Promise.allSettled(pendingLookups);
   }
 
   return movies;
@@ -1269,15 +1407,14 @@ export const fetchByGenreAndLanguage = async (
   langCode: string,
   page = 1
 ): Promise<Movie[]> => {
-  const params = new URLSearchParams({
-    path: 'discover/movie',
+  const queryParams: Record<string, string | number> = {
     sort_by: 'popularity.desc',
     include_adult: 'false',
-    page: String(page),
+    page,
     'vote_count.gte': '20',
-  });
-  if (genreId > 0)    params.set('with_genres', String(genreId));
-  if (langCode)       params.set('with_original_language', langCode);
+  };
+  if (genreId > 0) queryParams.with_genres = String(genreId);
+  if (langCode) queryParams.with_original_language = langCode;
 
   const cacheKey = `discover_${genreId}_${langCode}_p${page}`;
   if (listSessionCache.has(cacheKey)) {
@@ -1285,7 +1422,7 @@ export const fetchByGenreAndLanguage = async (
   }
 
   try {
-    const res = await fetch(`/api/tmdb?${params}`);
+    const res = await fetch(tmdbProxyUrl('discover/movie', queryParams));
     if (!res.ok) throw new Error(`TMDB discover ${res.status}`);
     const data: TmdbDiscoverResponse = await res.json();
     if (!Array.isArray(data.results) || data.results.length === 0) return [];
@@ -1304,16 +1441,15 @@ export const fetchByGenreAndLanguage = async (
 
 // ─── Top Rated: globally highly rated movies ──────────────────────────────────
 export const fetchTopRatedMovies = async (page = 1): Promise<Movie[]> => {
-  const params = new URLSearchParams({
-    path: 'discover/movie',
-    sort_by: 'vote_average.desc',
-    'vote_count.gte': '2000', // Ensure they are actually popular/top-rated
-    include_adult: 'false',
-    page: String(page),
-  });
-
   try {
-    const res = await fetch(`/api/tmdb?${params}`);
+    const res = await fetch(
+      tmdbProxyUrl('discover/movie', {
+        sort_by: 'vote_average.desc',
+        'vote_count.gte': '2000',
+        include_adult: 'false',
+        page,
+      })
+    );
     if (!res.ok) throw new Error(`TMDB top rated ${res.status}`);
     const data: TmdbDiscoverResponse = await res.json();
     if (!Array.isArray(data.results) || data.results.length === 0) return [];
@@ -1341,41 +1477,45 @@ export const fetchForYouMovies = async (genreIds: number[] = [], actorIds: numbe
 
     // 1. Fetch by top genres
     if (genreIds.length > 0) {
-      const genresStr = genreIds.join('|');
-      const params = new URLSearchParams({
-        path: 'discover/movie',
-        sort_by: 'popularity.desc',
-        include_adult: 'false',
-        page: String(page),
-        with_genres: genresStr,
-        'vote_count.gte': '50',
-      });
-      fetches.push(fetch(`/api/tmdb?${params}`).then(r => r.json() as Promise<TmdbDiscoverResponse>));
+      fetches.push(
+        fetch(
+          tmdbProxyUrl('discover/movie', {
+            sort_by: 'popularity.desc',
+            include_adult: 'false',
+            page,
+            with_genres: genreIds.join('|'),
+            'vote_count.gte': '50',
+          })
+        ).then(r => r.json() as Promise<TmdbDiscoverResponse>)
+      );
     }
 
     // 2. Fetch by top actors
     if (actorIds.length > 0) {
-      const castStr = actorIds.join('|');
-      const params = new URLSearchParams({
-        path: 'discover/movie',
-        sort_by: 'popularity.desc',
-        include_adult: 'false',
-        page: String(page),
-        with_cast: castStr,
-      });
-      fetches.push(fetch(`/api/tmdb?${params}`).then(r => r.json() as Promise<TmdbDiscoverResponse>));
+      fetches.push(
+        fetch(
+          tmdbProxyUrl('discover/movie', {
+            sort_by: 'popularity.desc',
+            include_adult: 'false',
+            page,
+            with_cast: actorIds.join('|'),
+          })
+        ).then(r => r.json() as Promise<TmdbDiscoverResponse>)
+      );
     }
 
     // 3. Fallback when fresh / no tastes yet: fetch top popular films
     if (fetches.length === 0) {
-      const params = new URLSearchParams({
-        path: 'discover/movie',
-        sort_by: 'popularity.desc',
-        include_adult: 'false',
-        page: String(page),
-        'vote_count.gte': '200',
-      });
-      fetches.push(fetch(`/api/tmdb?${params}`).then(r => r.json() as Promise<TmdbDiscoverResponse>));
+      fetches.push(
+        fetch(
+          tmdbProxyUrl('discover/movie', {
+            sort_by: 'popularity.desc',
+            include_adult: 'false',
+            page,
+            'vote_count.gte': '200',
+          })
+        ).then(r => r.json() as Promise<TmdbDiscoverResponse>)
+      );
     }
 
     const responses = await Promise.all(fetches);

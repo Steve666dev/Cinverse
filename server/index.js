@@ -27,7 +27,7 @@ import { CircuitBreaker, fetchWithFullJitterRetry } from './circuitBreaker.js';
 import { enrichMoviesWithLiveImdb, fetchLiveImdbRating, fetchBatchLiveImdbRatings } from './imdbLiveService.js';
 import { resolveTmdbTrailerId } from '../lib/trailer.js';
 import { validateFeedbackPayload, deliverFeedback } from '../lib/feedback.js';
-import tmdbProxyHandler from '../api/tmdb.js';
+import tmdbProxyHandler from '../api/tmdb/[...path].js';
 import omdbProxyHandler from '../api/omdb.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -59,14 +59,25 @@ app.use(cloudflareHeadersMiddleware);
 // 2. Malicious Bot & Scanner Safeguard
 app.use(botSafeguardMiddleware);
 
-// 3. Cloudflare Rate Limiter (Anti-DDoS, 120 req/min general)
+// 3. Cloudflare Rate Limiter: 600/min for cached TMDB/OMDb proxies, 120/min for all other /api routes
 const generalLimiter = createRateLimiter({
   name: 'api-general',
   max: 120,
   windowMs: 60 * 1000,
   message: 'API rate limit exceeded. Protected by Cloudflare Safeguard.'
 });
-app.use('/api/', generalLimiter);
+const proxyLimiter = createRateLimiter({
+  name: 'api-proxy',
+  max: 600,
+  windowMs: 60 * 1000,
+  message: 'Upstream proxy rate limit exceeded. Please try again shortly.'
+});
+app.use('/api/', (req, res, next) => {
+  if (/^\/api\/(tmdb|omdb)(\/|\?|$)/.test(req.originalUrl || '')) {
+    return proxyLimiter(req, res, next);
+  }
+  return generalLimiter(req, res, next);
+});
 
 // Dedicated Rate Limiter for compute-heavy /api/movies endpoint (60 req/min)
 const moviesLimiter = createRateLimiter({
@@ -508,7 +519,20 @@ app.post('/api/feedback', feedbackLimiter, async (req, res) => {
   }
 });
 
-app.get('/api/tmdb', (req, res) => tmdbProxyHandler(req, res));
+app.use('/api/tmdb', (req, res) => {
+  const subPath = String(req.path || '').replace(/^\/+/, '').replace(/\/+$/, '');
+  const query = subPath && !req.query?.path ? { ...req.query, path: subPath } : req.query;
+  // Express 5 defines req.query as getter-only, so pass a shallow wrapper instead of mutating req.query
+  const proxyReq = {
+    method: req.method,
+    headers: req.headers,
+    query,
+    url: req.originalUrl || req.url,
+    originalUrl: req.originalUrl || req.url,
+    socket: req.socket,
+  };
+  return tmdbProxyHandler(proxyReq, res);
+});
 app.get('/api/omdb', (req, res) => omdbProxyHandler(req, res));
 
 /**

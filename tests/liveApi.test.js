@@ -5,7 +5,7 @@ import { getReleaseStatus } from '../server/verifyMovie.js';
 import { formatImdbVotes } from '../server/imdbDataset.js';
 import moviesHandler, { _resetMoviesCacheForTests } from '../api/movies.js';
 import imdbRatingHandler, { _resetImdbRatingCacheForTests } from '../api/imdb-rating.js';
-import tmdbProxyHandler, { _resetTmdbCacheForTests } from '../api/tmdb.js';
+import tmdbProxyHandler, { _resetTmdbCacheForTests } from '../api/tmdb/[...path].js';
 import omdbProxyHandler, { _resetOmdbCacheForTests } from '../api/omdb.js';
 import feedbackHandler from '../api/feedback.js';
 import trailerHandler, { _resetTrailerCacheForTests } from '../api/trailer.js';
@@ -295,7 +295,7 @@ describe('Live TMDB / OMDb Serverless Endpoints & Hardening', () => {
 
     vi.stubGlobal('fetch', vi.fn(async (url) => {
       if (String(url).endsWith('/pipeline')) {
-        return new Response(JSON.stringify([{ result: 91 }, { result: 1 }]), { status: 200 });
+        return new Response(JSON.stringify([{ result: 601 }, { result: 1 }]), { status: 200 });
       }
       return new Response('{}', { status: 200 });
     }));

@@ -89,9 +89,36 @@ function AppInner() {
 
     syncForYou();
     window.addEventListener('taste_updated', syncForYou);
+
+    const handleImdbRatingUpdate = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ imdbId?: string; rating?: string; votes?: string; numericRating?: number }>).detail;
+      if (!detail?.imdbId || !detail?.rating) return;
+      const patchList = (prev: Movie[]) => {
+        let changed = false;
+        const next = prev.map((m) => {
+          if (m.imdbId !== detail.imdbId) return m;
+          const nextNum = detail.numericRating || m.r;
+          const nextVotes = detail.votes || m.imdbVotes;
+          if (m.imdbRating === detail.rating && m.r === nextNum && m.imdbVotes === nextVotes) return m;
+          changed = true;
+          return { ...m, imdbRating: detail.rating, imdbVotes: nextVotes, r: nextNum };
+        });
+        return changed ? next : prev;
+      };
+      setForYouMovies(patchList);
+      setIndiaTrendingMovies(patchList);
+      setTrendingMovies(patchList);
+      setScifiMovies(patchList);
+      setRomanceMovies(patchList);
+      setSearchResults(patchList);
+      setExploredMovies(patchList);
+    };
+    window.addEventListener('imdb_rating_updated', handleImdbRatingUpdate);
+
     return () => {
       cancelled = true;
       window.removeEventListener('taste_updated', syncForYou);
+      window.removeEventListener('imdb_rating_updated', handleImdbRatingUpdate);
     };
   }, []);
 

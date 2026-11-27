@@ -226,7 +226,9 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
           {movie.y > 0 && <span className="poster-year-badge">{movie.y}</span>}
           {((movie.imdbRating && movie.imdbRating !== 'N/A') || (typeof movie.r === 'number' && movie.r > 0)) && (
             <span className="poster-rating-badge">
-              ★ {movie.imdbRating || (typeof movie.r === 'number' ? movie.r.toFixed(1) : '')}
+              ★ {movie.imdbRating && movie.imdbRating !== 'N/A'
+                ? (parseFloat(movie.imdbRating) > 0 ? parseFloat(movie.imdbRating).toFixed(1) : movie.imdbRating)
+                : (typeof movie.r === 'number' ? movie.r.toFixed(1) : '')}
             </span>
           )}
         </div>
