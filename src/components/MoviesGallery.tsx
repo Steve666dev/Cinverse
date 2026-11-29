@@ -506,6 +506,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
   const activeIndexRef = useRef(0);
   const targetIndexRef = useRef(0);
   const prevProgressRef = useRef(0);
+  const wakeRef = useRef<() => void>(() => {});
 
   const startProgressRef = useRef(0);
   const mousePosRef = useRef({ x: 0, y: 0 });
@@ -711,6 +712,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       return;
     }
 
+    wakeRef.current();
     spinningDiscIdxRef.current = currentIdx;
     isSpinningRef.current = true;
     gsap.killTweensOf(disc.rotation);
@@ -776,6 +778,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     }
 
     isAnimatingRef.current = true;
+    wakeRef.current();
 
     gsap.killTweensOf(animStateRef.current);
     gsap.to(animStateRef.current, {
@@ -944,6 +947,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         const { frontTexture, backTexture } = loadPosterDiscTextures(textureLoader, film, () => {
           frontMat.needsUpdate = true;
           backMat.needsUpdate = true;
+          wakeRef.current();
           if (index === 0) {
             onHeroReadyRef.current?.();
           }
@@ -1011,29 +1015,59 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       );
     });
 
-    // 7. Interactive Physics & Render Loop
-    let reqId: number;
+    // 7. Interactive Physics & Render Loop (True Idle-Sleeping Scheduler)
+    let reqId = 0;
     let isGalleryVisible = true;
+    let idleFrames = 0;
+
+    const wake = () => {
+      idleFrames = 0;
+      if (!reqId && isGalleryVisible && !document.hidden) {
+        reqId = requestAnimationFrame(animate);
+      }
+    };
+    const resetIdle = wake;
+    wakeRef.current = wake;
+
     const galleryObserver = typeof IntersectionObserver !== 'undefined'
       ? new IntersectionObserver(([entry]) => {
           isGalleryVisible = entry.isIntersecting;
+          if (isGalleryVisible) {
+            wake();
+          } else if (reqId) {
+            cancelAnimationFrame(reqId);
+            reqId = 0;
+          }
         }, { threshold: 0.05 })
       : null;
     if (domEl && galleryObserver) galleryObserver.observe(domEl);
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        if (reqId) {
+          cancelAnimationFrame(reqId);
+          reqId = 0;
+        }
+      } else {
+        wake();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     const hGap = 2.15;
     const depthGap = 0.85;
     const activeDiscY = 0.06;
     const flowBank = 0.28;
 
-    let idleFrames = 0;
-    const resetIdle = () => { idleFrames = 0; };
-
     const animate = () => {
-      reqId = requestAnimationFrame(animate);
+      reqId = 0;
 
-      // Pause 3D WebGL rendering when tab is hidden, modal/trailer is open, or gallery is offscreen
-      if (document.hidden || document.body.style.overflow === 'hidden' || !isGalleryVisible || document.querySelector('.intro-loader:not(.fade-out)')) {
+      if (document.hidden || !isGalleryVisible) {
+        return;
+      }
+
+      if (document.body.style.overflow === 'hidden') {
+        reqId = requestAnimationFrame(animate);
         return;
       }
 
@@ -1091,9 +1125,10 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       });
 
       renderer.render(scene, camera);
+      reqId = requestAnimationFrame(animate);
     };
 
-    animate();
+    wake();
 
     const prefersReducedMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const tempVec3 = new THREE.Vector3();
@@ -1494,7 +1529,8 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
 
     return () => {
       galleryObserver?.disconnect();
-      cancelAnimationFrame(reqId);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (reqId) cancelAnimationFrame(reqId);
       if (resizeRafId !== null) cancelAnimationFrame(resizeRafId);
       if (mouseRafId !== null) cancelAnimationFrame(mouseRafId);
       if (gestureIdleTimer) clearTimeout(gestureIdleTimer);
@@ -1520,6 +1556,8 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       spindleGeo.dispose();
       spindleMat.dispose();
       vinylTexture.dispose();
+      centerHoleGeo.dispose();
+      centerHoleMat.dispose();
     };
   }, []);
 

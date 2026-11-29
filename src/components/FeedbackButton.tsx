@@ -1,6 +1,6 @@
-/* eslint-disable */
-// Venom Button — Originkit
-// Delivered by Originkit · stack: nextjs
+﻿/* eslint-disable */
+// Venom Button â€” Originkit
+// Delivered by Originkit Â· stack: nextjs
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
@@ -15,7 +15,7 @@ const RenderTarget = {
 };
 
 /**
- * VenomButton — a glossy black pill that behaves like a symbiote looking for a host. When the
+ * VenomButton â€” a glossy black pill that behaves like a symbiote looking for a host. When the
  * pointer comes within `sense`, the surface swells toward it and pseudopods ooze out and feel
  * about in its direction, reaching further the closer it gets. At `reach` they lunge and latch
  * on, each strand wrapping one finger of the glove (the index tip, the knuckles, the thumb, the
@@ -290,7 +290,7 @@ const ADVANCED_DEFAULTS = {
     webs: true,
 }
 
-// ── moved controls (builder) ──
+// â”€â”€ moved controls (builder) â”€â”€
 const MOVED_CONTROLS: { into: Record<string, string>; out: Record<string, string> } = {"into":{},"out":{"hover":"advanced"}}
 const GROUP_FALLBACKS: Record<string, any> = { advanced: ADVANCED_DEFAULTS }
 function withMovedControls(props: any): any {
@@ -301,7 +301,7 @@ function withMovedControls(props: any): any {
     }
     return out
 }
-// ── /moved controls ──
+// â”€â”€ /moved controls â”€â”€
 
 type Advanced = typeof ADVANCED_DEFAULTS
 type RGB = [number, number, number]
@@ -622,7 +622,14 @@ export function __OriginkitBase_VenomButton(props: Props) {
             ptr.inside = distFromBtn <= snMax
             if (ptr.inside) { touched = true; ptr.last = performance.now() }
         }
+        let isInView = false
+        let scrollRaf: number | null = null
+        const onScroll = () => {
+            if (!isInView || scrollRaf !== null) return
+            scrollRaf = requestAnimationFrame(() => { scrollRaf = null; updateStageRect() })
+        }
         const onMove = (e: PointerEvent) => {
+            if (!isInView) return
             if (e.pointerType === "touch") {
                 if (!ptr.down || !e.isPrimary) return
                 ptr.touch = true
@@ -650,7 +657,7 @@ export function __OriginkitBase_VenomButton(props: Props) {
         stage.addEventListener("pointerdown", onDown, { passive: true })
         window.addEventListener("pointerup", onUp, { passive: true })
         window.addEventListener("pointercancel", onUp, { passive: true })
-        window.addEventListener("scroll", updateStageRect, { passive: true })
+        window.addEventListener("scroll", onScroll, { passive: true })
         btn.addEventListener("keydown", onKeyDown)
         btn.addEventListener("keyup", onKeyUp)
         btn.addEventListener("blur", onKeyUp)
@@ -894,7 +901,7 @@ export function __OriginkitBase_VenomButton(props: Props) {
                     // Non-linear reach length: stay small and subtle when far, extend fully when near
                     const reachScale = Math.pow(prox, 2.0)
                     const len = Math.max(3, vl * st.reachK * 0.85 * reachScale * ease * (1 + dart))
-                    // Normal organic breathing undulation — no high-frequency vibration
+                    // Normal organic breathing undulation â€” no high-frequency vibration
                     const sway = Math.sin(time * 1.4 + st.phase) * (1.2 + 3.2 * ease)
                     const tx = rx + (vx / vl) * len - (vy / vl) * sway
                     const ty = ry + (vy / vl) * len + (vx / vl) * sway
@@ -1249,11 +1256,21 @@ export function __OriginkitBase_VenomButton(props: Props) {
                 }
             }
         }
+        const startLoop = () => { if (!raf && isInView && !document.hidden) { prev = -1; raf = requestAnimationFrame(frame) } }
+        const stopLoop = () => { if (raf) { cancelAnimationFrame(raf); raf = 0 } }
         const frame = (now: number) => {
+            raf = 0
+            if (!isInView || document.hidden) return
+            if (document.body.style.overflow !== 'hidden') draw(now)
             raf = requestAnimationFrame(frame)
-            if (document.hidden || document.body.style.overflow === 'hidden') return
-            draw(now)
         }
+        const io = new IntersectionObserver(([entry]) => {
+            isInView = Boolean(entry?.isIntersecting)
+            if (isInView) { updateStageRect(); startLoop() } else { stopLoop() }
+        }, { rootMargin: '120px' })
+        io.observe(stage)
+        const onVis = () => (document.hidden ? stopLoop() : startLoop())
+        document.addEventListener('visibilitychange', onVis)
         let roRaf: number | null = null
         const throttledFit = () => {
             if (roRaf !== null) cancelAnimationFrame(roRaf)
@@ -1262,16 +1279,18 @@ export function __OriginkitBase_VenomButton(props: Props) {
         const ro = new ResizeObserver(throttledFit)
         ro.observe(stage)
         fit()
-        raf = requestAnimationFrame(frame)
         return () => {
-            cancelAnimationFrame(raf)
+            stopLoop()
+            io.disconnect()
+            document.removeEventListener('visibilitychange', onVis)
+            if (scrollRaf !== null) cancelAnimationFrame(scrollRaf)
             if (roRaf !== null) cancelAnimationFrame(roRaf)
             ro.disconnect()
             window.removeEventListener("pointermove", onMove)
             stage.removeEventListener("pointerdown", onDown)
             window.removeEventListener("pointerup", onUp)
             window.removeEventListener("pointercancel", onUp)
-            window.removeEventListener("scroll", updateStageRect)
+            window.removeEventListener("scroll", onScroll)
             btn.removeEventListener("keydown", onKeyDown)
             btn.removeEventListener("keyup", onKeyUp)
             btn.removeEventListener("blur", onKeyUp)
@@ -1414,3 +1433,4 @@ export function VenomButton(props: Props) {
 
 export { VenomButton as FeedbackButton };
 export default VenomButton;
+

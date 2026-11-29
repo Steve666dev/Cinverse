@@ -20,6 +20,7 @@ export function LocomotiveScrollProvider({ children }: { children: React.ReactNo
       const isCoarsePointer = window.matchMedia('(pointer: coarse)').matches;
       const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+      if (isCoarsePointer || reduceMotion) return;
       const options: ILocomotiveScrollOptions = {
         autoStart: true,
         lenisOptions: {

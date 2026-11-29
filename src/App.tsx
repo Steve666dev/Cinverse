@@ -60,14 +60,7 @@ function AppInner() {
 
   const { watchlist } = useWatchlist();
 
-  const preloadReelPosters = (list: Movie[]) => {
-    list.slice(0, 8).forEach(m => {
-      if (m.img) {
-        const img = new Image();
-        img.src = m.img;
-      }
-    });
-  };
+  const preloadReelPosters = (_list: Movie[]) => {};
 
   useEffect(() => {
     if (!introStartTimeRef.current) {
@@ -178,6 +171,7 @@ function AppInner() {
   const triggerReveal = useCallback(() => {
     if (hasTriggeredFadeRef.current) return;
     hasTriggeredFadeRef.current = true;
+    try { sessionStorage.setItem('cinverse_intro_seen', '1'); } catch {}
     setIsIntroFadingOut(true);
     // Warm up MovieModal chunk cleanly after initial hero/rails are ready for 0ms modal open
     void import('./components/MovieModal');
@@ -190,7 +184,8 @@ function AppInner() {
     if (hasTriggeredFadeRef.current) return;
     const startedAt = introStartTimeRef.current || Date.now();
     const elapsed = Date.now() - startedAt;
-    const MIN_INTRO_DURATION = 2800; // Calibrated to allow user to experience the full cinematic intro animation and poster vortex
+    const hasSeenIntro = typeof sessionStorage !== 'undefined' && sessionStorage.getItem('cinverse_intro_seen') === '1';
+    const MIN_INTRO_DURATION = hasSeenIntro ? 350 : 1200;
     if (elapsed < MIN_INTRO_DURATION) {
       setTimeout(() => {
         if (!hasTriggeredFadeRef.current && heroReadyRef.current && reelsReadyRef.current) {
