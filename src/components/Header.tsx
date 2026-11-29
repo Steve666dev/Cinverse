@@ -4,9 +4,7 @@ import { useWatchlist } from '../context/watchlistStore';
 import { Dock, DockIcon, DockItem, DockLabel } from './core/dock';
 import { CineverseDoodleLogo } from './core/CineverseDoodleLogo';
 import gsap from 'gsap';
-import { useGSAP } from '@gsap/react';
 import './Header.css';
-
 
 const GENRES = [
   { id: 0,     label: 'All',        emoji: '🎬' },
@@ -65,8 +63,11 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
   const [activeGenre, setActiveGenre] = useState(GENRES[0]);
   const [activeLang, setActiveLang] = useState(LANGUAGES[0]);
   const [activeTab, setActiveTab] = useState<'search' | 'genre' | 'language'>('search');
-  
+
   const inputRef = useRef<HTMLInputElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
+  const isHeaderHiddenRef = useRef(false);
+  const [isDockVisible, setIsDockVisible] = useState(false);
 
   useEffect(() => {
     if (isOpen && activeTab === 'search' && inputRef.current) {
@@ -111,88 +112,62 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
 
   const handleWatchlistClick = () => document.getElementById('watchlist')?.scrollIntoView({ behavior: 'smooth' });
 
-  const headerRef = useRef<HTMLElement>(null);
-
-  // Floating Dock: hidden while on the CD gallery hero, and hidden after scrolling to/past the Explore button
-  const [isDockVisible, setIsDockVisible] = useState(false);
-
+  // Unified scroll handler: Smart Header hide/show + Floating Dock visibility
   useEffect(() => {
     let rafId: number | null = null;
-    const checkScroll = () => {
-      if (rafId) return;
-      rafId = requestAnimationFrame(() => {
-        rafId = null;
-        // CD page height (upcoming-theaters / a24-disc-hero)
-        const cdHero = document.getElementById('upcoming-theaters') || document.querySelector('.a24-disc-hero');
-        const heroHeight = cdHero ? cdHero.clientHeight : window.innerHeight;
-        // Threshold: pop up after scrolling ~40% of the CD gallery (or 320px)
-        const threshold = Math.min(heroHeight * 0.4, 350);
-        const scrollY = window.scrollY || document.documentElement.scrollTop;
-
-        // Hide after scrolling into the feedback section so it does not overlap the feedback button
-        const feedbackEl = document.getElementById('feedback');
-        let inFeedback = false;
-        if (feedbackEl) {
-          const rect = feedbackEl.getBoundingClientRect();
-          inFeedback = rect.top <= window.innerHeight * 0.7;
-        }
-
-        setIsDockVisible(scrollY > threshold && !inFeedback);
-      });
-    };
-
-    checkScroll();
-    window.addEventListener('scroll', checkScroll, { passive: true });
-    window.addEventListener('resize', checkScroll, { passive: true });
-    return () => {
-      window.removeEventListener('scroll', checkScroll);
-      window.removeEventListener('resize', checkScroll);
-      if (rafId) cancelAnimationFrame(rafId);
-    };
-  }, []);
-
-
-  // Smart Header: Hide on scroll down, show on scroll up
-  useGSAP(() => {
-    if (!headerRef.current) return;
-    
     let lastScrollY = window.scrollY;
-    let rafId: number | null = null;
+    let heroThreshold = 350;
 
-    const handleScroll = () => {
-      if (rafId) return; // Already scheduled for this frame
+    const measureThreshold = () => {
+      const cdHero = document.getElementById('upcoming-theaters') || document.querySelector('.a24-disc-hero');
+      const heroHeight = cdHero ? cdHero.clientHeight : window.innerHeight;
+      heroThreshold = Math.min(heroHeight * 0.4, 350);
+    };
+
+    const onScroll = () => {
+      if (rafId !== null) return;
       rafId = requestAnimationFrame(() => {
         rafId = null;
-        if (!headerRef.current) return;
-        const currentScrollY = window.scrollY;
-        
-        if (currentScrollY > 100 && currentScrollY > lastScrollY) {
-          gsap.to(headerRef.current, { yPercent: -100, duration: 0.4, ease: 'power2.out' });
-        } else {
-          gsap.to(headerRef.current, { yPercent: 0, duration: 0.4, ease: 'power2.out' });
+        const currentScrollY = window.scrollY || document.documentElement.scrollTop;
+
+        if (headerRef.current) {
+          const shouldHide = currentScrollY > 100 && currentScrollY > lastScrollY;
+          if (shouldHide !== isHeaderHiddenRef.current) {
+            isHeaderHiddenRef.current = shouldHide;
+            gsap.to(headerRef.current, {
+              yPercent: shouldHide ? -100 : 0,
+              duration: 0.35,
+              ease: 'power2.out',
+              overwrite: 'auto',
+            });
+          }
+          headerRef.current.classList.toggle('scrolled', currentScrollY > 50);
         }
-        
-        if (currentScrollY > 50) {
-          headerRef.current.classList.add('scrolled');
-        } else {
-          headerRef.current.classList.remove('scrolled');
-        }
-        
         lastScrollY = currentScrollY;
+
+        const feedbackEl = document.getElementById('feedback');
+        const inFeedback = feedbackEl
+          ? feedbackEl.getBoundingClientRect().top <= window.innerHeight * 0.7
+          : false;
+        const nextVisible = currentScrollY > heroThreshold && !inFeedback;
+        setIsDockVisible((prev) => (prev === nextVisible ? prev : nextVisible));
       });
     };
-    
-    window.addEventListener('scroll', handleScroll, { passive: true });
+
+    measureThreshold();
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', measureThreshold, { passive: true });
     return () => {
-      window.removeEventListener('scroll', handleScroll);
-      if (rafId) cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', measureThreshold);
+      if (rafId !== null) cancelAnimationFrame(rafId);
     };
   }, []);
 
   const [openAnimPhase, setOpenAnimPhase] = useState<'initial' | 'expanded'>('initial');
   const animState: 'closed' | 'initial' | 'expanded' = isOpen ? openAnimPhase : 'closed';
 
-  // Pure transparent frosted glass effect from start: compact transparent pill -> springs open to full width
   useEffect(() => {
     if (!isOpen) return;
     let expandTimer: ReturnType<typeof setTimeout> | null = null;
@@ -232,15 +207,12 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
           data-locomotive-scroll-stop
           onClick={() => setIsOpen(false)}
         >
-          {/* Ambient backlight glow behind pill */}
           <div className={`search-ambient-glow ${animState === 'expanded' ? 'glow-expanded' : animState === 'initial' ? 'glow-active' : ''}`} />
 
-          {/* Search Stage down the header */}
           <div
             className="search-motion-stage"
             onClick={e => e.stopPropagation()}
           >
-            {/* The transparent frosted glass search pill: starts directly from transparent effect, expands with spring & shimmer */}
             <div
               className={`search-motion-pill ${
                 animState === 'expanded'
@@ -250,7 +222,6 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
                   : 'state-hidden'
               }`}
             >
-              {/* Magnifying Glass SVG Icon with stroke draw animation in white */}
               <svg
                 className={`search-motion-icon ${
                   animState === 'expanded' ? 'icon-shift' : 'icon-pop'
@@ -263,7 +234,6 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
                 <path className="icon-handle" d="M39.5 40.5L52 53" stroke="currentColor" strokeWidth="5.5" strokeLinecap="round" />
               </svg>
 
-              {/* Live Search Form Input directly inside transparent frosted glass */}
               <form onSubmit={handleSearchSubmit} className="search-pill-form">
                 <input
                   ref={inputRef}
@@ -305,7 +275,6 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
               </button>
             </div>
 
-            {/* 2nd image matching capsule: [ Search ] Categories Languages */}
             <div className={`search-capsule-panel ${animState === 'expanded' ? 'panel-visible' : ''}`}>
               <div className="search-capsule-bar">
                 <button
@@ -368,107 +337,91 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
         document.body
       )}
 
-    {/* SVG Chromatic Displacement Glass Filter for Liquid Glass Dock */}
-    <svg className="glass-surface__filter" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <defs>
-        <filter id="glass-filter-_r_b_" colorInterpolationFilters="sRGB" x="0%" y="0%" width="100%" height="100%">
-          <feImage
-            x="0"
-            y="0"
-            width="100%"
-            height="100%"
-            preserveAspectRatio="none"
-            result="map"
-            href="/glass-map.png"
-          />
-          <feDisplacementMap in="SourceGraphic" in2="map" id="redchannel" result="dispRed" scale="-20" xChannelSelector="R" yChannelSelector="G" />
-          <feColorMatrix in="dispRed" type="matrix" values="1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0" result="red" />
-          <feDisplacementMap in="SourceGraphic" in2="map" id="greenchannel" result="dispGreen" scale="-24" xChannelSelector="R" yChannelSelector="G" />
-          <feColorMatrix in="dispGreen" type="matrix" values="0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 1 0" result="green" />
-          <feDisplacementMap in="SourceGraphic" in2="map" id="bluechannel" result="dispBlue" scale="-28" xChannelSelector="R" yChannelSelector="G" />
-          <feColorMatrix in="dispBlue" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 1 0" result="blue" />
-          <feBlend in="red" in2="green" mode="screen" result="rg" />
-          <feBlend in="rg" in2="blue" mode="screen" result="output" />
-          <feGaussianBlur in="output" stdDeviation="3" />
-        </filter>
-      </defs>
-    </svg>
+      {/* SVG Chromatic Displacement Glass Filter for Liquid Glass Dock */}
+      <svg className="glass-surface__filter" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <defs>
+          <filter id="glass-filter-_r_b_" colorInterpolationFilters="sRGB" x="0%" y="0%" width="100%" height="100%">
+            <feImage
+              x="0"
+              y="0"
+              width="100%"
+              height="100%"
+              preserveAspectRatio="none"
+              result="map"
+              href="/glass-map.png"
+            />
+            <feDisplacementMap in="SourceGraphic" in2="map" id="redchannel" result="dispRed" scale="-20" xChannelSelector="R" yChannelSelector="G" />
+            <feColorMatrix in="dispRed" type="matrix" values="1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1 0" result="red" />
+            <feDisplacementMap in="SourceGraphic" in2="map" id="greenchannel" result="dispGreen" scale="-24" xChannelSelector="R" yChannelSelector="G" />
+            <feColorMatrix in="dispGreen" type="matrix" values="0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 1 0" result="green" />
+            <feDisplacementMap in="SourceGraphic" in2="map" id="bluechannel" result="dispBlue" scale="-28" xChannelSelector="R" yChannelSelector="G" />
+            <feColorMatrix in="dispBlue" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 1 0" result="blue" />
+            <feBlend in="red" in2="green" mode="screen" result="rg" />
+            <feBlend in="rg" in2="blue" mode="screen" result="output" />
+            <feGaussianBlur in="output" stdDeviation="3" />
+          </filter>
+        </defs>
+      </svg>
 
-    {/* Floating Liquid Glass Apple Style Dock (Pops up down after scrolling CD's page) */}
-    <div className={`wrapper apple-dock-wrapper ${isDockVisible ? 'dock-visible' : 'dock-hidden'}`}>
-      <div className="liquidglass">
-        <Dock direction="middle" magnification={82} distance={130} className="apple-glass-dock">
-          <DockItem
-            size={54}
-            onClick={() => { setIsOpen(true); setActiveTab('search'); }}
-            className="aspect-square cursor-pointer flex items-center justify-center select-none"
-          >
-            <DockLabel>Search</DockLabel>
-            <DockIcon>
-              <div className="dock-logo-container">
-                <img
-                  src="/dock/search.png"
-                  alt="Search"
-                  className="dock-logo-img dock-logo-search"
-                />
-              </div>
-            </DockIcon>
-          </DockItem>
+      {/* Floating Liquid Glass Apple Style Dock */}
+      <div className={`wrapper apple-dock-wrapper ${isDockVisible ? 'dock-visible' : 'dock-hidden'}`}>
+        <div className="liquidglass">
+          <Dock direction="middle" magnification={82} distance={130} className="apple-glass-dock">
+            <DockItem
+              size={54}
+              onClick={() => { setIsOpen(true); setActiveTab('search'); }}
+              className="aspect-square cursor-pointer flex items-center justify-center select-none"
+            >
+              <DockLabel>Search</DockLabel>
+              <DockIcon>
+                <div className="dock-logo-container">
+                  <img src="/dock/search.png" alt="Search" className="dock-logo-img dock-logo-search" />
+                </div>
+              </DockIcon>
+            </DockItem>
 
-          <DockItem
-            size={54}
-            onClick={() => { setIsOpen(true); setActiveTab('genre'); }}
-            className="aspect-square cursor-pointer flex items-center justify-center select-none"
-          >
-            <DockLabel>Categories</DockLabel>
-            <DockIcon>
-              <div className="dock-logo-container">
-                <img
-                  src="/dock/categories.png"
-                  alt="Categories"
-                  className="dock-logo-img dock-logo-categories"
-                />
-              </div>
-            </DockIcon>
-          </DockItem>
+            <DockItem
+              size={54}
+              onClick={() => { setIsOpen(true); setActiveTab('genre'); }}
+              className="aspect-square cursor-pointer flex items-center justify-center select-none"
+            >
+              <DockLabel>Categories</DockLabel>
+              <DockIcon>
+                <div className="dock-logo-container">
+                  <img src="/dock/categories.png" alt="Categories" className="dock-logo-img dock-logo-categories" />
+                </div>
+              </DockIcon>
+            </DockItem>
 
-          <DockItem
-            size={54}
-            onClick={() => { setIsOpen(true); setActiveTab('language'); }}
-            className="aspect-square cursor-pointer flex items-center justify-center select-none"
-          >
-            <DockLabel>Languages</DockLabel>
-            <DockIcon>
-              <div className="dock-logo-container">
-                <img
-                  src="/dock/languages.png"
-                  alt="Languages"
-                  className="dock-logo-img dock-logo-languages"
-                />
-              </div>
-            </DockIcon>
-          </DockItem>
+            <DockItem
+              size={54}
+              onClick={() => { setIsOpen(true); setActiveTab('language'); }}
+              className="aspect-square cursor-pointer flex items-center justify-center select-none"
+            >
+              <DockLabel>Languages</DockLabel>
+              <DockIcon>
+                <div className="dock-logo-container">
+                  <img src="/dock/languages.png" alt="Languages" className="dock-logo-img dock-logo-languages" />
+                </div>
+              </DockIcon>
+            </DockItem>
 
-          <DockItem
-            size={54}
-            onClick={handleWatchlistClick}
-            className="aspect-square cursor-pointer flex items-center justify-center select-none relative"
-          >
-            <DockLabel>Watchlist</DockLabel>
-            <DockIcon>
-              <div className="dock-logo-container">
-                <img
-                  src="/dock/watchlist.png"
-                  alt="Watchlist"
-                  className="dock-logo-img dock-logo-watchlist"
-                />
-                {watchlist.size > 0 && <span className="watch-count">{watchlist.size}</span>}
-              </div>
-            </DockIcon>
-          </DockItem>
-        </Dock>
+            <DockItem
+              size={54}
+              onClick={handleWatchlistClick}
+              className="aspect-square cursor-pointer flex items-center justify-center select-none relative"
+            >
+              <DockLabel>Watchlist</DockLabel>
+              <DockIcon>
+                <div className="dock-logo-container">
+                  <img src="/dock/watchlist.png" alt="Watchlist" className="dock-logo-img dock-logo-watchlist" />
+                  {watchlist.size > 0 && <span className="watch-count">{watchlist.size}</span>}
+                </div>
+              </DockIcon>
+            </DockItem>
+          </Dock>
+        </div>
       </div>
-    </div>
     </>
   );
 };
