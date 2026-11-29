@@ -366,7 +366,7 @@ mark { background: var(--blue); color: #fff; padding: 0 4px; border-radius: 3px;
 
 /* universal-viewport-polish */
 #search-results, #discover, #watchlist, footer {
-  max-width: 1680px;
+  max-width: 1920px;
   margin-inline: auto;
 }
 .a24-webgl-fallback {

@@ -1,7 +1,6 @@
 .poster-card {
   flex: 0 0 220px;
   width: 220px;
-  perspective: 1000px;
   padding: 0;
   user-select: none;
   scroll-snap-align: start;
@@ -113,7 +112,7 @@
 .poster-vignette {
   position: absolute;
   inset: 0;
-  box-shadow: inset 0 0 30px rgba(0, 0, 0, 0.4);
+  box-shadow: none;
   pointer-events: none;
   z-index: 1;
 }

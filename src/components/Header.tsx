@@ -124,6 +124,18 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
       heroThreshold = Math.min(heroHeight * 0.4, 350);
     };
 
+    let inFeedback = false;
+    const feedbackEl = document.getElementById('feedback');
+    const feedbackObserver = feedbackEl && typeof IntersectionObserver !== 'undefined'
+      ? new IntersectionObserver(([entry]) => {
+          inFeedback = Boolean(entry?.isIntersecting);
+          const y = window.scrollY || document.documentElement.scrollTop;
+          const nextVisible = y > heroThreshold && !inFeedback;
+          setIsDockVisible((prev) => (prev === nextVisible ? prev : nextVisible));
+        }, { rootMargin: '0px 0px -30% 0px' })
+      : null;
+    if (feedbackEl && feedbackObserver) feedbackObserver.observe(feedbackEl);
+
     const onScroll = () => {
       if (rafId !== null) return;
       rafId = requestAnimationFrame(() => {
@@ -145,10 +157,6 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
         }
         lastScrollY = currentScrollY;
 
-        const feedbackEl = document.getElementById('feedback');
-        const inFeedback = feedbackEl
-          ? feedbackEl.getBoundingClientRect().top <= window.innerHeight * 0.7
-          : false;
         const nextVisible = currentScrollY > heroThreshold && !inFeedback;
         setIsDockVisible((prev) => (prev === nextVisible ? prev : nextVisible));
       });
@@ -159,6 +167,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', measureThreshold, { passive: true });
     return () => {
+      feedbackObserver?.disconnect();
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', measureThreshold);
       if (rafId !== null) cancelAnimationFrame(rafId);

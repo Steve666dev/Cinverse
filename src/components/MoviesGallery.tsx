@@ -867,7 +867,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         powerPreference: isMobileOrTablet || isLowEnd ? 'default' : 'high-performance',
       });
     } catch {
-      setWebglFallback(true);
+      queueMicrotask(() => setWebglFallback(true));
       onHeroReadyRef.current?.();
       return;
     }
