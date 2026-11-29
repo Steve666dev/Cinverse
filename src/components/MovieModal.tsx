@@ -4,6 +4,8 @@ import type { Movie, Review, CastMember } from '../types';
 import { useWatchlist } from '../context/watchlistStore';
 import { fetchTMDBMovieById, fetchLiveImdbRatingForMovie, fetchTrailerVideoId, broadcastMovieMetadataUpdate, hasFreshLiveImdb } from '../data/api';
 import { formatDisplayRating, getImdbUrl } from '../utils/imdb';
+import { getDeviceToday } from '../utils/deviceDate';
+import { parseYMD, toDayNumber } from '../utils/releaseStatus';
 import './MovieModal.css';
 import { recordTaste } from '../utils/tasteTracker';
 import { BookmarkIcon } from './BookmarkIcon';
@@ -36,6 +38,32 @@ const getDirectOttUrl = (providerName: string, movieTitle: string, fallbackUrl?:
 
   if (fallbackUrl && !fallbackUrl.includes('themoviedb.org')) return fallbackUrl;
   return `https://www.justwatch.com/in/search?q=${q}`;
+};
+
+const ALLOWED_IN_OTT_RE = /(netflix|amazon|prime video|hotstar|disney|jiocinema|jio|zee5|zee 5|sonyliv|sony liv|apple tv|youtube|google play|sun nxt|aha|lionsgate|mx player|bookmyshow|mubi|hoichoi|manoramamax|eros|crunchyroll|discovery|fancode|hungama)/i;
+
+const isMovieInTheatricalWindow = (movie: Movie): { inTheaters: boolean; isUpcoming: boolean } => {
+  const rawDate = (movie as Movie & { releaseDate?: string; rawDate?: string }).releaseDate
+    || (movie as Movie & { rawDate?: string }).rawDate
+    || '';
+  const today = getDeviceToday(new Date());
+  const todayNum = toDayNumber(today.y, today.m, today.d);
+
+  if (rawDate) {
+    const rel = parseYMD(rawDate);
+    if (rel) {
+      const diff = toDayNumber(rel.y, rel.m, rel.d) - todayNum;
+      if (diff > 0) return { inTheaters: true, isUpcoming: true };
+      if (diff >= -45) return { inTheaters: true, isUpcoming: false };
+      return { inTheaters: false, isUpcoming: false };
+    }
+  }
+
+  // Fallback if only year is present and it's in the future
+  if (movie.y && movie.y > today.y) {
+    return { inTheaters: true, isUpcoming: true };
+  }
+  return { inTheaters: false, isUpcoming: false };
 };
 
 const getTicketBookingPlatforms = (movieTitle: string) => {
@@ -499,8 +527,10 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                   
                   {/* Direct Streaming Providers or Theater Ticket Booking */}
                   {(() => {
-                    const providers = activeMovie.watchProviders || [];
-                    const hasOtt = providers.length > 0;
+                    const rawProviders = activeMovie.watchProviders || [];
+                    const providers = rawProviders.filter((p) => p?.name && ALLOWED_IN_OTT_RE.test(p.name));
+                    const { inTheaters, isUpcoming } = isMovieInTheatricalWindow(activeMovie);
+                    const hasOtt = !inTheaters && providers.length > 0;
                     const bookingPlatforms = getTicketBookingPlatforms(activeMovie.t);
 
                     return (
@@ -508,7 +538,11 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                         <div className="watch-quick-header">
                           <div className="watch-quick-title">
                             <span className="verified-shield">{hasOtt ? '✓' : '🎟'}</span>
-                            <span>{hasOtt ? 'Stream on Apps' : 'In Theaters — Book Tickets'}</span>
+                            <span>
+                              {hasOtt
+                                ? 'Stream on Apps'
+                                : (isUpcoming ? 'Upcoming in Theaters — Book Tickets' : 'In Theaters — Book Tickets')}
+                            </span>
                           </div>
                         </div>
                         <div className="watch-quick-providers">

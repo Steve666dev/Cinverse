@@ -1000,7 +1000,7 @@ export const fetchActorFilmography = async (actorIdOrName: number | string): Pro
 };
 
 // ─── sessionStorage catalog cache (cleared on version bump) ──────────────────
-const CACHE_VERSION = 'v12_exact_imdb_match';
+const CACHE_VERSION = 'v13_strict_in_ott_theaters';
 let hasCleanedStaleSessionCache = false;
 
 interface LiveImdbEntry {
