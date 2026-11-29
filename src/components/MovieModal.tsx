@@ -17,6 +17,51 @@ interface MovieModalProps {
   onSelectActor?: (actor: CastMember) => void;
 }
 
+const getDirectOttUrl = (providerName: string, movieTitle: string, fallbackUrl?: string): string => {
+  const q = encodeURIComponent(movieTitle.trim());
+  const name = providerName.toLowerCase();
+
+  if (name.includes('netflix')) return `https://www.netflix.com/search?q=${q}`;
+  if (name.includes('amazon') || name.includes('prime')) return `https://www.primevideo.com/search/ref=atv_nb_sr?phrase=${q}`;
+  if (name.includes('hotstar') || name.includes('disney') || name.includes('jiocinema') || name.includes('jio')) {
+    return `https://www.hotstar.com/in/explore?search_query=${q}`;
+  }
+  if (name.includes('zee5') || name.includes('zee 5')) return `https://www.zee5.com/search?q=${q}`;
+  if (name.includes('sony')) return `https://www.sonyliv.com/search?q=${q}`;
+  if (name.includes('apple')) return `https://tv.apple.com/in/search?term=${q}`;
+  if (name.includes('youtube')) return `https://www.youtube.com/results?search_query=${encodeURIComponent(`${movieTitle.trim()} full movie`)}`;
+  if (name.includes('google play')) return `https://play.google.com/store/search?q=${q}&c=movies`;
+  if (name.includes('sun nxt')) return `https://www.sunnxt.com/search?q=${q}`;
+  if (name.includes('aha')) return `https://www.aha.video/search?q=${q}`;
+  if (name.includes('lionsgate')) return `https://lionsgateplay.com/search?q=${q}`;
+  if (name.includes('mx player')) return `https://www.mxplayer.in/search?q=${q}`;
+  if (name.includes('bookmyshow')) return `https://in.bookmyshow.com/explore/stream-movies?q=${q}`;
+
+  if (fallbackUrl && !fallbackUrl.includes('themoviedb.org')) return fallbackUrl;
+  return `https://www.justwatch.com/in/search?q=${q}`;
+};
+
+const getTicketBookingPlatforms = (movieTitle: string) => {
+  const q = encodeURIComponent(movieTitle.trim());
+  return [
+    {
+      name: 'BookMyShow',
+      url: `https://in.bookmyshow.com/explore/movies?q=${q}`,
+      badge: 'BMS'
+    },
+    {
+      name: 'District by Zomato',
+      url: `https://www.district.in/search?q=${q}`,
+      badge: 'DST'
+    },
+    {
+      name: 'PVR INOX',
+      url: `https://www.pvrcinemas.com/search?q=${q}`,
+      badge: 'PVR'
+    }
+  ];
+};
+
 const getYouTubeVideoId = (movie: Movie): string | null => {
   // Parse trailerYoutubeId or trailerUrl if provided from API
   const url = (movie.trailerYoutubeId || movie.trailerUrl || '').trim();
@@ -488,110 +533,64 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                   </div>
                   <p id="modalBlurb">{activeMovie.blurb || 'No synopsis available for this title.'}</p>
                   
-                  {/* Direct Streaming Providers */}
-                  <div className="modal-watch-quick-bar" style={{ marginTop: '30px' }}>
-                    <div className="watch-quick-header">
-                      <div className="watch-quick-title">
-                        <span className="verified-shield">✓</span>
-                        <span>Stream on Apps</span>
-                      </div>
-                    </div>
-                    <div className="watch-quick-providers">
-                      {(activeMovie.watchProviders || []).map((provider, i) => (
-                        <a
-                          key={i}
-                          href={provider.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="quick-provider-pill"
-                          title={`Watch ${activeMovie.t} on ${provider.name}`}
-                          onClick={e => e.stopPropagation()}
-                        >
-                          {provider.logo ? (
-                            <img src={provider.logo} alt={provider.name} className="quick-provider-logo" />
-                          ) : (
-                            <span className="quick-provider-icon">▶</span>
-                          )}
-                          <span className="quick-provider-name">{provider.name}</span>
-                          <span className="quick-provider-arrow">↗</span>
-                        </a>
-                      ))}
-                    </div>
-                  </div>
+                  {/* Direct Streaming Providers or Theater Ticket Booking */}
+                  {(() => {
+                    const providers = activeMovie.watchProviders || [];
+                    const hasOtt = providers.length > 0;
+                    const bookingPlatforms = getTicketBookingPlatforms(activeMovie.t);
 
-                  {((activeMovie.castMembers && activeMovie.castMembers.length > 0) || activeMovie.cast) && (
-                    <div className="modal-cast-section">
-                      <div className="cast-header-row">
-                        <div className="cast-label">
-                          <span>★</span>
-                          <span>Starring Cast</span>
+                    return (
+                      <div className="modal-watch-quick-bar" style={{ marginTop: '30px' }}>
+                        <div className="watch-quick-header">
+                          <div className="watch-quick-title">
+                            <span className="verified-shield">{hasOtt ? '✓' : '🎟'}</span>
+                            <span>{hasOtt ? 'Stream on Apps' : 'In Theaters — Book Tickets'}</span>
+                          </div>
                         </div>
-                        <div className="cast-hint">Click actor to view their movies ↗</div>
-                      </div>
-                      <div className="cast-cards-grid">
-                        {activeMovie.castMembers && activeMovie.castMembers.length > 0 ? (
-                          activeMovie.castMembers.map((member, idx) => (
-                            <div
-                              key={member.id || idx}
-                              className="cast-card"
-                              onClick={() => onSelectActor?.(member)}
-                              title={`Click to view all movies ${member.name} acted in`}
-                            >
-                              <div className="cast-avatar">
-                                {member.photo ? (
-                                  <img
-                                    src={member.photo}
-                                    alt={member.name}
-                                    loading="lazy"
-                                    onError={(e) => {
-                                      (e.target as HTMLImageElement).style.display = 'none';
-                                    }}
-                                  />
-                                ) : (
-                                  <div className="cast-avatar-letter">
-                                    {member.name.charAt(0)}
-                                  </div>
-                                )}
-                              </div>
-                              <div className="cast-card-info">
-                                <div className="cast-card-name">
-                                  <span>{member.name}</span>
-                                  <span className="cast-card-arrow">↗</span>
-                                </div>
-                                {member.character && (
-                                  <div className="cast-card-character">
-                                    as {member.character}
-                                  </div>
-                                )}
-                              </div>
-                            </div>
-                          ))
-                        ) : activeMovie.cast ? (
-                          activeMovie.cast.split(',').map((name, idx) => {
-                            const trimmedName = name.trim();
-                            const castObj: CastMember = { name: trimmedName };
-                            return (
-                              <div
-                                key={idx}
-                                className="cast-card"
-                                onClick={() => onSelectActor?.(castObj)}
-                                title={`Click to view all movies ${trimmedName} acted in`}
+                        <div className="watch-quick-providers">
+                          {hasOtt ? (
+                            providers.map((provider, i) => (
+                              <a
+                                key={i}
+                                href={getDirectOttUrl(provider.name, activeMovie.t, provider.url || activeMovie.watchUrl)}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="quick-provider-pill"
+                                title={`Watch ${activeMovie.t} on ${provider.name}`}
+                                onClick={e => e.stopPropagation()}
                               >
-                                <div className="cast-avatar">
-                                  <div className="cast-avatar-letter">
-                                    {trimmedName.charAt(0)}
-                                  </div>
-                                </div>
-                                <div className="cast-card-info">
-                                  <div className="cast-card-name">
-                                    <span>{trimmedName}</span>
-                                    <span className="cast-card-arrow">↗</span>
-                                  </div>
-                                  <div className="cast-card-character">
-                                    View filmography
-                                  </div>
-                                </div>
-                              </div>
+                                {provider.logo ? (
+                                  <img src={provider.logo} alt={provider.name} className="quick-provider-logo" />
+                                ) : (
+                                  <span className="quick-provider-icon">▶</span>
+                                )}
+                                <span className="quick-provider-name">{provider.name}</span>
+                                <span className="quick-provider-arrow">↗</span>
+                              </a>
+                            ))
+                          ) : (
+                            bookingPlatforms.map((platform) => (
+                              <a
+                                key={platform.name}
+                                href={platform.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="quick-provider-pill"
+                                title={`Book tickets for ${activeMovie.t} on ${platform.name}`}
+                                onClick={e => e.stopPropagation()}
+                              >
+                                <span className="quick-provider-icon" style={{ fontSize: '0.7rem', fontWeight: 700, letterSpacing: '0.04em' }}>
+                                  {platform.badge}
+                                </span>
+                                <span className="quick-provider-name">{platform.name}</span>
+                                <span className="quick-provider-arrow">↗</span>
+                              </a>
+                            ))
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
                             );
                           })
                         ) : null}
