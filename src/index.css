@@ -302,3 +302,42 @@ mark { background: var(--blue); color: #fff; padding: 0 4px; border-radius: 3px;
   }
   .reveal { opacity: 1 !important; transform: none !important; }
 }
+/* ── Performance & Layout Alignment Patch ── */
+
+/* Isolate off-screen sections so initial open/reload skips painting hidden rows */
+main > section,
+section[id] {
+  content-visibility: auto;
+  contain-intrinsic-size: 1px 650px;
+}
+
+/* Keep poster cards lightweight during scroll and hover */
+.poster-card {
+  contain: layout paint style;
+  transform: translateZ(0);
+}
+
+.poster-card img {
+  decoding: async;
+  will-change: auto;
+}
+
+/* Remove expensive per-card backdrop blur (biggest Chrome scroll-lag trigger) */
+.poster-card [class*="badge"],
+.poster-card [class*="pill"],
+.poster-card [class*="rating"],
+.poster-card [class*="year"],
+.poster-card button {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background-color: rgba(12, 12, 12, 0.82);
+}
+
+/* Align section headers cleanly with arrow controls */
+.reel-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  padding-inline: 5%;
+}
