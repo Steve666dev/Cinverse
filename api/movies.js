@@ -1,3 +1,4 @@
+import { applyApiSecurity } from '../lib/apiSecurity.js';
 import { applyRateLimit } from '../lib/rateLimit.js';
 import { getTmdbApiKey, getOmdbApiKey } from '../lib/serverKeys.js';
 import { parseYMD } from '../lib/releaseWindow.js';
@@ -17,7 +18,7 @@ export function _resetMoviesCacheForTests() {
 }
 
 export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  if (!applyApiSecurity(req, res)) return;
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Content-Type', 'application/json');
   res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=1800');

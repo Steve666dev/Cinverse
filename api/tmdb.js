@@ -1,3 +1,4 @@
+import { applyApiSecurity } from '../lib/apiSecurity.js';
 import { applyRateLimit } from '../lib/rateLimit.js';
 import { getTmdbApiKey } from '../lib/serverKeys.js';
 import { clearProxyCache, fetchUpstreamWithCache } from '../lib/upstreamProxy.js';
@@ -51,6 +52,7 @@ function extractRawTmdbPath(req) {
 }
 
 export default async function handler(req, res) {
+  if (!applyApiSecurity(req, res)) return;
   if (req.method && req.method !== 'GET') {
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
   }

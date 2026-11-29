@@ -1,3 +1,4 @@
+import { applyApiSecurity } from '../lib/apiSecurity.js';
 import fs from 'fs';
 import path from 'path';
 import { applyRateLimit } from '../lib/rateLimit.js';
@@ -109,7 +110,7 @@ function pickBestFallback(cached, ds) {
 }
 
 export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  if (!applyApiSecurity(req, res)) return;
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Content-Type', 'application/json');
   res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');

@@ -2,9 +2,6 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { Movie, Review, CastMember } from '../types';
 import { useWatchlist } from '../context/watchlistStore';
-import { ScrollProgress } from '@/components/core/scroll-progress';
-import { GlowEffect } from '@/components/core/glow-effect';
-import { TextShimmerWave } from '@/components/core/text-shimmer-wave';
 import { fetchTMDBMovieById, fetchLiveImdbRatingForMovie, fetchTrailerVideoId, broadcastMovieMetadataUpdate, hasFreshLiveImdb } from '../data/api';
 import { formatDisplayRating, getImdbUrl } from '../utils/imdb';
 import './MovieModal.css';
@@ -95,8 +92,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
   const [isResolvingTrailer, setIsResolvingTrailer] = useState<boolean>(false);
   const [resolvedState, setResolvedState] = useState<{ key: string; patch: Partial<Movie> } | null>(null);
   const { watchlist, toggleWatch } = useWatchlist();
-  const contentRef = useRef<HTMLDivElement>(null);
-  const movieRef = useRef<Movie | null>(movie);
+    const movieRef = useRef<Movie | null>(movie);
   useEffect(() => {
     movieRef.current = movie;
   });
@@ -362,13 +358,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
     <>
       <div id="modalBackdrop" className="open" onClick={onClose} onWheel={e => e.stopPropagation()}>
         <div style={{ position: 'relative', display: 'flex', borderRadius: '16px' }}>
-          {!trailerOpen && (
-            <GlowEffect
-              colors={['#0894FF', '#C959DD', '#FF2E54', '#FF9004']}
-              mode='flow'
-              blur='medium'
-            />
-          )}
+          
           <div id="modalCard" data-lenis-prevent="true" data-locomotive-scroll-stop onClick={e => e.stopPropagation()} onWheel={e => e.stopPropagation()}>
             <div
             id="modalPoster"
@@ -410,19 +400,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
 
             <div id="modalTagline">{activeMovie.tagline}</div>
             <h2 id="modalTitle">
-              <TextShimmerWave
-                duration={2}
-                spread={1.2}
-                zDistance={2}
-                scaleDistance={1.08}
-                rotateYDistance={15}
-                style={{
-                  '--base-color': '#ffffff',
-                  '--base-gradient-color': '#f5c518',
-                } as React.CSSProperties}
-              >
-                {activeMovie.t}
-              </TextShimmerWave>
+              {activeMovie.t}
             </h2>
 
             <div className="modal-tabs">
@@ -449,21 +427,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
               </button>
             </div>
 
-            {/* Scroll Progress Bar for Modal Content */}
-            <div className="modal-scroll-progress-wrapper">
-              <div className="modal-scroll-progress-bg" />
-              <ScrollProgress
-                className="modal-scroll-progress-bar"
-                containerRef={contentRef}
-                springOptions={{
-                  stiffness: 280,
-                  damping: 18,
-                  mass: 0.3,
-                }}
-              />
-            </div>
-
-            <div className="modal-content custom-scrollbar" data-lenis-prevent="true" data-locomotive-scroll-stop ref={contentRef} onWheel={e => e.stopPropagation()}>
+            <div className="modal-content custom-scrollbar" data-lenis-prevent="true" data-locomotive-scroll-stop onWheel={e => e.stopPropagation()}>
               {activeTab === 'overview' && (
                 <div className="tab-pane overview-pane">
                   <div id="modalMeta">

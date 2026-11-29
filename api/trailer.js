@@ -1,3 +1,4 @@
+import { applyApiSecurity } from '../lib/apiSecurity.js';
 import { applyRateLimit } from '../lib/rateLimit.js';
 import { getTmdbApiKey, getOmdbApiKey } from '../lib/serverKeys.js';
 import { resolveTmdbTrailerId } from '../lib/trailer.js';
@@ -84,6 +85,7 @@ async function resolveYouTubeTrailerId(title, year) {
 }
 
 export default async function handler(req, res) {
+  if (!applyApiSecurity(req, res)) return;
   if (req.method && req.method !== 'GET') {
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
   }
