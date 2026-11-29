@@ -229,6 +229,7 @@ export default async function handler(req, res) {
 
         const payload = { ok: true, ratings };
         if (OMDB_KEY && fallbackIds.length < uniqueIds.length) {
+          if (responseCache.size >= 500) { responseCache.delete(responseCache.keys().next().value); }
           responseCache.set(cacheKey, { payload, expiresAt: Date.now() + RESPONSE_TTL_MS });
         }
         return { status: 200, payload };
@@ -239,7 +240,8 @@ export default async function handler(req, res) {
           const live = await fetchOmdbLive({ i: cleanId }, OMDB_KEY);
           if (live) {
             const payload = { ok: true, ...live };
-            responseCache.set(cacheKey, { payload, expiresAt: Date.now() + RESPONSE_TTL_MS });
+            if (responseCache.size >= 500) { responseCache.delete(responseCache.keys().next().value); }
+          responseCache.set(cacheKey, { payload, expiresAt: Date.now() + RESPONSE_TTL_MS });
             return { status: 200, payload };
           }
         }
@@ -267,6 +269,7 @@ export default async function handler(req, res) {
         const live = await fetchOmdbLive(params, OMDB_KEY);
         if (live) {
           const payload = { ok: true, ...live };
+          if (responseCache.size >= 500) { responseCache.delete(responseCache.keys().next().value); }
           responseCache.set(cacheKey, { payload, expiresAt: Date.now() + RESPONSE_TTL_MS });
           return { status: 200, payload };
         }

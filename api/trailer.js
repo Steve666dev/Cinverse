@@ -145,6 +145,7 @@ export default async function handler(req, res) {
       }
 
       const cleanId = videoId && YT_ID_RE.test(videoId) ? videoId : null;
+      if (trailerCache.size >= 500) { trailerCache.delete(trailerCache.keys().next().value); }
       trailerCache.set(cacheKey, { videoId: cleanId, expiresAt: Date.now() + TRAILER_TTL_MS });
       return cleanId;
     })().finally(() => {

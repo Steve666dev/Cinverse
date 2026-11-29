@@ -20,7 +20,7 @@ export default async function handler(req, res) {
   res.setHeader('Access-Control-Allow-Origin', '*');
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Content-Type', 'application/json');
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+  res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=1800');
   res.setHeader('Pragma', 'no-cache');
 
   if (req.method === 'OPTIONS') {
@@ -77,6 +77,7 @@ export default async function handler(req, res) {
                 count: liveMovies.length
               }
             };
+            if (responseCacheByDay.size >= 14) { responseCacheByDay.delete(responseCacheByDay.keys().next().value); }
             responseCacheByDay.set(todayStr, {
               payload,
               expiresAt: Date.now() + CACHE_TTL_MS
