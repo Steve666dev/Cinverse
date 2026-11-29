@@ -184,8 +184,7 @@ function AppInner() {
     if (hasTriggeredFadeRef.current) return;
     const startedAt = introStartTimeRef.current || Date.now();
     const elapsed = Date.now() - startedAt;
-    const hasSeenIntro = typeof sessionStorage !== 'undefined' && sessionStorage.getItem('cinverse_intro_seen') === '1';
-    const MIN_INTRO_DURATION = hasSeenIntro ? 350 : 1200;
+    const MIN_INTRO_DURATION = 2800;
     if (elapsed < MIN_INTRO_DURATION) {
       setTimeout(() => {
         if (!hasTriggeredFadeRef.current && heroReadyRef.current && reelsReadyRef.current) {
