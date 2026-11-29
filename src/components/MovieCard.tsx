@@ -114,26 +114,6 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
     }));
   }, [initialUrl]);
 
-  // Async probe for memory cache so preloaded images display without synchronous setState in effect
-  useEffect(() => {
-    if (!currentSrc || globalLoadedPosters.has(currentSrc)) return;
-    let isCancelled = false;
-    const probe = new Image();
-    probe.src = currentSrc;
-    if (probe.complete && probe.naturalWidth > 0) {
-      globalLoadedPosters.add(currentSrc);
-      queueMicrotask(() => {
-        if (!isCancelled) setIsLoaded(true);
-      });
-      return () => { isCancelled = true; };
-    }
-    probe.onload = () => {
-      globalLoadedPosters.add(currentSrc);
-      if (!isCancelled) setIsLoaded(true);
-    };
-    return () => { isCancelled = true; };
-  }, [currentSrc, setIsLoaded]);
-
   // Ref callback to detect when browser already rendered image without firing onLoad
   const handleImgRef = useCallback((el: HTMLImageElement | null) => {
     if (el && el.complete && el.naturalWidth > 0) {
@@ -183,23 +163,23 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
       }}
       onMouseLeave={handleMouseOut}
     >
-      <div 
-        className={`poster-inner ${isClicked ? 'clicked' : ''}`} 
+      <div
+        className={`poster-inner ${isClicked ? 'clicked' : ''}`}
         ref={cardRef}
         onMouseMove={handleMouseMove}
         onClick={handleClick}
       >
         {isClicked && <div className="click-ripple"></div>}
-        
+
         {/* Shimmer skeleton while poster image loads */}
         {!isLoaded && !imgFailed && <div className="poster-loading-shimmer" />}
 
         {/* Actual Poster Image Frame */}
         {currentSrc && !imgFailed ? (
-          <img 
+          <img
             ref={handleImgRef}
-            src={currentSrc} 
-            alt={movie.t} 
+            src={currentSrc}
+            alt={movie.t}
             width={200}
             height={300}
             className={`poster-img ${isLoaded ? 'loaded' : 'loading'}`}
@@ -240,10 +220,10 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
           </div>
         </div>
 
-        {/* Watchlist Bookmark Ribbon Button (2-Logo) */}
-        <button 
-          className={`poster-heart-btn ${isSaved ? 'saved' : ''}`} 
-          onClick={handleHeartClick} 
+        {/* Watchlist Bookmark Ribbon Button */}
+        <button
+          className={`poster-heart-btn ${isSaved ? 'saved' : ''}`}
+          onClick={handleHeartClick}
           aria-label={isSaved ? "Remove from watchlist" : "Add to watchlist"}
           title={isSaved ? "Remove from watchlist" : "Add to watchlist"}
         >
@@ -254,4 +234,4 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
   );
 };
 
-export default MovieCard;
+export default React.memo(MovieCard);
