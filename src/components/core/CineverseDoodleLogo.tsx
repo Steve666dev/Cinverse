@@ -83,9 +83,7 @@ export function CineverseDoodleLogo() {
             ref={(el) => { lettersRef.current[i] = el; }}
             style={{ 
               display: 'inline-block',
-              lineHeight: 1,
-              willChange: 'transform, opacity, color' 
-            }}
+              lineHeight: 1}}
           >
             {char === ' ' ? '\u00A0' : char}
           </span>

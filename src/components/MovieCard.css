@@ -17,7 +17,6 @@
   background: #0d1117;
   border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.6);
-  transform: translate3d(0, 0, 0);
   transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s ease;
   cursor: pointer;
 }
@@ -272,5 +271,24 @@
   }
   .poster-title {
     font-size: 1.05rem;
+  }
+}
+
+/* cross-device-card-tuning */
+@media (hover: none) and (pointer: coarse) {
+  .poster-inner:hover {
+    will-change: auto;
+    border-color: rgba(255, 255, 255, 0.1);
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.6);
+  }
+  .poster-inner:hover .poster-img {
+    transform: none;
+    filter: none;
+  }
+}
+@media (max-width: 1024px) and (min-width: 601px) {
+  .poster-card {
+    flex: 0 0 195px;
+    width: 195px;
   }
 }

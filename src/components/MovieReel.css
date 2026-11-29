@@ -98,3 +98,17 @@ section.reel-section {
     gap: 14px;
   }
 }
+/* universal-screen-performance */
+section.reel-section {
+  max-width: 1680px;
+  margin-inline: auto;
+  padding: 48px clamp(16px, 5vw, 64px) 28px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 420px;
+}
+@media (max-width: 600px) {
+  section.reel-section {
+    padding: 36px max(16px, env(safe-area-inset-left, 16px)) 24px max(16px, env(safe-area-inset-right, 16px));
+    contain-intrinsic-size: auto 340px;
+  }
+}

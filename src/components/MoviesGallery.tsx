@@ -230,6 +230,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
   const [selectedFilmForTrailer, setSelectedFilmForTrailer] = useState<A24Film | null>(null);
   const [isTrailerOpen, setIsTrailerOpen] = useState(false);
   const [isIndexOpen, setIsIndexOpen] = useState(false);
+  const [webglFallback, setWebglFallback] = useState(false);
   const [isApiLoading, setIsApiLoading] = useState(true);
   const [apiError, setApiError] = useState<string | null>(null);
   const [theatricalDate, setTheatricalDate] = useState<TheatricalDateInfo>(() => getTheatricalDateInfo());
@@ -854,15 +855,31 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     cameraRef.current = camera;
 
     // 2. Renderer with tone mapping for photorealism (capped pixel ratio for high FPS on mobile/tablets/laptops)
+    const cores = typeof navigator !== 'undefined' ? (navigator.hardwareConcurrency || 4) : 4;
+    const mem = typeof navigator !== 'undefined' ? ((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 4) : 4;
+    const isLowEnd = cores <= 4 || mem <= 4;
     const isMobileOrTablet = width <= 1024 || (typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches);
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !isMobileOrTablet && !isLowEnd,
+        alpha: true,
+        powerPreference: isMobileOrTablet || isLowEnd ? 'default' : 'high-performance',
+      });
+    } catch {
+      setWebglFallback(true);
+      onHeroReadyRef.current?.();
+      return;
+    }
     renderer.setSize(width, height);
-    renderer.setPixelRatio(isMobileOrTablet ? Math.min(window.devicePixelRatio, 1.5) : Math.min(window.devicePixelRatio, 1.75));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileOrTablet || isLowEnd ? 1.25 : 1.5));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
     rendererRef.current = renderer;
     mount.appendChild(renderer.domElement);
     const domEl = renderer.domElement;
+    const handleContextLost = (e: Event) => { e.preventDefault(); setWebglFallback(true); };
+    domEl.addEventListener('webglcontextlost', handleContextLost);
 
     // 3. Lighting (Three-point studio lighting)
     const ambientLight = new THREE.AmbientLight(0xffffff, 0.7);
@@ -1543,6 +1560,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerCancel);
+      domEl.removeEventListener('webglcontextlost', handleContextLost);
       domEl.removeEventListener('click', handleClick);
       window.removeEventListener('keydown', handleKeyDown);
 
@@ -1565,6 +1583,11 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     <section id="upcoming-theaters" className="a24-disc-hero" ref={containerRef}>
       {/* 3D WebGL Canvas */}
       <div className="a24-experience-canvas" ref={canvasMountRef} />
+      {webglFallback && activeFilm && (
+        <div className="a24-webgl-fallback" onClick={() => { setSelectedFilmForTrailer(activeFilm); setIsTrailerOpen(true); }}>
+          <img src={resolvePosterUrl(activeFilm)} alt={activeFilm.title} className="a24-webgl-fallback-disc" />
+        </div>
+      )}
       {isApiLoading && <div className="a24-hologram-disc-loader" />}
 
       {/* Foreground UI Overlay */}

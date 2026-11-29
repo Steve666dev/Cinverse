@@ -55,7 +55,9 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
     let cw = (c.width = window.innerWidth);
     let ch = (c.height = window.innerHeight);
     let radius = Math.max(cw, ch);
-    const particleCount = 99;
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const isCompactLoader = window.innerWidth <= 768 || window.matchMedia?.('(pointer: coarse)').matches || (navigator.hardwareConcurrency || 4) <= 4;
+    const particleCount = reduceMotion ? 0 : (isCompactLoader ? 28 : 64);
     const particles = Array(particleCount).fill(null);
     const indices = Array.from({ length: particleCount }, (_, i) => i);
     let tl: gsap.core.Timeline | null = null;
@@ -75,7 +77,7 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
           img: null as HTMLImageElement | null
         };
       }
-      startAnimation();
+      if (particleCount > 0) startAnimation();
 
       // 2. Load live theatrical posters (fallback gracefully if API unavailable)
       const loadPosters = async () => {

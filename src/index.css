@@ -87,6 +87,7 @@ html {
   padding: 0;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  overflow-x: hidden;
   overflow-x: clip;
   max-width: 100%;
   width: 100%;
@@ -106,6 +107,7 @@ body {
   font-size: var(--text-base);
   line-height: var(--leading-normal);
   font-weight: 400;
+  overflow-x: hidden;
   overflow-x: clip;
   width: 100%;
   max-width: 100%;
@@ -361,3 +363,26 @@ mark { background: var(--blue); color: #fff; padding: 0 4px; border-radius: 3px;
 
 /* symmetric-grid-fix */
 #search-results .grid-results, #discover .grid-results, #watchlist .grid-results, #search-results .reel-head, #discover .reel-head, #watchlist .reel-head { padding-left: 0; padding-right: 0; }
+
+/* universal-viewport-polish */
+#search-results, #discover, #watchlist, footer {
+  max-width: 1680px;
+  margin-inline: auto;
+}
+.a24-webgl-fallback {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.a24-webgl-fallback-disc {
+  width: clamp(190px, 42vmin, 360px);
+  height: clamp(190px, 42vmin, 360px);
+  border-radius: 50%;
+  object-fit: cover;
+  border: 6px solid #16181d;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.85), inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}

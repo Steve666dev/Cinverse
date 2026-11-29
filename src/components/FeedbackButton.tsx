@@ -1,4 +1,4 @@
-﻿/* eslint-disable */
+/* eslint-disable */
 // Venom Button â€” Originkit
 // Delivered by Originkit Â· stack: nextjs
 "use client";
@@ -420,6 +420,8 @@ export function __OriginkitBase_VenomButton(props: Props) {
         if (!hx) return
         const reduced = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
         const onCanvas = RenderTarget.current() === RenderTarget.canvas
+        const coarseTouch = !!window.matchMedia?.('(hover: none) and (pointer: coarse)').matches
+        if (reduced || coarseTouch) { setFallback(true); return }
 
         // ---- WebGL setup ----
         const gl = glc.getContext("webgl", {

@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from '../utils/fetchTimeout';
 import type { Movie, CastMember, ActorDetails, WatchProvider, Review } from '../types';
 import { getIndiaToday } from '../../lib/releaseWindow.js';
 
@@ -702,7 +703,7 @@ export const fetchTrailerVideoId = async ({
   if (cleanTmdb) params.set('tmdbId', cleanTmdb);
   if (cleanImdb) params.set('imdbId', cleanImdb);
 
-  const run = fetch(`/api/trailer?${params.toString()}`, { signal: AbortSignal.timeout(6500) })
+  const run = fetchWithTimeout(`/api/trailer?${params.toString()}`, {}, 6500)
     .then(async (res) => {
       if (!res.ok) return null;
       const data = await res.json().catch(() => null);
@@ -1198,10 +1199,7 @@ async function fetchBatchImdbRatings(imdbIds: string[]): Promise<void> {
   for (let i = 0; i < uniqueIds.length; i += 30) {
     const chunk = uniqueIds.slice(i, i + 30);
     try {
-      const res = await fetch(`/api/imdb-rating?ids=${encodeURIComponent(chunk.join(','))}`, {
-        cache: 'no-store',
-        signal: AbortSignal.timeout(5000)
-      }).catch(() => null);
+      const res = await fetchWithTimeout(`/api/imdb-rating?ids=${encodeURIComponent(chunk.join(','))}`, { cache: 'no-store' }, 5000).catch(() => null);
       if (!res || !res.ok) continue;
       const data = await res.json().catch(() => null);
       const ratings = data?.ok && data?.ratings && typeof data.ratings === 'object' ? data.ratings : null;
@@ -1276,9 +1274,7 @@ export const enrichMoviesWithLiveImdb = async (movies: Movie[]): Promise<Movie[]
           const baseTitle = exactTitle.replace(/[:\-–—].*$/, '').trim();
           const candidates = baseTitle && baseTitle !== exactTitle ? [exactTitle, baseTitle] : [exactTitle];
           for (const candidateTitle of candidates) {
-            const res = await fetch(omdbProxyUrl({ t: candidateTitle, y: m.y || undefined }), {
-              signal: AbortSignal.timeout(4000)
-            }).catch(() => null);
+            const res = await fetchWithTimeout(omdbProxyUrl({ t: candidateTitle, y: m.y || undefined }), {}, 4000).catch(() => null);
             if (!res) break;
             if (res.status === 503) {
               omdbServiceUnavailable = true;

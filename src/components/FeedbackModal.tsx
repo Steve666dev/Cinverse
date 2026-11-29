@@ -1,3 +1,4 @@
+import { fetchWithTimeout } from '../utils/fetchTimeout';
 import { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Send, CheckCircle2, Mail, MessageSquare, AlignLeft } from 'lucide-react';
@@ -97,16 +98,7 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
     setIsSubmitting(true);
 
     try {
-      const res = await fetch('/api/feedback', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: AbortSignal.timeout(8000),
-        body: JSON.stringify({
-          email: email.trim(),
-          subject: subject.trim(),
-          description: description.trim()
-        })
-      });
+      const res = await fetchWithTimeout('/api/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim(), subject: subject.trim(), description: description.trim() }) }, 8000);
       const data = await res.json().catch(() => null);
       if (res.ok && data?.ok === true) {
         try {
