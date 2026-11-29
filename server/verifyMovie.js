@@ -86,21 +86,43 @@ export function getReleaseStatus(releaseDate, today = getIndiaToday()) {
  */
 const LANGUAGE_INDUSTRY_MAP = {
   hi: 'Bollywood',
+  hindi: 'Bollywood',
   te: 'Tollywood',
+  telugu: 'Tollywood',
   ta: 'Kollywood',
+  tamil: 'Kollywood',
   ml: 'Mollywood',
+  malayalam: 'Mollywood',
   kn: 'Sandalwood',
+  kannada: 'Sandalwood',
   pa: 'Pollywood',
+  punjabi: 'Pollywood',
   mr: 'Marathi Cinema',
+  marathi: 'Marathi Cinema',
   bn: 'Bengali Cinema',
+  bengali: 'Bengali Cinema',
   gu: 'Gujarati Cinema',
-  en: 'Hollywood'
+  gujarati: 'Gujarati Cinema',
+  en: 'Hollywood',
+  english: 'Hollywood',
+  ko: 'Korean Cinema',
+  korean: 'Korean Cinema',
+  ja: 'Japanese Cinema',
+  japanese: 'Japanese Cinema',
+  fr: 'French Cinema',
+  french: 'French Cinema',
+  es: 'Spanish Cinema',
+  spanish: 'Spanish Cinema',
+  zh: 'Chinese Cinema',
+  mandarin: 'Chinese Cinema',
+  cantonese: 'Chinese Cinema'
 };
 
 export function mapLanguageToIndustry(lang) {
   if (!lang || typeof lang !== 'string') return undefined;
-  const primary = lang.toLowerCase().trim().slice(0, 2);
-  return LANGUAGE_INDUSTRY_MAP[primary] || undefined;
+  const firstLang = lang.split(',')[0].toLowerCase().trim();
+  if (!firstLang) return undefined;
+  return LANGUAGE_INDUSTRY_MAP[firstLang] || LANGUAGE_INDUSTRY_MAP[firstLang.slice(0, 2)] || undefined;
 }
 
 /**
@@ -388,6 +410,7 @@ export function verifyMovie(tier1Data, omdbData, todayInput) {
       posterUrl: poster,
       discArtUrl: poster,
       imdbRating,
+      rating: imdbRating ? parseFloat(imdbRating) : undefined,
       imdbVotes,
       overview,
       runtime: (omdbData?.Runtime && omdbData.Runtime !== 'N/A' ? omdbData.Runtime : (tier1Data.runtime ? `${tier1Data.runtime} min` : undefined)),
