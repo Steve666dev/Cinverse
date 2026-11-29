@@ -97,6 +97,7 @@ interface TmdbPersonCredit extends TmdbMovieDetail {
 }
 
 interface OmdbMoviePayload {
+  Type?: string;
   Response?: string;
   Title?: string;
   Year?: string;
