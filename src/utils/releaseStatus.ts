@@ -34,12 +34,7 @@ export function computeReleaseStatus(
   releaseDateISO: string | undefined,
   refToday: DeviceToday | string | Date = getDeviceToday(new Date())
 ): string {
-  const base = statusLabel(releaseDateISO, refToday);
-  if (!base) return '';
-  const exactDate = formatExactReleaseDate(releaseDateISO);
-  if (!exactDate || base.includes(exactDate)) return base;
-  if (base === 'Releasing Today') return `Releasing Today • ${exactDate}`;
-  return `${base} (${exactDate})`;
+  return statusLabel(releaseDateISO, refToday);
 }
 
 export function isInDisplayWindow(
