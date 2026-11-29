@@ -591,6 +591,80 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                       </div>
                     );
                   })()}
+
+                  {((activeMovie.castMembers && activeMovie.castMembers.length > 0) || activeMovie.cast) && (
+                    <div className="modal-cast-section">
+                      <div className="cast-header-row">
+                        <div className="cast-label">
+                          <span>★</span>
+                          <span>Starring Cast</span>
+                        </div>
+                        <div className="cast-hint">Click actor to view their movies ↗</div>
+                      </div>
+                      <div className="cast-cards-grid">
+                        {activeMovie.castMembers && activeMovie.castMembers.length > 0 ? (
+                          activeMovie.castMembers.map((member, idx) => (
+                            <div
+                              key={member.id || idx}
+                              className="cast-card"
+                              onClick={() => onSelectActor?.(member)}
+                              title={`Click to view all movies ${member.name} acted in`}
+                            >
+                              <div className="cast-avatar">
+                                {member.photo ? (
+                                  <img
+                                    src={member.photo}
+                                    alt={member.name}
+                                    loading="lazy"
+                                    onError={(e) => {
+                                      (e.target as HTMLImageElement).style.display = 'none';
+                                    }}
+                                  />
+                                ) : (
+                                  <div className="cast-avatar-letter">
+                                    {member.name.charAt(0)}
+                                  </div>
+                                )}
+                              </div>
+                              <div className="cast-card-info">
+                                <div className="cast-card-name">
+                                  <span>{member.name}</span>
+                                  <span className="cast-card-arrow">↗</span>
+                                </div>
+                                {member.character && (
+                                  <div className="cast-card-character">
+                                    as {member.character}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          ))
+                        ) : activeMovie.cast ? (
+                          activeMovie.cast.split(',').map((name, idx) => {
+                            const trimmedName = name.trim();
+                            const castObj: CastMember = { name: trimmedName };
+                            return (
+                              <div
+                                key={idx}
+                                className="cast-card"
+                                onClick={() => onSelectActor?.(castObj)}
+                                title={`Click to view all movies ${trimmedName} acted in`}
+                              >
+                                <div className="cast-avatar">
+                                  <div className="cast-avatar-letter">
+                                    {trimmedName.charAt(0)}
+                                  </div>
+                                </div>
+                                <div className="cast-card-info">
+                                  <div className="cast-card-name">
+                                    <span>{trimmedName}</span>
+                                    <span className="cast-card-arrow">↗</span>
+                                  </div>
+                                  <div className="cast-card-character">
+                                    View filmography
+                                  </div>
+                                </div>
+                              </div>
                             );
                           })
                         ) : null}
