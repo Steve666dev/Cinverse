@@ -1,7 +1,8 @@
 .poster-card {
   flex: 0 0 220px;
   width: 220px;
-  padding: 0;
+  perspective: 1000px;
+  padding: 10px;
   user-select: none;
   scroll-snap-align: start;
   contain: layout style paint;
@@ -16,6 +17,7 @@
   background: #0d1117;
   border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: 0 10px 24px rgba(0, 0, 0, 0.6);
+  transform: translate3d(0, 0, 0);
   transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s ease;
   cursor: pointer;
 }
@@ -112,7 +114,7 @@
 .poster-vignette {
   position: absolute;
   inset: 0;
-  box-shadow: none;
+  box-shadow: inset 0 0 30px rgba(0, 0, 0, 0.4);
   pointer-events: none;
   z-index: 1;
 }
@@ -252,7 +254,7 @@
   .poster-card {
     flex: 0 0 175px;
     width: 175px;
-    padding: 0;
+    padding: 6px;
   }
   .poster-title {
     font-size: 1.15rem;
@@ -266,28 +268,9 @@
   .poster-card {
     flex: 0 0 152px;
     width: 152px;
-    padding: 0;
+    padding: 4px;
   }
   .poster-title {
     font-size: 1.05rem;
-  }
-}
-
-/* cross-device-card-tuning */
-@media (hover: none) and (pointer: coarse) {
-  .poster-inner:hover {
-    will-change: auto;
-    border-color: rgba(255, 255, 255, 0.1);
-    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.6);
-  }
-  .poster-inner:hover .poster-img {
-    transform: none;
-    filter: none;
-  }
-}
-@media (max-width: 1024px) and (min-width: 601px) {
-  .poster-card {
-    flex: 0 0 195px;
-    width: 195px;
   }
 }
