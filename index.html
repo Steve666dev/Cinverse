@@ -2,19 +2,14 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <link rel="icon" type="image/png" href="/movies-gallery-logo.png" />
+    <link rel="apple-touch-icon" href="/movies-gallery-logo.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#080808" />
     <meta name="color-scheme" content="dark" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
-
     <title>Cineverse — Find your next great film</title>
-    <meta
-      name="description"
-      content="Cineverse reads the mood you're in and finds the perfect film for tonight."
-    />
-
-    <link rel="icon" type="image/png" href="/movies-gallery-logo.png" />
-    <link rel="apple-touch-icon" href="/movies-gallery-logo.png" />
+    <meta name="description" content="Cineverse reads the mood you're in and finds the perfect film for tonight." />
 
     <!-- Critical startup preconnects (fonts + poster CDNs) -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -23,25 +18,15 @@
     <link rel="preconnect" href="https://image.tmdb.org" crossorigin />
     <link rel="preconnect" href="https://wsrv.nl" crossorigin />
 
-    <!-- Deferred origins (DNS prefetch only so startup connections stay free) -->
+    <!-- Secondary origins (DNS prefetch only) -->
     <link rel="dns-prefetch" href="https://cdn.fontshare.com" />
     <link rel="dns-prefetch" href="https://images.weserv.nl" />
-    <link rel="dns-prefetch" href="https://www.youtube.com" />
     <link rel="dns-prefetch" href="https://www.youtube-nocookie.com" />
     <link rel="dns-prefetch" href="https://i.ytimg.com" />
 
-    <!-- Fonts: Bebas Neue, Inter, JetBrains Mono + Clash Display -->
-    <link
-      href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
-      rel="stylesheet"
-    />
-    <link
-      href="https://api.fontshare.com/v2/css?f%5B%5D=clash-display@700,600,500&display=swap"
-      rel="stylesheet"
-    />
-
-    <!-- Uncomment ONLY if src/main.tsx does NOT already import '../index.css' -->
-    <!-- <link rel="stylesheet" href="/index.css" /> -->
+    <!-- Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+    <link href="https://api.fontshare.com/v2/css?f%5B%5D=clash-display@700,600,500&display=swap" rel="stylesheet" />
   </head>
   <body>
     <div id="root"></div>
