@@ -500,6 +500,8 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
   const discsRef = useRef<THREE.Group[]>([]);
   const galleryGroupRef = useRef<THREE.Group | null>(null);
   const animStateRef = useRef({ progress: 0 });
+  const targetProgressRef = useRef(0);
+  const isHoveringActiveRef = useRef(false);
   const isDraggingRef = useRef(false);
   const hasDraggedRef = useRef(false);
   const isSpinningRef = useRef(false);
@@ -732,8 +734,8 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
 
     spinTimeline.to(disc.rotation, {
       y: -Math.PI * 2,
-      duration: 0.4,
-      ease: 'power2.inOut'
+      duration: 0.56,
+      ease: 'power3.inOut'
     }, 0);
 
     spinTimeline.to(disc.position, {
@@ -771,29 +773,17 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
 
     const reduceMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (reduceMotion) {
-      gsap.killTweensOf(animStateRef.current);
+      targetProgressRef.current = clamped;
       animStateRef.current.progress = clamped;
       setActiveIndex(clamped);
       isAnimatingRef.current = false;
       return;
     }
 
+    targetProgressRef.current = clamped;
+    setActiveIndex(clamped);
     isAnimatingRef.current = true;
     wakeRef.current();
-
-    gsap.killTweensOf(animStateRef.current);
-    gsap.to(animStateRef.current, {
-      progress: clamped,
-      duration: 0.36,
-      ease: 'power2.out',
-      onComplete: () => {
-        activeIndexRef.current = clamped;
-        targetIndexRef.current = clamped;
-        animStateRef.current.progress = clamped;
-        setActiveIndex(clamped);
-        isAnimatingRef.current = false;
-      }
-    });
   }, []);
 
   // Move exactly ONE disc forward smoothly
@@ -828,12 +818,12 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
   // Text animation on active index change
   useEffect(() => {
     gsap.fromTo('.a24-film-title-inner',
-      { y: 35, opacity: 0 },
-      { y: 0, opacity: 1, duration: 0.55, ease: 'power3.out' }
+      { y: 28, opacity: 0 },
+      { y: 0, opacity: 1, duration: 0.72, ease: 'expo.out', overwrite: 'auto' }
     );
     gsap.fromTo('.a24-info-panel',
-      { y: 15, opacity: 0 },
-      { y: 0, opacity: 1, stagger: 0.05, duration: 0.45, ease: 'power2.out' }
+      { y: 14, opacity: 0 },
+      { y: 0, opacity: 1, stagger: 0.045, duration: 0.58, ease: 'expo.out', overwrite: 'auto' }
     );
   }, [activeIndex]);
 
@@ -975,6 +965,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         frontMat.needsUpdate = true;
         backMat.needsUpdate = true;
 
+        discGroup.userData.frontMat = frontMat;
         const frontLabel = new THREE.Mesh(labelGeo, frontMat);
         frontLabel.position.z = 0.012;
         discGroup.add(frontLabel);
@@ -1071,10 +1062,12 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     };
     document.addEventListener('visibilitychange', onVisibilityChange);
 
-    const hGap = 2.15;
-    const depthGap = 0.85;
-    const activeDiscY = 0.06;
-    const flowBank = 0.28;
+    const hGap = 2.38;
+    const depthGap = 1.15;
+    const activeDiscY = 0.08;
+    const flowBank = 0.42;
+    let lastFrameTime = performance.now();
+    let hoverLift = 0;
 
     const animate = () => {
       reqId = 0;
@@ -1088,25 +1081,46 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         return;
       }
 
+      const now = performance.now();
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastFrameTime) / 1000));
+      lastFrameTime = now;
+
+      // Frame-rate-independent damped spring toward targetProgressRef
+      const damp = 1 - Math.exp(-8.5 * dt);
+      if (!isDraggingRef.current) {
+        const deltaP = targetProgressRef.current - animStateRef.current.progress;
+        if (Math.abs(deltaP) > 0.0003) {
+          animStateRef.current.progress += deltaP * damp;
+        } else {
+          animStateRef.current.progress = targetProgressRef.current;
+          isAnimatingRef.current = false;
+        }
+      }
+
+      // Smooth hover lift on active CD
+      const targetHover = isHoveringActiveRef.current && !isDraggingRef.current ? 0.14 : 0;
+      hoverLift += (targetHover - hoverLift) * (1 - Math.exp(-10 * dt));
+
       // Smooth mouse parallax interpolation
+      const tiltDamp = 1 - Math.exp(-5.5 * dt);
       const tiltDiffX = targetTiltRef.current.x - currentTiltRef.current.x;
       const tiltDiffY = targetTiltRef.current.y - currentTiltRef.current.y;
       if (Math.abs(tiltDiffX) > 0.0001 || Math.abs(tiltDiffY) > 0.0001) {
-        currentTiltRef.current.x += tiltDiffX * 0.06;
-        currentTiltRef.current.y += tiltDiffY * 0.06;
+        currentTiltRef.current.x += tiltDiffX * tiltDamp;
+        currentTiltRef.current.y += tiltDiffY * tiltDamp;
         if (galleryGroupRef.current) {
           galleryGroupRef.current.rotation.x = currentTiltRef.current.x;
           galleryGroupRef.current.rotation.y = currentTiltRef.current.y;
         }
       }
 
-      // Position each disc based on float progress
       const progress = animStateRef.current.progress;
-      const isProgressSettled = Math.abs(progress - prevProgressRef.current) < 0.0001;
+      const velocity = Math.max(-0.45, Math.min(0.45, progress - prevProgressRef.current));
+      const isProgressSettled = Math.abs(targetProgressRef.current - progress) < 0.0004 && Math.abs(velocity) < 0.0002;
       prevProgressRef.current = progress;
 
-      // Smart power saving: pause re-rendering after 15 static idle frames to keep device cool and prevent thermal throttling
-      const isStill = !isDraggingRef.current && !isAnimatingRef.current && !isSpinningRef.current && isProgressSettled && Math.abs(tiltDiffX) < 0.0003 && Math.abs(tiltDiffY) < 0.0003;
+      // Smart power saving: sleep completely after 15 static idle frames
+      const isStill = !isDraggingRef.current && !isAnimatingRef.current && !isSpinningRef.current && isProgressSettled && Math.abs(tiltDiffX) < 0.0003 && Math.abs(tiltDiffY) < 0.0003 && Math.abs(targetHover - hoverLift) < 0.001;
       if (isStill) {
         idleFrames++;
         if (idleFrames > 15) {
@@ -1120,25 +1134,31 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         const diff = idx - progress;
         const absDiff = Math.abs(diff);
 
-        // 3D Arc Positioning
+        // 3D Arc Positioning with subtle vertical curve
         dg.position.x = diff * hGap;
 
-        // If this disc is active and spinning, allow GSAP to freely animate Y/Z rotation and position
         const isThisSpinning = spinningDiscIdxRef.current === idx;
         if (!isThisSpinning) {
-          dg.position.z = -absDiff * depthGap;
-          dg.rotation.y = diff * flowBank;
-          dg.rotation.x = -0.12;
-          dg.rotation.z = 0;
+          const activeBoost = Math.max(0, 1 - absDiff) * hoverLift;
+          dg.position.z = -Math.pow(absDiff, 1.12) * depthGap + activeBoost;
+          dg.rotation.y = diff * flowBank - velocity * 0.65;
+          dg.rotation.x = -0.10 + Math.max(0, 1 - absDiff) * 0.04;
+          dg.rotation.z = -velocity * 0.18;
         }
-        dg.position.y = Math.max(0, 1 - absDiff) * activeDiscY;
+        dg.position.y = Math.max(0, 1 - absDiff) * activeDiscY - Math.min(absDiff, 2) * 0.06;
 
-        // Scale dropoff with distance
-        const baseScale = Math.max(0.68, 1.0 - absDiff * 0.14);
+        // Spotlight brightness: center CD pops, side CDs dim so left metadata stays crisp
+        const frontMat = dg.userData?.frontMat as THREE.MeshBasicMaterial | undefined;
+        if (frontMat) {
+          const shade = Math.max(0.38, 1.0 - absDiff * 0.42);
+          frontMat.color.setRGB(shade, shade, shade);
+        }
+
+        // Smooth scale dropoff
+        const baseScale = Math.max(0.64, 1.0 - absDiff * 0.15) + Math.max(0, 1 - absDiff) * (hoverLift * 0.2);
         dg.scale.set(baseScale, baseScale, baseScale);
 
-        // Culling / visibility optimization (cull beyond 3.8 discs)
-        dg.visible = absDiff < 3.8;
+        dg.visible = absDiff < 3.6;
       });
 
       renderer.render(scene, camera);
@@ -1264,6 +1284,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
 
         if (!isDraggingRef.current) {
           const isOver = checkIsOverCd(lastMouseClientX, lastMouseClientY, true);
+          isHoveringActiveRef.current = isOver;
           setCanvasCursor(isOver ? 'grab' : 'default');
         }
       });
@@ -1410,6 +1431,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         const clampedScrub = Math.max(-1.0, Math.min(1.0, rawScrub));
         const total = filmsRef.current.length || 1;
         const nextP = Math.max(0, Math.min(total - 1, startProgressRef.current + clampedScrub));
+        targetProgressRef.current = nextP;
         animStateRef.current.progress = nextP;
       }
     };

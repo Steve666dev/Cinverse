@@ -674,3 +674,24 @@
   from { transform: translate(-50%, -50%) rotate(0deg); }
   to { transform: translate(-50%, -50%) rotate(360deg); }
 }
+
+/* a24-left-scrim-polish */
+.a24-disc-hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgba(8, 8, 8, 0.86) 0%, rgba(8, 8, 8, 0.48) 28%, rgba(8, 8, 8, 0) 52%);
+  pointer-events: none;
+  z-index: 3;
+}
+.a24-experience-wrap {
+  z-index: 4;
+}
+.a24-film-title {
+  overflow: hidden;
+}
+@media (max-width: 768px) {
+  .a24-disc-hero::before {
+    background: linear-gradient(0deg, rgba(8, 8, 8, 0.92) 0%, rgba(8, 8, 8, 0.55) 42%, rgba(8, 8, 8, 0) 70%);
+  }
+}
