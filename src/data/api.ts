@@ -700,7 +700,7 @@ export const fetchTrailerVideoId = async ({
   if (cleanTitle) params.set('title', cleanTitle);
   if (cleanYear) params.set('year', cleanYear);
   if (cleanTmdb) params.set('tmdbId', cleanTmdb);
-  else if (cleanImdb) params.set('imdbId', cleanImdb);
+  if (cleanImdb) params.set('imdbId', cleanImdb);
 
   const run = fetch(`/api/trailer?${params.toString()}`, { signal: AbortSignal.timeout(6500) })
     .then(async (res) => {

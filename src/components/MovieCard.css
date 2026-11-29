@@ -2,7 +2,7 @@
   flex: 0 0 220px;
   width: 220px;
   perspective: 1000px;
-  padding: 10px;
+  padding: 0;
   user-select: none;
   scroll-snap-align: start;
   contain: layout style paint;
@@ -254,7 +254,7 @@
   .poster-card {
     flex: 0 0 175px;
     width: 175px;
-    padding: 6px;
+    padding: 0;
   }
   .poster-title {
     font-size: 1.15rem;
@@ -268,7 +268,7 @@
   .poster-card {
     flex: 0 0 152px;
     width: 152px;
-    padding: 4px;
+    padding: 0;
   }
   .poster-title {
     font-size: 1.05rem;

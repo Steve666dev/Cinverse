@@ -358,3 +358,6 @@ mark { background: var(--blue); color: #fff; padding: 0 4px; border-radius: 3px;
     max-width: calc(100vw - 24px);
   }
 }
+
+/* symmetric-grid-fix */
+#search-results .grid-results, #discover .grid-results, #watchlist .grid-results, #search-results .reel-head, #discover .reel-head, #watchlist .reel-head { padding-left: 0; padding-right: 0; }

@@ -2,7 +2,6 @@ import React, { useRef, useState, useCallback, useEffect } from 'react';
 import type { Movie } from '../types';
 import { useWatchlist } from '../context/watchlistStore';
 import { BookmarkIcon } from './BookmarkIcon';
-import { fetchTMDBMovieById } from '../data/api';
 import { formatDisplayRating } from '../utils/imdb';
 import './MovieCard.css';
 
@@ -158,9 +157,6 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
     <div
       className="poster-card"
       data-id={movie.id}
-      onMouseEnter={() => {
-        if (movie?.id) fetchTMDBMovieById(movie.id).catch(() => {});
-      }}
       onMouseLeave={handleMouseOut}
     >
       <div

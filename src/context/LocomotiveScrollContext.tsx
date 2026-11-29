@@ -1,6 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
-import LocomotiveScroll from 'locomotive-scroll';
-import type { ILocomotiveScrollOptions } from 'locomotive-scroll';
+import { useCallback, useRef } from 'react';
 import { LocoScrollContext } from './locomotiveStore';
 
 if (typeof window !== 'undefined' && 'scrollRestoration' in window.history) {
@@ -8,63 +6,25 @@ if (typeof window !== 'undefined' && 'scrollRestoration' in window.history) {
 }
 
 export function LocomotiveScrollProvider({ children }: { children: React.ReactNode }) {
-  const [locoScroll, setLocoScroll] = useState<LocomotiveScroll | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    let instance: LocomotiveScroll | null = null;
-    let isDisposed = false;
-
-    const timer = setTimeout(() => {
-      if (isDisposed || typeof window === 'undefined') return;
-      const isCoarsePointer = window.matchMedia('(pointer: coarse)').matches;
-      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-      if (isCoarsePointer || reduceMotion) return;
-      const options: ILocomotiveScrollOptions = {
-        autoStart: true,
-        lenisOptions: {
-          duration: 0.75,
-          orientation: 'vertical',
-          gestureOrientation: 'vertical',
-          // Let touch/coarse devices and reduced-motion users keep 100% native OS compositor scrolling
-          smoothWheel: !isCoarsePointer && !reduceMotion,
-          syncTouch: false,
-          wheelMultiplier: 1.0,
-          touchMultiplier: 1.0,
-          prevent: (node: HTMLElement) =>
-            Boolean(
-              node?.closest?.(
-                '[data-lenis-prevent], [data-scroll-ignore], .reel-track, .a24-index-list, [role="dialog"], #modalBackdrop'
-              )
-            ),
-        } as any,
-      };
-
-      instance = new LocomotiveScroll(options);
-      setLocoScroll(instance);
-    }, 100);
-
-    return () => {
-      isDisposed = true;
-      clearTimeout(timer);
-      if (instance) {
-        instance.destroy();
-        instance = null;
-      }
-      setLocoScroll(null);
-    };
+  const scrollTo = useCallback((
+    target: string | HTMLElement | number,
+    _options: object = {}
+  ) => {
+    if (typeof window === 'undefined') return;
+    if (typeof target === 'number') {
+      window.scrollTo({ top: target, behavior: 'smooth' });
+      return;
+    }
+    const el = typeof target === 'string' ? document.querySelector(target) : target;
+    if (el instanceof HTMLElement) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   }, []);
 
-  const scrollTo = (
-    target: string | HTMLElement | number,
-    options: object = {}
-  ) => {
-    locoScroll?.scrollTo(target as HTMLElement, { duration: 1.2, ...options });
-  };
-
   return (
-    <LocoScrollContext.Provider value={{ locoScroll, scrollTo }}>
+    <LocoScrollContext.Provider value={{ locoScroll: null, scrollTo }}>
       <div ref={containerRef} id="locomotive-container">
         {children}
       </div>

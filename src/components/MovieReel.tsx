@@ -2,12 +2,6 @@ import React, { useRef, useEffect, useCallback } from 'react';
 import type { Movie } from '../types';
 import MovieCard from './MovieCard';
 import './MovieReel.css';
-import { useInView } from 'framer-motion';
-import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import { useGSAP } from '@gsap/react';
-
-gsap.registerPlugin(ScrollTrigger);
 
 interface MovieReelProps {
   id: string;
@@ -20,8 +14,6 @@ interface MovieReelProps {
 const MovieReel: React.FC<MovieReelProps> = ({ id, title, description, movies, onOpenModal }) => {
   const trackRef = useRef<HTMLDivElement>(null);
   const reduceMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const headerRef = useRef(null);
-  const isIntersecting = useInView(headerRef, { once: true, amount: 0.15 });
   const isDraggingRef = useRef(false);
   const suppressClickRef = useRef(false);
   const clickResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -35,7 +27,6 @@ const MovieReel: React.FC<MovieReelProps> = ({ id, title, description, movies, o
     });
   }, [reduceMotion]);
 
-  // Mouse-only drag-to-scroll & keyboard arrows on horizontal track (touch uses pure native compositor momentum)
   useEffect(() => {
     const track = trackRef.current;
     if (!track) return;
@@ -106,42 +97,9 @@ const MovieReel: React.FC<MovieReelProps> = ({ id, title, description, movies, o
     };
   }, [scrollTrack]);
 
-  const sectionRef = useRef<HTMLElement>(null);
-  const hasAnimatedRef = useRef(false);
-
-  useGSAP(() => {
-    if (reduceMotion || !movies.length || hasAnimatedRef.current) return;
-
-    const cards = gsap.utils.toArray(trackRef.current?.children || []);
-    if (!cards.length) return;
-
-    gsap.fromTo(
-      cards.slice(0, 8),
-      {
-        y: 18,
-        opacity: 0.7
-      },
-      {
-        y: 0,
-        opacity: 1,
-        duration: 0.3,
-        ease: 'power2.out',
-        stagger: 0.02,
-        scrollTrigger: {
-          trigger: sectionRef.current,
-          start: 'top 92%',
-          once: true
-        },
-        onComplete: () => {
-          hasAnimatedRef.current = true;
-        }
-      }
-    );
-  }, { scope: sectionRef });
-
   return (
-    <section className="reel-section" id={id} ref={sectionRef}>
-      <div ref={headerRef} className={`reel-head reveal ${isIntersecting ? 'in-view' : ''}`}>
+    <section className="reel-section" id={id}>
+      <div className="reel-head reveal in-view">
         <div>
           <h2>{title}</h2>
           <p>{description}</p>
@@ -177,4 +135,4 @@ const MovieReel: React.FC<MovieReelProps> = ({ id, title, description, movies, o
   );
 };
 
-export default MovieReel;
+export default React.memo(MovieReel);

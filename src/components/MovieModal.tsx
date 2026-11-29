@@ -736,8 +736,9 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
               {playingVideoId ? (
                 <iframe
                   key={playingVideoId}
-                  src={`https://www.youtube-nocookie.com/embed/${playingVideoId}?autoplay=1&playsinline=1&rel=0&iv_load_policy=3`}
+                  src={`https://www.youtube.com/embed/${playingVideoId}?autoplay=1&playsinline=1&rel=0&modestbranding=1`}
                   title={`${activeMovie.t} Official Trailer`}
+                  referrerPolicy="strict-origin-when-cross-origin"
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                   allowFullScreen
                   loading="eager"
