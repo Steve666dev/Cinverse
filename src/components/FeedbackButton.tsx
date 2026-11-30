@@ -258,31 +258,31 @@ const ADVANCED_DEFAULTS = {
     hover: 50,
     grain: 0,
     vignette: 0,
-    sense: 540,
-    release: 440,
+    sense: 520,
+    release: 430,
     shine: "#D6E4F0",
-    rim: 75,
-    glint: 175,
+    rim: 72,
+    glint: 170,
     shadow: 45,
     gloveScale: 155,
-    pressScale: 86,
-    strandWidth: 135,
-    pulse: 45,
-    stretchThin: 45,
-    gravity: 240,
-    damping: 88,
-    snapDamping: 82,
-    sway: 10,
-    dart: 12,
-    lungeMs: 240,
-    coil: 15,
-    coilAngle: 480,
-    mound: 145,
-    recoil: 110,
-    spikes: 125,
-    drops: 45,
-    skinInMs: 2000,
-    skinOutMs: 700,
+    pressScale: 88,
+    strandWidth: 132,
+    pulse: 15,
+    stretchThin: 48,
+    gravity: 175,
+    damping: 78,
+    snapDamping: 74,
+    sway: 4,
+    dart: 5,
+    lungeMs: 420,
+    coil: 6,
+    coilAngle: 165,
+    mound: 138,
+    recoil: 68,
+    spikes: 88,
+    drops: 32,
+    skinInMs: 2200,
+    skinOutMs: 850,
     lingerMs: 1700,
     fingerLift: 52,
     ghostDelayMs: 2500,
@@ -694,6 +694,7 @@ export function __OriginkitBase_VenomButton(props: Props) {
         const drops: Drop[] = []
         let near = { s: 0, dist: 999 }
         let hand = { x: -999, y: -999 }
+        let smoothHand = { x: -999, y: -999, ready: false }
         let anchor = { x: 0, y: 0 }
         let stretch = 0
         let mound = 0, moundV = 0, moundS = 0
@@ -799,7 +800,7 @@ export function __OriginkitBase_VenomButton(props: Props) {
             const pressTo = pressed ? num(A.pressScale, 86, 50, 100) / 100 : 1
             for (let i = 0; i < 4; i++) {
                 const q = dt / 4
-                pressV += (520 * (pressTo - press) - 12 * pressV) * q
+                pressV += (210 * (pressTo - press) - 18 * pressV) * q
                 press += pressV * q
             }
             if (Math.abs(press - 1) < 1e-4 && Math.abs(pressV) < 1e-3) { press = 1; pressV = 0 }
@@ -819,14 +820,22 @@ export function __OriginkitBase_VenomButton(props: Props) {
                 hand = ghostAt(time)
                 present = true
             } else {
-                // Keep target hand smoothly within canvas margin so tentacles taper gracefully and never hit a flat clipping wall
+                // Keep target hand smoothly within canvas margin and low-pass filter cursor jitter for syrupy inertia
                 const pad = 24
                 const rawX = ptr.x
                 const rawY = ptr.touch ? ptr.y - num(A.fingerLift, 52, 0, 200) : ptr.y
-                hand = {
-                    x: Math.max(pad, Math.min(w - pad, rawX)),
-                    y: Math.max(pad, Math.min(h - pad, rawY)),
+                const clampedX = Math.max(pad, Math.min(w - pad, rawX))
+                const clampedY = Math.max(pad, Math.min(h - pad, rawY))
+                if (!smoothHand.ready || !present) {
+                    smoothHand.x = clampedX
+                    smoothHand.y = clampedY
+                    smoothHand.ready = present
+                } else {
+                    const handLag = 1 - Math.exp(-dt * 11.5)
+                    smoothHand.x += (clampedX - smoothHand.x) * handLag
+                    smoothHand.y += (clampedY - smoothHand.y) * handLag
                 }
+                hand = { x: smoothHand.x, y: smoothHand.y }
             }
             const stageCursor = drawn && !ghost && present ? "none" : "default"
             if (lastStageCursor !== stageCursor) {
@@ -1019,7 +1028,7 @@ export function __OriginkitBase_VenomButton(props: Props) {
                 for (let i = 0; i < NP; i++) {
                     const f = i / (NP - 1)
                     let r = st.width * (3.0 - 1.9 * f) * thin * grow2 * widthK
-                    if (holding) r *= 1 + pulseK * Math.sin(f * 9 - time * 6 + st.phase) * Math.sin(f * Math.PI)
+                    if (holding) r *= 1 + pulseK * Math.sin(f * 5.2 - time * 2.2 + st.phase) * Math.sin(f * Math.PI)
                     if (mode === "snap") r *= 1.15
                     const o = (si * NP + i) * 4
                     const rr = Math.max(0.55, r)
@@ -1038,7 +1047,7 @@ export function __OriginkitBase_VenomButton(props: Props) {
                     const up = p < 0.15 ? 1 - Math.pow(1 - p / 0.15, 3) : p > 0.45 ? Math.max(0, 1 - (p - 0.45) / 0.55) : 1
                     const len = sp.len * (p > 0.45 ? up * up * (3 - 2 * up) : up)
                     const b = at(sp.s)
-                    const sway = Math.sin(sp.age * 14) * Math.exp(-sp.age * 3) * 0.35
+                    const sway = Math.sin(sp.age * 5.2) * Math.exp(-sp.age * 2.2) * 0.24
                     const ang = Math.atan2(b.ny, b.nx) + sp.tilt + sway
                     const tx = b.x + Math.cos(ang) * len, ty = b.y + Math.sin(ang) * len
                     spk[k * 4] = b.x - b.nx * 2; spk[k * 4 + 1] = b.y - b.ny * 2; spk[k * 4 + 2] = tx; spk[k * 4 + 3] = ty
@@ -1204,7 +1213,7 @@ export function __OriginkitBase_VenomButton(props: Props) {
                         hx.beginPath()
                         for (let k = 0; k <= 28; k++) {
                             const a = (k / 28) * Math.PI * 2
-                            const rr = R * (1 + 0.17 * Math.sin(4 * a + g * 1.7 + time * 2.2) + 0.08 * Math.sin(7 * a - time * 3.1 + g))
+                            const rr = R * (1 + 0.14 * Math.sin(4 * a + g * 1.7 + time * 1.1) + 0.06 * Math.sin(7 * a - time * 1.5 + g))
                             const x = cx0 + Math.cos(a) * rr, y = cy0 + Math.sin(a) * rr
                             if (k === 0) hx.moveTo(x, y); else hx.lineTo(x, y)
                         }
@@ -1394,37 +1403,37 @@ const __originkitPresetProps = {
   "reach": 160,
   "advanced": {
     "rim": 62,
-    "coil": 14,
-    "dart": 12,
-    "sway": 10,
+    "coil": 6,
+    "dart": 5,
+    "sway": 4,
     "webs": true,
-    "drops": 35,
+    "drops": 28,
     "glint": 165,
     "grain": 0,
     "hairs": true,
-    "mound": 145,
-    "pulse": 45,
+    "mound": 138,
+    "pulse": 15,
     "sense": 520,
     "shine": "#B8C4D4",
-    "recoil": 110,
+    "recoil": 68,
     "shadow": 45,
-    "spikes": 115,
-    "damping": 88,
-    "gravity": 260,
-    "lungeMs": 260,
+    "spikes": 85,
+    "damping": 78,
+    "gravity": 175,
+    "lungeMs": 420,
     "release": 420,
     "suitWeb": 100,
     "lingerMs": 1700,
-    "skinInMs": 2000,
+    "skinInMs": 2200,
     "vignette": 0,
-    "coilAngle": 468,
-    "skinOutMs": 700,
+    "coilAngle": 165,
+    "skinOutMs": 850,
     "fingerLift": 52,
     "gloveScale": 155,
-    "pressScale": 86,
-    "snapDamping": 82,
-    "strandWidth": 135,
-    "stretchThin": 50,
+    "pressScale": 88,
+    "snapDamping": 74,
+    "strandWidth": 132,
+    "stretchThin": 48,
     "ghostDelayMs": 2500
   }
 };
