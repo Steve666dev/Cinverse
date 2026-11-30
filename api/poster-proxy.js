@@ -1,8 +1,10 @@
+import { applyApiSecurity } from '../lib/apiSecurity.js';
 import { applyRateLimit } from '../lib/rateLimit.js';
 
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024; // 2 MB cap
 
 export default async function handler(req, res) {
+  if (!applyApiSecurity(req, res)) return;
   if (req.method && req.method !== 'GET') {
     return res.status(405).send('Method not allowed');
   }

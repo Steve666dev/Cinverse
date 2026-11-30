@@ -118,6 +118,8 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
   const [dynamicTrailerId, setDynamicTrailerId] = useState<string | null>(null);
   const [activePlayingTrailerId, setActivePlayingTrailerId] = useState<string | null>(null);
   const [isResolvingTrailer, setIsResolvingTrailer] = useState<boolean>(false);
+  const [trailerSource, setTrailerSource] = useState<'youtube' | 'imdb'>('youtube');
+  const [ytEmbedFailed, setYtEmbedFailed] = useState<boolean>(false);
   const [resolvedState, setResolvedState] = useState<{ key: string; patch: Partial<Movie> } | null>(null);
   const { watchlist, toggleWatch } = useWatchlist();
     const movieRef = useRef<Movie | null>(movie);
@@ -177,6 +179,8 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
       setDynamicTrailerId(existingId);
       setActivePlayingTrailerId(null);
       setIsResolvingTrailer(false);
+      setTrailerSource('youtube');
+      setYtEmbedFailed(false);
     });
 
     const resolveImdbRating = (targetImdbId: string) => {
@@ -378,6 +382,10 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
   const isSaved = watchlist.has(activeMovie.id);
   const videoId = dynamicTrailerId || getYouTubeVideoId(activeMovie);
   const playingVideoId = activePlayingTrailerId || videoId;
+  const imdbTrailerUrl = activeMovie.imdbId
+    ? `https://www.imdb.com/title/${activeMovie.imdbId}/videogallery/`
+    : `[https://www.imdb.com/find/?q=](https://www.imdb.com/find/?q=)${encodeURIComponent(${activeMovie.t} .trim())}&s=tt`;
+  const effectiveSource: 'youtube' | 'imdb' = (!playingVideoId || ytEmbedFailed) ? 'imdb' : trailerSource;
   const directYouTubeUrl = (playingVideoId || videoId)
     ? `https://www.youtube.com/watch?v=${playingVideoId || videoId}`
     : `https://www.youtube.com/results?search_query=${encodeURIComponent(`${activeMovie.t} ${activeMovie.y || ''} official trailer`.trim())}`;
@@ -769,6 +777,43 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                 <span className="trailer-lightbox-name">{activeMovie.t} ({activeMovie.y})</span>
               </div>
               <div className="trailer-lightbox-actions">
+                <div style={{ display: 'inline-flex', gap: '4px', background: 'rgba(255,255,255,0.06)', padding: '3px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.12)' }}>
+                  <button
+                    type="button"
+                    onClick={() => { setYtEmbedFailed(false); setTrailerSource('youtube'); }}
+                    disabled={!playingVideoId}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '6px',
+                      border: 'none',
+                      cursor: playingVideoId ? 'pointer' : 'not-allowed',
+                      fontSize: '0.72rem',
+                      fontWeight: 700,
+                      letterSpacing: '0.04em',
+                      background: effectiveSource === 'youtube' ? '#ff2e54' : 'transparent',
+                      color: effectiveSource === 'youtube' ? '#fff' : (playingVideoId ? '#bbb' : '#555')
+                    }}
+                  >
+                    YouTube
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTrailerSource('imdb')}
+                    style={{
+                      padding: '4px 10px',
+                      borderRadius: '6px',
+                      border: 'none',
+                      cursor: 'pointer',
+                      fontSize: '0.72rem',
+                      fontWeight: 700,
+                      letterSpacing: '0.04em',
+                      background: effectiveSource === 'imdb' ? '#f5c518' : 'transparent',
+                      color: effectiveSource === 'imdb' ? '#000' : '#bbb'
+                    }}
+                  >
+                    IMDb
+                  </button>
+                </div>
                 <a
                   href={directYouTubeUrl}
                   target="_blank"
