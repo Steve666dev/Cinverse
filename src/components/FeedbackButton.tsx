@@ -1,5 +1,5 @@
 /* eslint-disable */
-// Venom Button — Viscous Liquid Swallow Edition
+// Venom Button — Viscous Web-Jelly Edition
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
@@ -13,7 +13,6 @@ const RenderTarget = {
   thumbnail: "thumbnail",
 };
 
-/* Cartoon glove pointer (32 x 36 box, hotspot at 11.5, 1). */
 const GLOVE =
     "M9 14V3.6a2.5 2.5 0 0 1 5 0V12.2a2.2 2.2 0 0 1 4.4 0.4a2.2 2.2 0 0 1 4.4 0.8a2.2 2.2 0 0 1 4.2 1.6V22c0 4-2.6 7-6 7H14.6c-3 0-5.4-1.8-6.6-4.4L4.1 18.6a2.3 2.3 0 0 1 3.6-2.8L9 17.4Z"
 const GLOVE_LINES = "M18.4 12.6V17.2M22.8 13.4V17.6M14 12.2V16.6"
@@ -23,13 +22,22 @@ const HOT_X = 11.5, HOT_Y = 1
 const GRIPS: [number, number][] = [[11.5, 3.6], [16.2, 13.2], [20.6, 14], [24.9, 15.8], [5.6, 18], [11.5, 10], [18.5, 22], [18.7, 31.6]]
 const BANDS: [number, number][] = [[0, 5.6], [0, 4.6], [0, 4.6], [0, 4.4], [Math.PI / 4, 4.8], [0, 5.6], [0.08, 11], [0, 15]]
 
-/* Crisp arrow pointer (20 x 28 box, hotspot at 1.5, 1.5). */
 const ARROW = "M1.5 1.5V23.2L6.6 18.4L10.1 26.4L13.6 24.9L10.2 17.1H17.3Z"
 const ARROW_HOT_X = 1.5, ARROW_HOT_Y = 1.5
-const ARROW_GRIPS: [number, number][] = [[3.4, 6.2], [3.2, 12.2], [7.6, 9.2], [11.2, 13.6], [5.4, 16.4], [10.4, 19.6], [7.2, 14.0], [11.0, 22.8]]
+const ARROW_GRIPS: [number, number][] = [[2.6, 4.2], [2.4, 10], [6.5, 7.5], [11.5, 12.5], [2.4, 17.5], [14.5, 16], [11.5, 24.2], [6.8, 17.5]]
 const ARROW_BANDS: [number, number][] = [[0, 4], [0, 4], [-Math.PI / 4, 4], [-Math.PI / 4, 4], [0, 4], [Math.PI / 2, 4], [-0.42, 4], [0.8, 4]]
 
-const NATIVE_GRIPS: [number, number][] = [[0, 0], [4, 5], [-4, 5], [6, 10], [-3, 10], [2, 3], [5, 14], [0, 13]]
+/* Organic fanned web anchor points around the cursor hotspot so strands weave around the pointer */
+const NATIVE_GRIPS: [number, number][] = [
+    [0, 0],
+    [-9, 6],
+    [10, 5],
+    [-5, 13],
+    [8, 13],
+    [1, -6],
+    [-11, -1],
+    [11, -2],
+]
 const NATIVE_BANDS: [number, number][] = [[0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]
 
 const MS = 7
@@ -53,8 +61,6 @@ uniform float uDropCount;
 uniform vec4 uDrop[${MDROP}];
 uniform vec4 uMound;
 uniform vec2 uMoundR;
-uniform vec4 uSwallow;     // center x, center y, head radius, active (0..1)
-uniform vec2 uSwallowTail; // tail x, tail y tapering back toward pill
 uniform float uLean;
 uniform vec3 uBase;
 uniform vec3 uShine;
@@ -100,25 +106,20 @@ vec2 field(vec2 p){
     for (int s = 0; s < ${MS}; s++) {
       if (float(s) >= uCount) break;
       vec4 bx = uBox[s];
-      if (p.x < bx.x - 20.0 || p.x > bx.z + 20.0 || p.y < bx.y - 20.0 || p.y > bx.w + 20.0) continue;
+      if (p.x < bx.x - 22.0 || p.x > bx.z + 22.0 || p.y < bx.y - 22.0 || p.y > bx.w + 22.0) continue;
       vec2 one = vec2(1e5, 2.0);
       for (int i = 0; i < ${NP - 1}; i++) {
         vec4 A = uPts[s * ${NP} + i];
         vec4 B = uPts[s * ${NP} + i + 1];
-        float reach = max(A.z, B.z) + min(one.x, 18.0);
+        float reach = max(A.z, B.z) + min(one.x, 20.0);
         if (p.x < min(A.x, B.x) - reach || p.x > max(A.x, B.x) + reach ||
             p.y < min(A.y, B.y) - reach || p.y > max(A.y, B.y) + reach) continue;
         float d = cone(p, A.xy, B.xy, A.z, B.z, r);
         if (d < one.x) one = vec2(d, r + 0.35);
       }
-      st = smin(st, one, 6.0);
+      // Stronger smooth-union so adjacent strands melt into stretchy web membranes with organic gaps
+      st = smin(st, one, 7.5);
     }
-  }
-  if (uSwallow.w > 0.01) {
-    float headR = uSwallow.z;
-    float tailR = headR * 0.52;
-    float dsw = cone(p, uSwallow.xy, uSwallowTail, headR, tailR, r);
-    st = smin(st, vec2(dsw, r + 2.2), 12.0);
   }
   if (uSpkCount > 0.0) {
     for (int k = 0; k < ${MSPK}; k++) {
@@ -156,7 +157,7 @@ void main(){
   vec2 pillGrad;
   vec2 pillOnly = pillField(p, pillGrad);
 
-  bool deepInterior = pillOnly.x < -14.0 && uMoundR.x < 0.01 && uCount < 0.5 && uSpkCount < 0.5 && uSwallow.w < 0.01;
+  bool deepInterior = pillOnly.x < -14.0 && uMoundR.x < 0.01 && uCount < 0.5 && uSpkCount < 0.5;
   vec2 f = deepInterior ? pillOnly : field(p);
   float d = f.x;
   float aa = clamp(0.5 - d * uDpr, 0.0, 1.0);
@@ -212,31 +213,31 @@ const ADVANCED_DEFAULTS = {
     hover: 50,
     grain: 0,
     vignette: 0,
-    sense: 480,
-    release: 400,
+    sense: 500,
+    release: 420,
     shine: "#D6E4F0",
     rim: 72,
     glint: 170,
     shadow: 45,
-    gloveScale: 118,
+    gloveScale: 155,
     pressScale: 88,
-    strandWidth: 138,
+    strandWidth: 130,
     pulse: 14,
     stretchThin: 46,
-    gravity: 140,
-    damping: 78,
+    gravity: 165,
+    damping: 79,
     snapDamping: 74,
-    sway: 3,
+    sway: 3.5,
     dart: 4,
-    lungeMs: 380,
-    coil: 4,
-    coilAngle: 120,
-    mound: 135,
-    recoil: 62,
-    spikes: 75,
-    drops: 24,
-    skinInMs: 1200,
-    skinOutMs: 520,
+    lungeMs: 360,
+    coil: 5,
+    coilAngle: 140,
+    mound: 136,
+    recoil: 64,
+    spikes: 80,
+    drops: 26,
+    skinInMs: 2000,
+    skinOutMs: 700,
     lingerMs: 1700,
     fingerLift: 52,
     ghostDelayMs: 2500,
@@ -314,6 +315,7 @@ type Strand = {
     grip: [number, number]; band: [number, number]; gi: number; reachK: number; ex: number; ey: number; follow: number
     seg: number; phase: number; hair: boolean
 }
+type WebBridge = { a: number; b: number; i: number; j: number; sag: number; w: number }
 type Spike = { s: number; tilt: number; len: number; age: number; life: number }
 type Drop = { x: number; y: number; vx: number; vy: number; r: number; age: number }
 
@@ -344,9 +346,9 @@ export function __OriginkitBase_VenomButton(props: Props) {
         font,
         label = "Feedback",
         size = 42,
-        strands = 5,
-        reach = 150,
-        cursor = "arrow",
+        strands = 6,
+        reach = 155,
+        cursor = "native",
         autoplay = false,
         onClick,
         style,
@@ -433,7 +435,6 @@ export function __OriginkitBase_VenomButton(props: Props) {
             uRes: uni("uRes"), uDpr: uni("uDpr"), uPill: uni("uPill"), uPts: uni("uPts"), uBox: uni("uBox"), uCount: uni("uCount"),
             uSpkCount: uni("uSpkCount"), uSpk: uni("uSpk"), uSpkR: uni("uSpkR"),
             uDropCount: uni("uDropCount"), uDrop: uni("uDrop"), uMound: uni("uMound"), uMoundR: uni("uMoundR"),
-            uSwallow: uni("uSwallow"), uSwallowTail: uni("uSwallowTail"),
             uLean: uni("uLean"), uBase: uni("uBase"), uShine: uni("uShine"), uRim: uni("uRim"), uGlint: uni("uGlint"),
             uShadow: uni("uShadow"),
         }
@@ -463,18 +464,15 @@ export function __OriginkitBase_VenomButton(props: Props) {
         type Shape = {
             shadow: Path2D[]; fill: Path2D[]; stroke: [Path2D, number][]; clip: Path2D
             grips: [number, number][]; bands: [number, number][]; hot: [number, number]; mid: [number, number]; creep: [number, number]
-            swallowR: number
         }
         const SHAPES: Record<"glove" | "arrow", Shape> = {
             glove: {
                 shadow: [gloveP, cuffP], fill: [cuffP, gloveP], stroke: [[cuffP, 1.9], [cuffL, 1.1], [gloveP, 1.9], [gloveL, 1.1]], clip: handClip,
                 grips: GRIPS, bands: BANDS, hot: [HOT_X, HOT_Y], mid: [16, 18], creep: [17, 20],
-                swallowR: 18,
             },
             arrow: {
                 shadow: [arrowP], fill: [arrowP], stroke: [[arrowP, 1.5]], clip: arrowP,
-                grips: ARROW_GRIPS, bands: ARROW_BANDS, hot: [ARROW_HOT_X, ARROW_HOT_Y], mid: [7.5, 13.5], creep: [7.2, 13.5],
-                swallowR: 14.5,
+                grips: ARROW_GRIPS, bands: ARROW_BANDS, hot: [ARROW_HOT_X, ARROW_HOT_Y], mid: [7.5, 14], creep: [7, 14],
             },
         }
 
@@ -565,12 +563,11 @@ export function __OriginkitBase_VenomButton(props: Props) {
             const y = (e.clientY - stageRect.top) * (h / stageRect.height)
             ptr.x = x
             ptr.y = y
-            const inBounds = x >= 0 && x <= w && y >= 0 && y <= h
             const bcX = baseBtn.x + baseBtn.w / 2
             const bcY = baseBtn.y + baseBtn.h / 2
             const distFromBtn = Math.hypot(x - bcX, y - bcY)
-            const snMax = (live.current.adv.sense || 480) + 60
-            ptr.inside = inBounds && distFromBtn <= snMax
+            const snMax = (live.current.adv.sense || 500) + 60
+            ptr.inside = distFromBtn <= snMax
             if (ptr.inside) { touched = true; ptr.last = performance.now() }
         }
         let isInView = false
@@ -637,14 +634,12 @@ export function __OriginkitBase_VenomButton(props: Props) {
         let violentSnap = false
         let grow = 0
         let seekF = 0
-        let swallow = 0
+        let webAlpha = 0
         let list: Strand[] = []
-        let webs: [number, number, number, number, number][] = []
+        let webs: WebBridge[] = []
         const spikes: Spike[] = []
         const drops: Drop[] = []
         let near = { s: 0, dist: 999 }
-        // rawHand tracks the real mouse 1:1 (zero cursor lag); hand tracks with subtle viscous fluid inertia
-        let rawHand = { x: -999, y: -999 }
         let hand = { x: -999, y: -999 }
         let smoothHand = { x: -999, y: -999, ready: false }
         let anchor = { x: 0, y: 0 }
@@ -652,27 +647,21 @@ export function __OriginkitBase_VenomButton(props: Props) {
         let mound = 0, moundV = 0, moundS = 0
         let moundDir = { x: 0, y: 1 }
         let lean = 0
-        let sc = 1.18
-        let drawn = true
-        let shape = SHAPES.arrow
-        let grips = ARROW_GRIPS
-        let bands = ARROW_BANDS
+        let sc = 1.55
+        let drawn = false
+        let shape = SHAPES.glove
+        let grips = NATIVE_GRIPS
+        let bands = NATIVE_BANDS
         const coat = new Float32Array(GRIPS.length)
 
-        const gripAt = (g: [number, number], centerBias = 0) => {
-            const base = drawn
+        const gripAt = (g: [number, number]) =>
+            drawn
                 ? { x: hand.x + (g[0] - shape.hot[0]) * sc, y: hand.y + (g[1] - shape.hot[1]) * sc }
                 : { x: hand.x + g[0], y: hand.y + g[1] }
-            if (centerBias <= 0) return base
-            return {
-                x: base.x + (anchor.x - base.x) * centerBias,
-                y: base.y + (anchor.y - base.y) * centerBias,
-            }
-        }
 
         const spawn = () => {
             list = []
-            const main = Math.max(3, Math.min(MS, Math.round(num(live.current.strands, 5, 2, MS))))
+            const main = Math.max(3, Math.min(MS, Math.round(num(live.current.strands, 6, 2, MS))))
             const total = main * 2 - 1
             const root = at(near.s)
             moundS = near.s
@@ -685,24 +674,38 @@ export function __OriginkitBase_VenomButton(props: Props) {
                 list.push({
                     x: new Float32Array(NP).fill(root.x), y: new Float32Array(NP).fill(root.y),
                     px: new Float32Array(NP).fill(root.x), py: new Float32Array(NP).fill(root.y),
-                    spread: (k / (total - 1)) * 2 - 1 + (Math.random() - 0.5) * 0.08,
+                    spread: (k / (total - 1)) * 2 - 1 + (Math.random() - 0.5) * 0.1,
                     s: near.s,
-                    slack: 1.01 + Math.random() * (hair ? 0.08 : 0.045),
-                    width: hair ? 0.42 : 0.88 + Math.random() * 0.28,
+                    slack: 1.015 + Math.random() * (hair ? 0.12 : 0.065),
+                    width: hair ? 0.48 : 0.85 + Math.random() * 0.35,
                     grip: g,
                     band: hair ? [0, 0] : bands[mi % bands.length],
                     gi: hair ? -1 : mi % grips.length,
-                    reachK: hair ? 0.4 : 0.68 + Math.random() * 0.25,
+                    reachK: hair ? 0.45 : 0.65 + Math.random() * 0.28,
                     ex: root.x, ey: root.y,
-                    follow: 10 + Math.random() * 5,
-                    seg: 0, phase: (k / total) * Math.PI * 2 + Math.random() * 0.6, hair,
+                    follow: 14 + Math.random() * 6,
+                    seg: 0, phase: (k / total) * Math.PI * 2 + Math.random() * 0.8, hair,
                 })
             }
+            // Build multi-tiered organic jelly web lattice between adjacent strands + cursor tip web
             webs = []
             for (let k = 0; k < list.length - 1; k++) {
-                const i = 2 + Math.floor(Math.random() * (NP - 4))
-                const j = Math.max(1, Math.min(NP - 2, i + (Math.random() > 0.5 ? 1 : -1)))
-                webs.push([k, k + 1, i, j, 2 + Math.random() * 3])
+                const bridgeCount = 2 + (k % 2)
+                for (let c = 0; c < bridgeCount; c++) {
+                    const i = 2 + Math.floor(((c + 0.5) / bridgeCount) * (NP - 3))
+                    const j = Math.max(1, Math.min(NP - 1, i + (c % 2 === 0 ? 1 : -1)))
+                    webs.push({ a: k, b: k + 1, i, j, sag: 2.5 + Math.random() * 3.5, w: 0.75 + Math.random() * 0.85 })
+                }
+                // Extra diagonal cross-web spanning 2 strands for authentic spiderweb-jelly cavities
+                if (k + 2 < list.length && k % 2 === 0) {
+                    const i = 3 + (k % 3)
+                    const j = Math.min(NP - 2, i + 1)
+                    webs.push({ a: k, b: k + 2, i, j, sag: 3 + Math.random() * 4, w: 0.65 + Math.random() * 0.55 })
+                }
+            }
+            // Tip-cradle web filaments connecting strand ends smoothly around the cursor
+            for (let k = 0; k < list.length - 2; k += 2) {
+                webs.push({ a: k, b: k + 2, i: NP - 1, j: NP - 2, sag: 1.8, w: 1.05 })
             }
             grow = 0
             mode = "seek"
@@ -714,9 +717,9 @@ export function __OriginkitBase_VenomButton(props: Props) {
             violentSnap = violent
             if (!violent) return
             const A = live.current.adv
-            moundV -= num(A.recoil, 62, 0, 400)
-            const spikeK = num(A.spikes, 75, 0, 300) / 100
-            const dropP = num(A.drops, 24, 0, 100) / 100
+            moundV -= num(A.recoil, 64, 0, 400)
+            const spikeK = num(A.spikes, 80, 0, 300) / 100
+            const dropP = num(A.drops, 26, 0, 100) / 100
             const seen = new Set<number>()
             for (const st of list) {
                 if (st.hair) continue
@@ -724,7 +727,7 @@ export function __OriginkitBase_VenomButton(props: Props) {
                 if (seen.has(key) || spikes.length >= MSPK) continue
                 seen.add(key)
                 if (spikeK > 0)
-                    spikes.push({ s: st.s, tilt: (Math.random() - 0.5) * 0.55, len: (9 + Math.random() * 12) * spikeK, age: 0, life: 1.15 + Math.random() * 0.5 })
+                    spikes.push({ s: st.s, tilt: (Math.random() - 0.5) * 0.6, len: (9 + Math.random() * 13) * spikeK, age: 0, life: 1.15 + Math.random() * 0.55 })
                 if (Math.random() < dropP && drops.length < MDROP) {
                     const i = Math.min(NP - 2, 3 + Math.floor(Math.random() * 3))
                     const root = at(st.s)
@@ -744,15 +747,15 @@ export function __OriginkitBase_VenomButton(props: Props) {
             const L = live.current
             const A = L.adv
             drawn = L.cursor !== "native" && !reduced
-            shape = L.cursor === "glove" ? SHAPES.glove : SHAPES.arrow
+            shape = L.cursor === "arrow" ? SHAPES.arrow : SHAPES.glove
             grips = drawn ? shape.grips : NATIVE_GRIPS
             bands = drawn ? shape.bands : NATIVE_BANDS
-            sc = num(A.gloveScale, 118, 50, 400) / 100
+            sc = num(A.gloveScale, 155, 50, 400) / 100
             const hk = num(A.hover, 50, 0, 100) / 50
             const goo = toRgb(L.gooColor, GOO_FALLBACK)
             const shine = toRgb(A.shine, SHINE_FALLBACK)
             const thinK = num(A.stretchThin, 46, 0, 90) / 100
-            const widthK = num(A.strandWidth, 138, 20, 300) / 100
+            const widthK = num(A.strandWidth, 130, 20, 300) / 100
 
             const pressTo = pressed ? num(A.pressScale, 88, 50, 100) / 100 : 1
             for (let i = 0; i < 4; i++) {
@@ -774,25 +777,22 @@ export function __OriginkitBase_VenomButton(props: Props) {
             const ghost = ghostOn && !reduced && !ptr.down && (!touched || (!ptr.inside && now - ptr.last > num(A.ghostDelayMs, 2500, 0, 30000)))
             let present = ptr.inside
             if (ghost) {
-                rawHand = ghostAt(time)
-                hand = rawHand
+                hand = ghostAt(time)
                 present = true
             } else {
-                const pad = 16
-                const rx = ptr.x
-                const ry = ptr.touch ? ptr.y - num(A.fingerLift, 52, 0, 200) : ptr.y
-                rawHand = {
-                    x: Math.max(pad, Math.min(w - pad, rx)),
-                    y: Math.max(pad, Math.min(h - pad, ry)),
-                }
+                const pad = 18
+                const rawX = ptr.x
+                const rawY = ptr.touch ? ptr.y - num(A.fingerLift, 52, 0, 200) : ptr.y
+                const clampedX = Math.max(pad, Math.min(w - pad, rawX))
+                const clampedY = Math.max(pad, Math.min(h - pad, rawY))
                 if (!smoothHand.ready || !present) {
-                    smoothHand.x = rawHand.x
-                    smoothHand.y = rawHand.y
+                    smoothHand.x = clampedX
+                    smoothHand.y = clampedY
                     smoothHand.ready = present
                 } else {
-                    const handLag = 1 - Math.exp(-dt * 14.0)
-                    smoothHand.x += (rawHand.x - smoothHand.x) * handLag
-                    smoothHand.y += (rawHand.y - smoothHand.y) * handLag
+                    const handLag = 1 - Math.exp(-dt * 16.0)
+                    smoothHand.x += (clampedX - smoothHand.x) * handLag
+                    smoothHand.y += (clampedY - smoothHand.y) * handLag
                 }
                 hand = { x: smoothHand.x, y: smoothHand.y }
             }
@@ -813,9 +813,9 @@ export function __OriginkitBase_VenomButton(props: Props) {
             near = nearest(anchor.x, anchor.y)
             const D = Math.max(0, near.dist)
             const dk = ptr.touch || (touchOnly && ghost) ? Math.max(0.55, Math.min(1, w / 560)) : 1
-            const sn = num(A.sense, 480, 0, 2000) * dk * hk
-            const rc = num(L.reach, 150, 0, 2000) * hk
-            const rl = num(A.release, 400, 0, 2000) * hk
+            const sn = num(A.sense, 500, 0, 2000) * dk * hk
+            const rc = num(L.reach, 155, 0, 2000) * hk
+            const rl = num(A.release, 420, 0, 2000) * hk
             const cx = pill.x + pill.w / 2
             const leanProx = present ? Math.max(0, Math.min(1, 1 - D / Math.max(1, sn))) : 0
             lean += ((present ? Math.max(-1, Math.min(1, (hand.x - cx) / (pill.w * 1.5))) * Math.min(1, hk) : 0) - lean) * Math.min(1, dt * (2.5 + 10 * leanProx * leanProx))
@@ -833,36 +833,28 @@ export function __OriginkitBase_VenomButton(props: Props) {
             const proxCurve = Math.pow(prox, 2.0)
             const proxFast = Math.pow(prox, 1.6)
             const fT = seeking ? Math.pow(Math.max(0, Math.min(1, (sn - D) / Math.max(1, sn - rc))), 1.8) : holding ? 1 : 0
-            const seekRate = fT > seekF ? 1.2 + 6.8 * proxCurve : 2.0 + 3.5 * proxCurve
+            const seekRate = fT > seekF ? 1.2 + 7.0 * proxCurve : 2.0 + 3.5 * proxCurve
             seekF += (fT - seekF) * (1 - Math.exp(-dt * seekRate))
             stretch = holding ? Math.min(1, D / Math.max(1, rl)) : 0
             if (mode === "grow") {
-                const lungeSpeed = 0.85 + 1.0 * proxFast
-                grow = Math.min(1, grow + (dt * lungeSpeed) / (num(A.lungeMs, 380, 50, 3000) / 1000))
+                const lungeSpeed = 0.85 + 1.1 * proxFast
+                grow = Math.min(1, grow + (dt * lungeSpeed) / (num(A.lungeMs, 360, 50, 3000) / 1000))
                 if (grow >= 1) mode = "hold"
             }
 
-            // Smooth engulfment factor (0 -> 1) when jelly catches the cursor; gently softens when directly on top of the button text
-            const onPillFade = Math.max(0, Math.min(1, (D - 4) / 22))
-            const swallowTarget = mode === "hold"
-                ? (1 - stretch * 0.35) * onPillFade
-                : mode === "grow"
-                    ? grow * grow * (3 - 2 * grow) * 0.85 * onPillFade
-                    : 0
-            const swallowRate = swallowTarget > swallow ? 4.8 : 7.5
-            swallow += (swallowTarget - swallow) * (1 - Math.exp(-dt * swallowRate))
-            if (swallow < 0.002 && swallowTarget === 0) swallow = 0
-            const swallowEase = swallow * swallow * (3 - 2 * swallow)
+            const webTarget = holding ? 0.92 : seeking ? seekF * 0.55 : mode === "snap" ? 0.35 : 0
+            webAlpha += (webTarget - webAlpha) * (1 - Math.exp(-dt * 6.5))
+            if (webAlpha < 0.005 && webTarget === 0) webAlpha = 0
 
-            // ---- simulate viscous strands ----
-            const gravity = num(A.gravity, 140, 0, 2000)
-            const swayAmp = num(A.sway, 3, 0, 100)
+            // ---- simulate viscous web strands ----
+            const gravity = num(A.gravity, 165, 0, 2000)
+            const swayAmp = num(A.sway, 3.5, 0, 100)
             const dartK = num(A.dart, 4, 0, 100) / 100
-            const coilPx = num(A.coil, 4, 0, 60)
-            const coilRad = (num(A.coilAngle, 120, 0, 1440) * Math.PI) / 180
-            const spreadPx = Math.max(14, Math.min(pill.w * 0.32, D * 0.36 + 14)) * (seeking ? 0.65 : 1)
+            const coilPx = num(A.coil, 5, 0, 60)
+            const coilRad = (num(A.coilAngle, 140, 0, 1440) * Math.PI) / 180
+            const spreadPx = Math.max(16, Math.min(pill.w * 0.34, D * 0.4 + 16)) * (seeking ? 0.72 : 1)
             let alive = 0
-            const rootSpeed = mode === "snap" ? 1.8 : 1.0 + 4.8 * proxCurve
+            const rootSpeed = mode === "snap" ? 1.8 : 1.0 + 5.0 * proxCurve
             const rootRate = 1 - Math.exp(-dt * rootSpeed)
             const frameScale = Math.max(0.25, dt * 60)
 
@@ -876,7 +868,7 @@ export function __OriginkitBase_VenomButton(props: Props) {
                 const root = at(st.s)
                 const rx = root.x - root.nx * 3, ry = root.y - root.ny * 3
                 let pinTip = false
-                const gp = gripAt(st.grip, swallowEase * 0.55)
+                const gp = gripAt(st.grip)
                 if (seeking) {
                     const vx = gp.x - rx, vy = gp.y - ry
                     const vl = Math.hypot(vx, vy) || 1
@@ -884,15 +876,15 @@ export function __OriginkitBase_VenomButton(props: Props) {
                     const dart = Math.pow(Math.max(0, Math.sin(time * 0.75 + st.phase * 1.1)), 4) * 0.14 * dartK
                     const reachScale = Math.pow(prox, 1.9)
                     const len = Math.max(3, vl * st.reachK * 0.88 * reachScale * ease * (1 + dart))
-                    const sway = Math.sin(time * 0.8 + st.phase) * (0.8 + 1.8 * ease)
+                    const sway = Math.sin(time * 0.8 + st.phase) * (0.9 + 2.0 * ease)
                     const tx = rx + (vx / vl) * len - (vy / vl) * sway
                     const ty = ry + (vy / vl) * len + (vx / vl) * sway
-                    const tipFollowRate = 0.8 + 5.8 * proxCurve
+                    const tipFollowRate = 0.8 + 6.0 * proxCurve
                     const k = 1 - Math.exp(-dt * tipFollowRate)
                     st.ex += (tx - st.ex) * k
                     st.ey += (ty - st.ey) * k
                     pinTip = true
-                    st.seg = (Math.hypot(st.ex - rx, st.ey - ry) * (st.slack + 0.03)) / (NP - 1)
+                    st.seg = (Math.hypot(st.ex - rx, st.ey - ry) * (st.slack + 0.035)) / (NP - 1)
                 } else if (holding) {
                     let gx = gp.x, gy = gp.y
                     if (mode === "grow") {
@@ -903,25 +895,25 @@ export function __OriginkitBase_VenomButton(props: Props) {
                     }
                     const holdNear = Math.max(0, Math.min(1, 1 - stretch))
                     const holdRate = mode === "grow"
-                        ? 6.0 + 9.0 * proxFast + st.follow * 0.2
-                        : 5.0 + (10.0 + st.follow * 0.3) * (0.3 + 0.7 * holdNear)
+                        ? 8.0 + 10.0 * proxFast + st.follow * 0.25
+                        : 9.0 + (11.0 + st.follow * 0.35) * (0.35 + 0.65 * holdNear)
                     const k = 1 - Math.exp(-dt * holdRate)
                     st.ex += (gx - st.ex) * k
                     st.ey += (gy - st.ey) * k
                     pinTip = true
                     st.seg = (Math.hypot(st.ex - rx, st.ey - ry) * st.slack) / (NP - 1)
                 } else {
-                    st.seg *= Math.exp(-dt * 4.6)
+                    st.seg *= Math.exp(-dt * 4.5)
                     if (st.seg * (NP - 1) > 1.5) alive++
                 }
 
-                const advectFarNear = 0.1 + 0.36 * proxCurve
+                const advectFarNear = 0.1 + 0.35 * proxCurve
                 const drx = (rx - prevRx) * advectFarNear, dry = (ry - prevRy) * advectFarNear
                 const dex = (st.ex - prevEx) * advectFarNear, dey = (st.ey - prevEy) * advectFarNear
-                const advect = pinTip ? 0.45 : 0
-                const baseDamp = mode === "snap" ? num(A.snapDamping, 74, 0, 99) / 100 : num(A.damping, 78, 0, 99) / 100
+                const advect = pinTip ? 0.44 : 0
+                const baseDamp = mode === "snap" ? num(A.snapDamping, 74, 0, 99) / 100 : num(A.damping, 79, 0, 99) / 100
                 const damp = Math.pow(baseDamp, frameScale)
-                const maxStep = 6.0 * frameScale
+                const maxStep = 6.8 * frameScale
                 for (let i = 1; i < NP; i++) {
                     if (advect > 0) {
                         const f = i / (NP - 1)
@@ -939,8 +931,8 @@ export function __OriginkitBase_VenomButton(props: Props) {
                     }
                     st.px[i] = st.x[i]; st.py[i] = st.y[i]
                     const mid = Math.sin((i / (NP - 1)) * Math.PI)
-                    const wx = Math.sin(time * 0.65 + st.phase + i * 0.32) * (swayAmp * 0.4) * mid
-                    const wy = Math.cos(time * 0.55 + st.phase * 1.1 + i * 0.28) * (swayAmp * 0.4) * mid
+                    const wx = Math.sin(time * 0.65 + st.phase + i * 0.32) * (swayAmp * 0.42) * mid
+                    const wy = Math.cos(time * 0.55 + st.phase * 1.1 + i * 0.28) * (swayAmp * 0.42) * mid
                     st.x[i] += vx + wx * dt * dt
                     st.y[i] += vy + (gravity + wy) * dt * dt
                 }
@@ -961,8 +953,8 @@ export function __OriginkitBase_VenomButton(props: Props) {
                 for (let pass = 0; pass < 2; pass++) {
                     for (let i = 1; i < NP - 1; i++) {
                         if (pinTip && i === NP - 1) continue
-                        const mx = ((st.x[i - 1] + st.x[i + 1]) / 2 - st.x[i]) * 0.26
-                        const my = ((st.y[i - 1] + st.y[i + 1]) / 2 - st.y[i]) * 0.26
+                        const mx = ((st.x[i - 1] + st.x[i + 1]) / 2 - st.x[i]) * 0.25
+                        const my = ((st.y[i - 1] + st.y[i + 1]) / 2 - st.y[i]) * 0.25
                         st.x[i] += mx; st.y[i] += my
                         st.px[i] += mx * 0.88; st.py[i] += my * 0.88
                     }
@@ -971,13 +963,13 @@ export function __OriginkitBase_VenomButton(props: Props) {
             }
             if (mode === "snap" && alive === 0) { mode = "idle"; list = []; webs = [] }
 
-            const moundK = num(A.mound, 135, 0, 300) / 100
-            const moundTarget = (holding ? 8 + 18 * stretch : seeking ? 5 + 12 * seekF : 0) * moundK * onPillFade
-            const moundStiff = 44 + 26 * prox
-            moundV += ((moundTarget - mound) * moundStiff - moundV * 11.8) * dt
+            const moundK = num(A.mound, 136, 0, 300) / 100
+            const moundTarget = (holding ? 8 + 19 * stretch : seeking ? 5 + 13 * seekF : 0) * moundK
+            const moundStiff = 42 + 26 * prox
+            moundV += ((moundTarget - mound) * moundStiff - moundV * 11.6) * dt
             mound += moundV * dt
             if (holding || seeking) {
-                const moundSpeed = 1.1 + 5.2 * prox
+                const moundSpeed = 1.0 + 5.2 * prox
                 moundS += loopDiff(moundS, near.s) * (1 - Math.exp(-dt * moundSpeed))
                 const e = at(moundS)
                 const tx = anchor.x - e.x, ty = anchor.y - e.y, tl = Math.hypot(tx, ty) || 1
@@ -1005,13 +997,12 @@ export function __OriginkitBase_VenomButton(props: Props) {
                 let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity
                 for (let i = 0; i < NP; i++) {
                     const f = i / (NP - 1)
-                    // Gently flare the strand tip where it melts into the engulfing droplet
-                    const tipFlare = 1 + swallowEase * 0.55 * f * f
-                    let r = st.width * (3.0 - 1.75 * f) * thin * grow2 * widthK * tipFlare
+                    let r = st.width * (3.1 - 1.7 * f) * thin * grow2 * widthK
                     if (holding) r *= 1 + pulseK * Math.sin(f * 5.0 - time * 2.0 + st.phase) * Math.sin(f * Math.PI)
                     if (mode === "snap") r *= 1.12
                     const o = (si * NP + i) * 4
-                    const rr = Math.max(0.55, r)
+                    // Keep minimum radius smooth so strands never pinch into disconnected fragments
+                    const rr = Math.max(holding ? 1.15 : 0.65, r)
                     pts[o] = st.x[i]; pts[o + 1] = st.y[i]; pts[o + 2] = rr; pts[o + 3] = 1
                     bx0 = Math.min(bx0, st.x[i] - rr); bx1 = Math.max(bx1, st.x[i] + rr)
                     by0 = Math.min(by0, st.y[i] - rr); by1 = Math.max(by1, st.y[i] + rr)
@@ -1051,25 +1042,9 @@ export function __OriginkitBase_VenomButton(props: Props) {
                 minY = Math.min(minY, mty - mr); maxY = Math.max(maxY, mty + mr)
             }
 
-            // Compute glossy WebGL swallow teardrop oriented smoothly back toward the pill
-            const swallowR = (drawn ? shape.swallowR * sc : 13) * (0.45 + 0.55 * swallowEase)
-            const toPillX = me.x - anchor.x
-            const toPillY = me.y - anchor.y
-            const toPillLen = Math.hypot(toPillX, toPillY) || 1
-            const tailDist = Math.min(toPillLen * 0.32, swallowR * 1.15)
-            const swallowTailX = anchor.x + (toPillX / toPillLen) * tailDist
-            const swallowTailY = anchor.y + (toPillY / toPillLen) * tailDist
-            if (swallowEase > 0.01) {
-                const padS = swallowR + 14
-                minX = Math.min(minX, anchor.x - padS, swallowTailX - padS)
-                maxX = Math.max(maxX, anchor.x + padS, swallowTailX + padS)
-                minY = Math.min(minY, anchor.y - padS, swallowTailY - padS)
-                maxY = Math.max(maxY, anchor.y + padS, swallowTailY + padS)
-            }
-
             const rim = num(A.rim, 72, 0, 300) / 100, glint = num(A.glint, 170, 0, 300) / 100
             const shadowK = shadowShows(L.background) ? num(A.shadow, 20, 0, 100) / 100 : 0
-            const still = mode === "idle" && spikes.length === 0 && drops.length === 0 && mr === 0 && swallowEase < 0.005
+            const still = mode === "idle" && spikes.length === 0 && drops.length === 0 && mr === 0
             const glKey = still ? [w, h, glDpr, pill.x, pill.y, pill.w, pill.h, lean.toFixed(3), goo, shine, rim, glint, shadowK].join("|") : ""
             if (!still || glKey !== lastGlKey) {
                 const pad = 34
@@ -1106,8 +1081,6 @@ export function __OriginkitBase_VenomButton(props: Props) {
                 }
                 gl.uniform4f(U.uMound, me.x - me.nx * 6, me.y - me.ny * 6, mtx, mty)
                 gl.uniform2f(U.uMoundR, mr, mr * 0.45)
-                gl.uniform4f(U.uSwallow, anchor.x, anchor.y, swallowR, swallowEase)
-                gl.uniform2f(U.uSwallowTail, swallowTailX, swallowTailY)
                 gl.uniform1f(U.uLean, lean)
                 gl.uniform3f(U.uBase, goo[0], goo[1], goo[2])
                 gl.uniform3f(U.uShine, shine[0], shine[1], shine[2])
@@ -1122,15 +1095,15 @@ export function __OriginkitBase_VenomButton(props: Props) {
             }
             lastGlKey = glKey
 
-            // ---- smooth coat state ----
-            const skinIn = 1000 / num(A.skinInMs, 1200, 100, 20000)
-            const skinOut = 1000 / num(A.skinOutMs, 520, 50, 20000)
+            // ---- coat state (used only when custom glove/arrow cursor is explicitly selected) ----
+            const skinIn = 1000 / num(A.skinInMs, 2000, 100, 20000)
+            const skinOut = 1000 / num(A.skinOutMs, 700, 50, 20000)
             for (let g = 0; g < coat.length; g++) {
-                const caught = holding && swallowEase > 0.15
+                const caught = holding && list.some((st) => st.gi === g && Math.hypot(st.ex - gripAt(st.grip).x, st.ey - gripAt(st.grip).y) < 12)
                 coat[g] = caught ? Math.min(1, coat[g] + dt * skinIn) : Math.max(0, coat[g] - dt * skinOut)
             }
 
-            // ---- 2D overlay: silky hairs, curved webs, and submerged 1:1 cursor ----
+            // ---- 2D overlay: glossy fine strands + curved spiderweb jelly bridges ----
             const ovDraw = list.length > 0 || (drawn && present)
             if (prevOvBox.w > 0 && prevOvBox.h > 0) {
                 hx.setTransform(dpr, 0, 0, dpr, 0, 0)
@@ -1150,15 +1123,15 @@ export function __OriginkitBase_VenomButton(props: Props) {
 
             hx.lineCap = "round"
             hx.lineJoin = "round"
-            if (list.length && (holding || mode === "snap")) {
+            if (list.length && webAlpha > 0.01) {
                 for (const st of list) {
-                    for (let i = 0; i < NP; i++) expandOv(st.x[i] - 6, st.y[i] - 6, st.x[i] + 6, st.y[i] + 6)
+                    for (let i = 0; i < NP; i++) expandOv(st.x[i] - 8, st.y[i] - 8, st.x[i] + 8, st.y[i] + 8)
                 }
                 if (A.hairs !== false) {
-                    hx.strokeStyle = cssRgb(mixRgb(goo, shine, 0.05), 0.72)
+                    hx.strokeStyle = cssRgb(mixRgb(goo, shine, 0.08), 0.85 * webAlpha)
                     for (const st of list) {
                         if (!st.hair) continue
-                        hx.lineWidth = 0.65 * thin * widthK
+                        hx.lineWidth = Math.max(0.75, 0.95 * thin * widthK)
                         hx.beginPath()
                         hx.moveTo(st.x[0], st.y[0])
                         for (let i = 1; i < NP - 1; i++) hx.quadraticCurveTo(st.x[i], st.y[i], (st.x[i] + st.x[i + 1]) / 2, (st.y[i] + st.y[i + 1]) / 2)
@@ -1166,61 +1139,84 @@ export function __OriginkitBase_VenomButton(props: Props) {
                         hx.stroke()
                     }
                 }
-                if (mode === "hold" && A.webs !== false && swallowEase > 0.05) {
-                    hx.strokeStyle = cssRgb(mixRgb(goo, shine, 0.06), 0.42 * swallowEase)
-                    hx.lineWidth = 0.55
-                    for (const [a, b, i, j, sag] of webs) {
-                        const As = list[a], Bs = list[b]
+                if (A.webs !== false) {
+                    const edgeColor = cssRgb(mixRgb(goo, shine, 0.25), 0.45 * webAlpha)
+                    const coreColor = cssRgb(mixRgb(goo, shine, 0.04), 0.78 * webAlpha)
+                    for (const wb of webs) {
+                        const As = list[wb.a], Bs = list[wb.b]
                         if (!As || !Bs) continue
-                        const mx = (As.x[i] + Bs.x[j]) / 2
-                        const my = (As.y[i] + Bs.y[j]) / 2 + sag
+                        const ax = As.x[wb.i], ay = As.y[wb.i]
+                        const bx = Bs.x[wb.j], by = Bs.y[wb.j]
+                        const span = Math.hypot(bx - ax, by - ay)
+                        if (span > 110 || span < 2) continue
+                        const fade = Math.max(0, Math.min(1, 1 - (span - 45) / 65))
+                        const mx = (ax + bx) / 2
+                        const my = (ay + by) / 2 + wb.sag * (0.4 + 0.6 * fade)
+                        hx.globalAlpha = fade
+                        hx.strokeStyle = edgeColor
+                        hx.lineWidth = wb.w * thin * 1.6
                         hx.beginPath()
-                        hx.moveTo(As.x[i], As.y[i])
-                        hx.quadraticCurveTo(mx, my, Bs.x[j], Bs.y[j])
+                        hx.moveTo(ax, ay)
+                        hx.quadraticCurveTo(mx, my, bx, by)
+                        hx.stroke()
+
+                        hx.strokeStyle = coreColor
+                        hx.lineWidth = wb.w * thin * 0.85
+                        hx.beginPath()
+                        hx.moveTo(ax, ay)
+                        hx.quadraticCurveTo(mx, my, bx, by)
                         hx.stroke()
                     }
+                    hx.globalAlpha = 1
                 }
             }
 
             if (drawn && present) {
-                // Draw cursor at exact 1:1 mouse position (rawHand), smoothly submerging inside the glossy WebGL cocoon
-                const cursorAlpha = 1 - swallowEase * 0.78
-                const hx0 = rawHand.x - shape.hot[0] * sc - 10
-                const hy0 = rawHand.y - shape.hot[1] * sc - 10
-                expandOv(hx0, hy0, hx0 + 48 * sc, hy0 + 52 * sc)
+                const hx0 = hand.x - shape.hot[0] * sc - 8
+                const hy0 = hand.y - shape.hot[1] * sc - 8
+                expandOv(hx0, hy0, hx0 + 44 * sc, hy0 + 48 * sc)
                 hx.save()
-                hx.globalAlpha = cursorAlpha
-                hx.translate(rawHand.x - shape.hot[0] * sc, rawHand.y - shape.hot[1] * sc)
+                hx.translate(hand.x - shape.hot[0] * sc, hand.y - shape.hot[1] * sc)
                 hx.scale(sc, sc)
                 hx.save()
-                hx.translate(2.0, 3.8)
-                hx.fillStyle = "rgba(0,0,0,0.18)"
+                hx.translate(2.5, 4.5)
+                hx.fillStyle = "rgba(0,0,0,0.15)"
                 for (const p of shape.shadow) hx.fill(p)
                 hx.restore()
                 hx.fillStyle = "#ffffff"
                 for (const p of shape.fill) hx.fill(p)
+                if (coat.some((c) => c > 0.01)) {
+                    const skinHi = cssRgb(mixRgb(goo, shine, 0.33)), skinMid = cssRgb(mixRgb(goo, shine, 0.06)), skinLo = cssRgb(goo)
+                    hx.save()
+                    hx.clip(shape.clip)
+                    for (let g = 0; g < coat.length; g++) {
+                        const c = coat[g]
+                        if (c < 0.01) continue
+                        const e = c * c * (3 - 2 * c)
+                        const [gx0, gy0] = shape.grips[g]
+                        const cx0 = gx0 + (shape.creep[0] - gx0) * e * 0.35, cy0 = gy0 + (shape.creep[1] - gy0) * e * 0.35
+                        const R = 2.4 + e * 7.5
+                        hx.beginPath()
+                        for (let k = 0; k <= 28; k++) {
+                            const a = (k / 28) * Math.PI * 2
+                            const rr = R * (1 + 0.14 * Math.sin(4 * a + g * 1.7 + time * 1.1) + 0.06 * Math.sin(7 * a - time * 1.5 + g))
+                            const x = cx0 + Math.cos(a) * rr, y = cy0 + Math.sin(a) * rr
+                            if (k === 0) hx.moveTo(x, y); else hx.lineTo(x, y)
+                        }
+                        hx.closePath()
+                        const grad = hx.createRadialGradient(cx0 - R * 0.35, cy0 - R * 0.4, 0, cx0, cy0, R * 1.15)
+                        grad.addColorStop(0, skinHi)
+                        grad.addColorStop(0.28, skinMid)
+                        grad.addColorStop(1, skinLo)
+                        hx.fillStyle = grad
+                        hx.fill()
+                    }
+                    hx.restore()
+                }
                 hx.strokeStyle = "#0b0b0b"
                 hx.lineJoin = "round"
                 for (const [p, lw] of shape.stroke) { hx.lineWidth = lw; hx.stroke(p) }
                 hx.restore()
-
-                // Subtle glossy specular highlight over the submerged arrow so it feels genuinely enclosed inside the jelly
-                if (swallowEase > 0.05) {
-                    const gx = anchor.x - swallowR * 0.28
-                    const gy = anchor.y - swallowR * 0.32
-                    const gr = swallowR * 0.85
-                    const glaze = hx.createRadialGradient(gx, gy, 0.5, anchor.x, anchor.y, gr)
-                    glaze.addColorStop(0, `rgba(255,255,255,${(0.55 * swallowEase).toFixed(3)})`)
-                    glaze.addColorStop(0.55, `rgba(235,244,255,${(0.18 * swallowEase).toFixed(3)})`)
-                    glaze.addColorStop(1, "rgba(255,255,255,0)")
-                    expandOv(anchor.x - gr - 4, anchor.y - gr - 4, anchor.x + gr + 4, anchor.y + gr + 4)
-                    hx.save()
-                    hx.fillStyle = glaze
-                    hx.beginPath()
-                    hx.arc(anchor.x, anchor.y, gr, 0, Math.PI * 2)
-                    hx.fill()
-                    hx.restore()
-                }
             }
 
             if (ovMinX < ovMaxX && ovMinY < ovMaxY) {
@@ -1367,41 +1363,41 @@ export function __OriginkitBase_VenomButton(props: Props) {
 const __originkitPresetProps = {
   "gooColor": "#ffffff",
   "textColor": "#000000",
-  "strands": 5,
-  "reach": 150,
-  "cursor": "arrow",
+  "strands": 6,
+  "reach": 155,
+  "cursor": "native",
   "advanced": {
     "rim": 72,
-    "coil": 4,
+    "coil": 5,
     "dart": 4,
-    "sway": 3,
+    "sway": 3.5,
     "webs": true,
-    "drops": 24,
+    "drops": 26,
     "glint": 170,
     "grain": 0,
     "hairs": true,
-    "mound": 135,
+    "mound": 136,
     "pulse": 14,
-    "sense": 480,
+    "sense": 500,
     "shine": "#D6E4F0",
-    "recoil": 62,
+    "recoil": 64,
     "shadow": 45,
-    "spikes": 75,
-    "damping": 78,
-    "gravity": 140,
-    "lungeMs": 380,
-    "release": 400,
+    "spikes": 80,
+    "damping": 79,
+    "gravity": 165,
+    "lungeMs": 360,
+    "release": 420,
     "suitWeb": 100,
     "lingerMs": 1700,
-    "skinInMs": 1200,
+    "skinInMs": 2000,
     "vignette": 0,
-    "coilAngle": 120,
-    "skinOutMs": 520,
+    "coilAngle": 140,
+    "skinOutMs": 700,
     "fingerLift": 52,
-    "gloveScale": 118,
+    "gloveScale": 155,
     "pressScale": 88,
     "snapDamping": 74,
-    "strandWidth": 138,
+    "strandWidth": 130,
     "stretchThin": 46,
     "ghostDelayMs": 2500
   }
