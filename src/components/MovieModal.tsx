@@ -120,6 +120,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
   const [isResolvingTrailer, setIsResolvingTrailer] = useState<boolean>(false);
   const [trailerSource, setTrailerSource] = useState<'youtube' | 'imdb'>('youtube');
   const [ytEmbedFailed, setYtEmbedFailed] = useState<boolean>(false);
+  const [ytSlowFallback, setYtSlowFallback] = useState<boolean>(false);
   const [resolvedState, setResolvedState] = useState<{ key: string; patch: Partial<Movie> } | null>(null);
   const { watchlist, toggleWatch } = useWatchlist();
     const movieRef = useRef<Movie | null>(movie);
@@ -181,6 +182,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
       setIsResolvingTrailer(false);
       setTrailerSource('youtube');
       setYtEmbedFailed(false);
+      setYtSlowFallback(false);
     });
 
     const resolveImdbRating = (targetImdbId: string) => {
@@ -376,9 +378,16 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [trailerOpen, movie, onClose]);
 
-  // Real-time YouTube IFrame API error detector (catches blocked embeds 101/150 & unavailable 100/2/5)
+  // Real-time YouTube IFrame API error detector + 5.5s handshake watchdog for blocked/slow YouTube networks
   useEffect(() => {
     if (!trailerOpen) return;
+    let ytConnected = false;
+    queueMicrotask(() => setYtSlowFallback(false));
+
+    const slowTimer = window.setTimeout(() => {
+      if (!ytConnected) setYtSlowFallback(true);
+    }, 5500);
+
     const handleYouTubeMessage = (event: MessageEvent) => {
       if (event.origin !== 'https://www.youtube.com') return;
       try {
@@ -388,15 +397,27 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
           data.event === 'onError' ||
           (data.event === 'infoDelivery' && typeof data.info?.errorCode === 'number');
         if (isYtError) {
+          ytConnected = true;
+          window.clearTimeout(slowTimer);
+          setYtSlowFallback(false);
           setYtEmbedFailed(true);
           setTrailerSource('imdb');
+          return;
+        }
+        if (data.event === 'onReady' || data.event === 'initialDelivery' || data.event === 'infoDelivery') {
+          ytConnected = true;
+          window.clearTimeout(slowTimer);
+          setYtSlowFallback(false);
         }
       } catch {
         // Ignore non-JSON iframe messages
       }
     };
     window.addEventListener('message', handleYouTubeMessage);
-    return () => window.removeEventListener('message', handleYouTubeMessage);
+    return () => {
+      window.clearTimeout(slowTimer);
+      window.removeEventListener('message', handleYouTubeMessage);
+    };
   }, [trailerOpen]);
 
   if (!displayMovie) return null;
@@ -937,8 +958,17 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
               ) : null}
             </div>
 
-            <div className="trailer-lightbox-footer">
-              Press <kbd>ESC</kbd> or click outside to exit trailer
+            <div className="trailer-lightbox-footer" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
+              <span>Press <kbd>ESC</kbd> or click outside to exit trailer</span>
+              {ytSlowFallback && effectiveSource === 'youtube' && (
+                <button
+                  type="button"
+                  onClick={() => setTrailerSource('imdb')}
+                  style={{ background: '#f5c518', color: '#000', border: 'none', borderRadius: '6px', padding: '4px 10px', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}
+                >
+                  YouTube slow or blocked? Switch to IMDb ↗
+                </button>
+              )}
             </div>
           </div>
         </div>
