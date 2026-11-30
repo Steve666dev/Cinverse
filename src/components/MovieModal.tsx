@@ -376,16 +376,47 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [trailerOpen, movie, onClose]);
 
+  // Real-time YouTube IFrame API error detector (catches blocked embeds 101/150 & unavailable 100/2/5)
+  useEffect(() => {
+    if (!trailerOpen) return;
+    const handleYouTubeMessage = (event: MessageEvent) => {
+      if (event.origin !== 'https://www.youtube.com') return;
+      try {
+        const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
+        if (!data || typeof data !== 'object') return;
+        const isYtError =
+          data.event === 'onError' ||
+          (data.event === 'infoDelivery' && typeof data.info?.errorCode === 'number');
+        if (isYtError) {
+          setYtEmbedFailed(true);
+          setTrailerSource('imdb');
+        }
+      } catch {
+        // Ignore non-JSON iframe messages
+      }
+    };
+    window.addEventListener('message', handleYouTubeMessage);
+    return () => window.removeEventListener('message', handleYouTubeMessage);
+  }, [trailerOpen]);
+
   if (!displayMovie) return null;
 
   const activeMovie = displayMovie;
   const isSaved = watchlist.has(activeMovie.id);
   const videoId = dynamicTrailerId || getYouTubeVideoId(activeMovie);
   const playingVideoId = activePlayingTrailerId || videoId;
+  const imdbSearchQuery = encodeURIComponent((activeMovie.t + ' ' + (activeMovie.y || '')).trim());
   const imdbTrailerUrl = activeMovie.imdbId
-    ? `https://www.imdb.com/title/${activeMovie.imdbId}/videogallery/`
-    : `[https://www.imdb.com/find/?q=](https://www.imdb.com/find/?q=)${encodeURIComponent(${activeMovie.t} .trim())}&s=tt`;
+    ? 'https://www.imdb.com/title/' + encodeURIComponent(activeMovie.imdbId) + '/videogallery/'
+    : 'https://www.imdb.com/find/?q=' + imdbSearchQuery + '&s=tt';
   const effectiveSource: 'youtube' | 'imdb' = (!playingVideoId || ytEmbedFailed) ? 'imdb' : trailerSource;
+  const ytOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  const ytEmbedSrc = playingVideoId
+    ? 'https://www.youtube.com/embed/' +
+      encodeURIComponent(playingVideoId) +
+      '?autoplay=1&playsinline=1&rel=0&modestbranding=1&enablejsapi=1' +
+      (ytOrigin ? '&origin=' + encodeURIComponent(ytOrigin) : '')
+    : '';
   const directYouTubeUrl = (playingVideoId || videoId)
     ? `https://www.youtube.com/watch?v=${playingVideoId || videoId}`
     : `https://www.youtube.com/results?search_query=${encodeURIComponent(`${activeMovie.t} ${activeMovie.y || ''} official trailer`.trim())}`;
@@ -849,29 +880,59 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                 </div>
               )}
 
-              {playingVideoId ? (
+                            {playingVideoId && effectiveSource === 'youtube' ? (
                 <iframe
                   key={playingVideoId}
-                  src={`https://www.youtube.com/embed/${playingVideoId}?autoplay=1&playsinline=1&rel=0&modestbranding=1`}
-                  title={`${activeMovie.t} Official Trailer`}
+                  src={ytEmbedSrc}
+                  title={activeMovie.t + ' Official Trailer'}
                   referrerPolicy="strict-origin-when-cross-origin"
+                  sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                   allowFullScreen
                   loading="eager"
+                  onLoad={(e) => {
+                    try {
+                      e.currentTarget.contentWindow?.postMessage(
+                        JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }),
+                        'https://www.youtube.com'
+                      );
+                    } catch {
+                      // Ignore cross-origin handshake errors
+                    }
+                  }}
+                  onError={() => {
+                    setYtEmbedFailed(true);
+                    setTrailerSource('imdb');
+                  }}
                 />
               ) : !isResolvingTrailer ? (
-                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', gap: '16px', textAlign: 'center', padding: '20px' }}>
-                  <p style={{ color: '#ccc', fontSize: '1rem', margin: 0 }}>
-                    Official trailer for <strong>{activeMovie.t}</strong> is available on YouTube.
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', gap: '16px', textAlign: 'center', padding: '24px', background: 'radial-gradient(circle at center, rgba(245,197,24,0.12), rgba(8,8,10,0.96))' }}>
+                  <span style={{ background: '#f5c518', color: '#000', fontWeight: 800, fontSize: '0.78rem', padding: '4px 10px', borderRadius: '4px', letterSpacing: '0.06em' }}>
+                    IMDb OFFICIAL TRAILERS
+                  </span>
+                  <p style={{ color: '#e2e8f0', fontSize: '1rem', margin: 0, maxWidth: '42ch' }}>
+                    {ytEmbedFailed
+                      ? 'YouTube playback is restricted for ' + activeMovie.t + '. Automatically switched to IMDb.'
+                      : 'Watch the official trailer and clips for ' + activeMovie.t + ' directly on IMDb.'}
                   </p>
-                  <a
-                    href={directYouTubeUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style={{ padding: '10px 24px', background: '#ff2e54', color: '#fff', borderRadius: '8px', fontWeight: 700, textDecoration: 'none' }}
-                  >
-                    Watch on YouTube ↗
-                  </a>
+                  <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', justifyContent: 'center' }}>
+                    <a
+                      href={imdbTrailerUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ padding: '11px 24px', background: '#f5c518', color: '#000', borderRadius: '8px', fontWeight: 800, textDecoration: 'none' }}
+                    >
+                      Play Trailer on IMDb ↗
+                    </a>
+                    <a
+                      href={directYouTubeUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ padding: '11px 22px', background: 'rgba(255,255,255,0.08)', color: '#fff', border: '1px solid rgba(255,255,255,0.18)', borderRadius: '8px', fontWeight: 600, textDecoration: 'none' }}
+                    >
+                      Open on YouTube ↗
+                    </a>
+                  </div>
                 </div>
               ) : null}
             </div>

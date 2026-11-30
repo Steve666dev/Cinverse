@@ -13,23 +13,6 @@ export function _resetTrailerCacheForTests() {
   inFlight.clear();
 }
 
-async function isYouTubeEmbeddable(videoId) {
-  if (!videoId || !YT_ID_RE.test(videoId)) return false;
-  try {
-    const res = await fetch(
-      `https://www.youtube.com/oembed?url=https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&format=json`,
-      { signal: AbortSignal.timeout(2000) }
-    );
-    // Only reject when YouTube explicitly blocks embedding (401/403/404)
-    if (res && (res.status === 401 || res.status === 403 || res.status === 404)) {
-      return false;
-    }
-    return true;
-  } catch {
-    return true;
-  }
-}
-
 async function resolveImdbMetadata(imdbId, omdbKey) {
   if (!imdbId || !omdbKey) return null;
   try {
@@ -142,8 +125,7 @@ export default async function handler(req, res) {
   const cached = trailerCache.get(cacheKey);
   if (cached && Date.now() < cached.expiresAt) {
     res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=7200');
-    const imdbTrailerUrl = rawImdbId ? `https://www.imdb.com/title/${rawImdbId}/videogallery/` : null;
-    return res.status(200).json({ ok: true, videoId: cached.videoId, imdbTrailerUrl });
+    return res.status(200).json({ ok: true, videoId: cached.videoId });
   }
 
   let run = inFlight.get(cacheKey);
@@ -153,11 +135,6 @@ export default async function handler(req, res) {
       let videoId = tmdbKey
         ? await resolveTmdbTrailerId({ title, year, tmdbId: rawTmdbId, imdbId: rawImdbId, tmdbKey }).catch(() => null)
         : null;
-
-      // Verify primary YouTube video is actually embeddable
-      if (videoId && !(await isYouTubeEmbeddable(videoId))) {
-        videoId = null;
-      }
 
       // 2. Fallback: verify exact movie title/year via IMDb/OMDb API, then resolve official YouTube trailer ID
       if (!videoId) {
@@ -182,8 +159,10 @@ export default async function handler(req, res) {
   try {
     const videoId = await run;
     res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=7200');
-    const imdbTrailerUrl = rawImdbId ? `https://www.imdb.com/title/${rawImdbId}/videogallery/` : null;
-    return res.status(200).json({ ok: true, videoId, imdbTrailerUrl });
+    if (rawImdbId && typeof res?.setHeader === 'function') {
+      res.setHeader('X-IMDb-Trailer-Url', 'https://www.imdb.com/title/' + encodeURIComponent(rawImdbId) + '/videogallery/');
+    }
+    return res.status(200).json({ ok: true, videoId });
   } catch (err) {
     console.warn('[api/trailer] Resolution error:', err?.message || 'upstream error');
     return res.status(502).json({ ok: false, error: 'Failed to resolve trailer video' });
