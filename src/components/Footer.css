@@ -130,3 +130,33 @@ footer {
 @media (prefers-reduced-motion: reduce) {
   .credits-roll { animation: none; position: static; }
 }
+
+/* footer-alignment-polish */
+footer {
+  width: 100%;
+  max-width: 1920px;
+  margin-inline: auto;
+  padding: 40px var(--page-gutter, clamp(14px, 2.5vw, 32px)) max(108px, calc(92px + env(safe-area-inset-bottom, 16px)));
+}
+.footer-upside-bar,
+.footer-reel-head {
+  padding-inline: 0;
+}
+@media (max-width: 640px) {
+  footer {
+    padding: 44px max(14px, env(safe-area-inset-right, 14px)) max(112px, calc(96px + env(safe-area-inset-bottom, 16px))) max(14px, env(safe-area-inset-left, 14px));
+  }
+  .footer-upside-bar {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 18px;
+  }
+  .footer-upside-bar .contact-buttons-icon-only {
+    align-items: center;
+  }
+  .footer-reel-head {
+    align-items: center;
+    text-align: center;
+  }
+}

@@ -274,3 +274,42 @@
     font-size: 1.05rem;
   }
 }
+
+/* card-alignment-polish */
+.poster-info-block {
+  padding: 14px 42px 12px 12px;
+}
+.poster-subline {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (max-width: 900px) {
+  .poster-card {
+    flex: 0 0 195px;
+    width: 195px;
+    padding: 8px;
+  }
+}
+@media (max-width: 600px) {
+  .poster-card {
+    flex: 0 0 164px;
+    width: 164px;
+    padding: 6px;
+  }
+  .poster-info-block {
+    padding: 10px 38px 10px 10px;
+  }
+  .poster-top-bar {
+    top: 8px;
+    left: 8px;
+    right: 8px;
+  }
+}
+@media (max-width: 380px) {
+  .poster-card {
+    flex: 0 0 148px;
+    width: 148px;
+    padding: 4px;
+  }
+}

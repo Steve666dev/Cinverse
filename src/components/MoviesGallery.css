@@ -695,3 +695,74 @@
     background: linear-gradient(0deg, rgba(8, 8, 8, 0.92) 0%, rgba(8, 8, 8, 0.55) 42%, rgba(8, 8, 8, 0) 70%);
   }
 }
+/* gallery-alignment-polish */
+.a24-experience-wrap {
+  max-width: 1920px;
+  width: 100%;
+  margin-inline: auto;
+  padding: max(76px, calc(env(safe-area-inset-top, 12px) + 64px)) var(--page-gutter, clamp(14px, 2.5vw, 32px)) clamp(22px, 3vw, 36px);
+}
+.a24-info-panel {
+  gap: 14px;
+}
+.a24-subheading-xs {
+  flex-shrink: 0;
+}
+.a24-paragraph-m {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.a24-actions {
+  flex-wrap: wrap;
+}
+@media (max-height: 760px) and (min-width: 901px) {
+  .a24-experience-wrap {
+    padding-top: 68px;
+    padding-bottom: 20px;
+  }
+  .a24-film-title {
+    font-size: clamp(1.85rem, 3.2vw, 2.8rem);
+    margin-bottom: 10px;
+  }
+  .a24-info-panel {
+    padding: 5px 0;
+  }
+  .a24-info-content {
+    margin-bottom: 10px;
+  }
+  .a24-btn-trailer,
+  .a24-btn-imdb,
+  .a24-btn-details {
+    padding: 9px 14px;
+  }
+}
+@media (max-width: 900px) {
+  .a24-experience-wrap {
+    padding: max(72px, calc(env(safe-area-inset-top, 12px) + 58px)) var(--page-gutter, 18px) max(22px, env(safe-area-inset-bottom, 22px));
+  }
+  .a24-hero-body {
+    gap: 12px;
+  }
+}
+@media (max-width: 520px) {
+  .a24-actions {
+    flex-wrap: nowrap;
+  }
+  .a24-btn-trailer,
+  .a24-btn-imdb {
+    white-space: nowrap;
+    min-width: 0;
+  }
+}
+@media (max-height: 540px) and (min-width: 520px) {
+  .a24-experience-wrap {
+    padding: 56px 20px 14px;
+  }
+  .a24-info-panel:nth-child(n+3) {
+    display: none;
+  }
+  .a24-film-title {
+    font-size: clamp(1.4rem, 3.5vw, 2rem);
+    margin-bottom: 6px;
+  }
+}

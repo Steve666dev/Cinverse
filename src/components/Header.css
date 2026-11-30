@@ -1467,3 +1467,105 @@ header.scrolled {
     background: rgba(16, 16, 18, 0.72) !important;
   }
 }
+/* header-alignment-polish */
+/* Proper descending cascade so <=380px is never overridden by <=400px */
+@media (max-width: 400px) {
+  .liquidglass {
+    height: 58px !important;
+    padding: 0 10px !important;
+    max-width: calc(100vw - 20px) !important;
+  }
+  .apple-glass-dock.dock-container,
+  .apple-glass-dock {
+    height: 58px !important;
+    padding: 0 2px !important;
+    gap: 8px !important;
+  }
+  .apple-glass-dock .dock-inner-items {
+    gap: 8px !important;
+  }
+  .apple-glass-dock .dock-item {
+    max-width: 48px !important;
+    max-height: 48px !important;
+  }
+}
+@media (max-width: 360px) {
+  .liquidglass {
+    height: 54px !important;
+    padding: 0 8px !important;
+  }
+  .apple-glass-dock.dock-container,
+  .apple-glass-dock {
+    height: 54px !important;
+    gap: 6px !important;
+  }
+  .apple-glass-dock .dock-inner-items {
+    gap: 6px !important;
+  }
+  .apple-glass-dock .dock-item {
+    max-width: 42px !important;
+    max-height: 42px !important;
+  }
+}
+
+/* Mobile & Tablet Search Overlay alignment */
+@media (max-width: 640px) {
+  .header-motion-search-overlay {
+    padding: max(68px, calc(env(safe-area-inset-top, 12px) + 56px)) 12px max(24px, env(safe-area-inset-bottom, 24px));
+  }
+  .search-motion-pill {
+    height: 54px;
+    padding: 0 10px 0 14px;
+  }
+  .search-motion-pill.state-expanded {
+    width: min(100%, calc(100vw - 24px));
+  }
+  .search-motion-icon {
+    width: 22px;
+    height: 22px;
+  }
+  .search-pill-form {
+    margin-left: 8px;
+    gap: 4px;
+  }
+  .search-pill-submit {
+    width: 34px;
+    height: 34px;
+  }
+  .search-pill-close {
+    padding: 4px 8px;
+    margin-left: 4px;
+    font-size: 10px;
+  }
+  .search-capsule-bar {
+    max-width: 100%;
+    padding: 4px;
+    gap: 4px;
+  }
+  .search-capsule-tab {
+    height: 34px;
+    padding: 0 14px;
+    font-size: 0.82rem;
+  }
+  .search-quick-grid {
+    max-width: 100%;
+    max-height: 44dvh;
+    gap: 6px;
+  }
+  .search-quick-chip {
+    padding: 7px 12px;
+    font-size: 0.76rem;
+  }
+  .popup-tabs-wrapper {
+    padding-right: 40px;
+  }
+}
+@media (max-width: 380px) {
+  .search-capsule-tab {
+    padding: 0 10px;
+    font-size: 0.76rem;
+  }
+  .search-pill-close {
+    display: none;
+  }
+}
