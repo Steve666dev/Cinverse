@@ -27,7 +27,7 @@ function invoke(handler, { method = 'GET', query = {}, headers = { 'x-real-ip': 
   ).then(() => ({ statusCode, body, headers: resHeaders }));
 }
 
-describe('lib/upstreamProxy caching, coalescing, headers, and rate limits (Step 6)', () => {
+describe('lib/upstreamProxy caching, coalescing, headers, and upstream status mapping', () => {
   const origTmdb = process.env.TMDB_KEY;
   const origOmdb = process.env.OMDB_API_KEY;
 
@@ -53,7 +53,6 @@ describe('lib/upstreamProxy caching, coalescing, headers, and rate limits (Step 
       return new Response(JSON.stringify({ results: [{ id: 1 }] }), { status: 200 });
     }));
 
-    // 1. Direct lib/upstreamProxy check with different api_key values in queryParams
     const p1 = await fetchUpstreamWithCache({
       kind: 'tmdb',
       path: ['discover', 'movie'].join('/'),
@@ -70,7 +69,6 @@ describe('lib/upstreamProxy caching, coalescing, headers, and rate limits (Step 
     expect(p2.status).toBe(200);
     expect(upstreamCount).toBe(1);
 
-    // 2. Handler path array vs path string coalescing & Cache-Control check
     clearProxyCache();
     upstreamCount = 0;
     const h1 = await invoke(tmdbHandler, { query: { path: ['discover', 'movie'], page: '2' } });
@@ -101,7 +99,7 @@ describe('lib/upstreamProxy caching, coalescing, headers, and rate limits (Step 
     }
   });
 
-  it('does NOT cache OMDb HTTP 401 "Request limit reached" and retries upstream cleanly on the next call', async () => {
+  it('maps upstream 401/403 to 502 without caching and retries cleanly on the next call', async () => {
     let callNum = 0;
     vi.stubGlobal('fetch', vi.fn(async () => {
       callNum += 1;
@@ -112,12 +110,39 @@ describe('lib/upstreamProxy caching, coalescing, headers, and rate limits (Step 
     }));
 
     const first = await invoke(omdbHandler, { query: { i: 'tt27988879' } });
-    expect(first.statusCode).toBe(401);
+    expect(first.statusCode).toBe(502);
+    expect(first.headers['cache-control']).toBe('no-store');
 
     const second = await invoke(omdbHandler, { query: { i: 'tt27988879' } });
     expect(second.statusCode).toBe(200);
     expect(second.body.imdbRating).toBe('8.2');
     expect(callNum).toBe(2);
+  });
+
+  it('caches upstream 404 for 5 minutes and negative OMDb "Movie not found!" for 30 minutes', async () => {
+    let tmdb404Calls = 0;
+    let omdbNegCalls = 0;
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      const u = String(url);
+      if (u.includes('themoviedb.org')) {
+        tmdb404Calls += 1;
+        return new Response(JSON.stringify({ status_message: 'Not found' }), { status: 404 });
+      }
+      omdbNegCalls += 1;
+      return new Response(JSON.stringify({ Response: 'False', Error: 'Movie not found!' }), { status: 200 });
+    }));
+
+    const t1 = await invoke(tmdbHandler, { query: { path: 'movie/99999999' } });
+    const t2 = await invoke(tmdbHandler, { query: { path: 'movie/99999999' } });
+    expect(t1.statusCode).toBe(404);
+    expect(t2.statusCode).toBe(404);
+    expect(tmdb404Calls).toBe(1);
+
+    const o1 = await invoke(omdbHandler, { query: { i: 'tt0000099' } });
+    const o2 = await invoke(omdbHandler, { query: { i: 'tt0000099' } });
+    expect(o1.statusCode).toBe(200);
+    expect(o2.statusCode).toBe(200);
+    expect(omdbNegCalls).toBe(1);
   });
 
   it('allows 150 sequential OMDb calls from one IP without returning 429', async () => {

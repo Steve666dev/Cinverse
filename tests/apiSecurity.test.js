@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { applyApiSecurity } from '../lib/apiSecurity.js';
 
 function createMockRes() {
@@ -26,18 +26,35 @@ function createMockRes() {
 }
 
 describe('WAF / API Security Firewall (lib/apiSecurity.js)', () => {
-  it('allows trusted origins and sets strict security headers', () => {
-    const res = createMockRes();
-    const ok = applyApiSecurity(
-      { method: 'GET', url: '/api/movies', headers: { origin: 'https://cinverse-six.vercel.app' }, query: {} },
-      res
-    );
-    expect(ok).toBe(true);
-    expect(res.headers['access-control-allow-origin']).toBe('https://cinverse-six.vercel.app');
-    expect(res.headers['x-content-type-options']).toBe('nosniff');
-    expect(res.headers['x-frame-options']).toBe('DENY');
-    expect(res.headers['strict-transport-security']).toContain('max-age=63072000');
-    expect(res.headers['content-security-policy']).toBe("default-src 'none'; frame-ancestors 'none'");
+  const origAllowed = process.env.ALLOWED_ORIGINS;
+  const origProdUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+
+  afterEach(() => {
+    if (origAllowed === undefined) delete process.env.ALLOWED_ORIGINS;
+    else process.env.ALLOWED_ORIGINS = origAllowed;
+    if (origProdUrl === undefined) delete process.env.VERCEL_PROJECT_PRODUCTION_URL;
+    else process.env.VERCEL_PROJECT_PRODUCTION_URL = origProdUrl;
+  });
+
+  it('allows trusted origins, env ALLOWED_ORIGINS, and VERCEL_PROJECT_PRODUCTION_URL with strict headers', () => {
+    process.env.ALLOWED_ORIGINS = 'https://movies.example.com, https://cinverse.custom.dev/';
+    process.env.VERCEL_PROJECT_PRODUCTION_URL = 'cinverse-prod.vercel.app';
+
+    for (const origin of [
+      'https://cinverse-six.vercel.app',
+      'https://movies.example.com',
+      'https://cinverse.custom.dev',
+      'https://cinverse-prod.vercel.app'
+    ]) {
+      const res = createMockRes();
+      const ok = applyApiSecurity({ method: 'GET', url: '/api/movies', headers: { origin }, query: {} }, res);
+      expect(ok).toBe(true);
+      expect(res.headers['access-control-allow-origin']).toBe(origin);
+      expect(res.headers['x-content-type-options']).toBe('nosniff');
+      expect(res.headers['x-frame-options']).toBe('DENY');
+      expect(res.headers['strict-transport-security']).toContain('max-age=63072000');
+      expect(res.headers['content-security-policy']).toBe("default-src 'none'; frame-ancestors 'none'");
+    }
   });
 
   it('blocks untrusted CORS origins with 403', () => {
@@ -50,18 +67,34 @@ describe('WAF / API Security Firewall (lib/apiSecurity.js)', () => {
     expect(res.statusCode).toBe(403);
   });
 
-  it('blocks double-encoded traversal, XSS, SQLi, and Log4Shell URLs with 400', () => {
+  it('allows legitimate movie titles containing ellipses, punctuation, or SQL-like words in query params', () => {
+    const validRequests = [
+      { url: '/api/trailer?title=What%20If...%3F', query: { title: 'What If...?' } },
+      { url: '/api/trailer?title=Ready%20or%20Not...', query: { title: 'Ready or Not...' } },
+      { url: '/api/trailer?title=Wait...%20What%3F', query: { title: 'Wait... What?' } },
+      { url: '/api/omdb?t=Mr.%20%26%20Mrs.%20Smith', query: { t: 'Mr. & Mrs. Smith' } },
+      { url: '/api/omdb?t=Select%20from%20the%20best', query: { t: 'Select from the best' } }
+    ];
+    for (const r of validRequests) {
+      const res = createMockRes();
+      const ok = applyApiSecurity({ method: 'GET', url: r.url, headers: {}, query: r.query }, res);
+      expect(ok).toBe(true);
+    }
+  });
+
+  it('blocks traversal, double-encoded traversal, null bytes, and script injection in URL PATH with 400', () => {
     const payloads = [
-      '/api/tmdb?path=%252e%252e%252fetc/passwd',
-      '/api/omdb?t=%3Cscript%3Ealert(1)%3C/script%3E',
-      '/api/trailer?title=test%20union%20select%201',
-      '/api/movies?today=${jndi:ldap://evil.com/a}'
+      '/api/x/../../etc/passwd',
+      '/api/x/%252e%252e%252fetc/passwd',
+      '/api/x/%00null',
+      '/api/%3Cscript%3Ealert(1)%3C/script%3E'
     ];
     for (const url of payloads) {
       const res = createMockRes();
       const ok = applyApiSecurity({ method: 'GET', url, headers: {}, query: {} }, res);
       expect(ok).toBe(false);
       expect(res.statusCode).toBe(400);
+      expect(res.headers['cache-control']).toBe('no-store');
     }
   });
 

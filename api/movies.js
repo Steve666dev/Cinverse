@@ -9,30 +9,70 @@ import {
 } from '../lib/moviesPipeline.js';
 
 const CACHE_TTL_MS = 120 * 1000;
+const FAILURE_COOLDOWN_MS = 45 * 1000;
+const LIVE_CACHE_CONTROL = 'public, max-age=60, s-maxage=300, stale-while-revalidate=600';
+const FALLBACK_CACHE_CONTROL = 'public, s-maxage=30';
+
 const responseCacheByDay = new Map();
 const inFlightByDay = new Map();
+let liveFailureUntil = 0;
 
 export function _resetMoviesCacheForTests() {
   responseCacheByDay.clear();
   inFlightByDay.clear();
+  liveFailureUntil = 0;
+}
+
+function sendJson(res, statusCode, payload, cacheControl) {
+  res.setHeader('Cache-Control', cacheControl);
+  return res.status(statusCode).json(payload);
+}
+
+function buildSnapshotOutcome(todayStr, region) {
+  const fallbackSnap = loadLatestSnapshotMovies(todayStr, region);
+  if (!fallbackSnap) {
+    return {
+      statusCode: 500,
+      cacheControl: 'no-store',
+      payload: { ok: false, error: 'Theatrical movies unavailable' }
+    };
+  }
+
+  const { liveError: _le, ...cleanMeta } = fallbackSnap.data.meta || {};
+  return {
+    statusCode: 200,
+    cacheControl: FALLBACK_CACHE_CONTROL,
+    payload: {
+      ...fallbackSnap.data,
+      ok: true,
+      today: todayStr,
+      region,
+      source: 'Snapshot Fallback',
+      fallback: true,
+      movies: fallbackSnap.movies,
+      meta: {
+        ...cleanMeta,
+        fallback: true,
+        recomputedAt: new Date().toISOString()
+      }
+    }
+  };
 }
 
 export default async function handler(req, res) {
   if (!applyApiSecurity(req, res)) return;
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Content-Type', 'application/json');
-  res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=300, stale-while-revalidate=1800');
-  res.setHeader('Pragma', 'no-cache');
 
   if (req.method === 'OPTIONS') {
-    return res.status(200).end();
+    return res.status(204).end();
   }
 
   if (req.method && req.method !== 'GET') {
-    return res.status(405).json({ ok: false, error: 'Method not allowed' });
+    return sendJson(res, 405, { ok: false, error: 'Method not allowed' }, 'no-store');
   }
 
-  if (!(await applyRateLimit(req, res, { name: 'movies', max: 30, windowMs: 60_000 }))) {
+  if (!(await applyRateLimit(req, res, { name: 'movies', max: 30, windowMs: 60_000, distributed: false }))) {
     return;
   }
 
@@ -40,18 +80,23 @@ export default async function handler(req, res) {
   if (rawToday !== undefined) {
     const trimmed = typeof rawToday === 'string' ? rawToday.trim() : '';
     if (!trimmed || !parseYMD(trimmed)) {
-      return res.status(400).json({ ok: false, error: 'Invalid today parameter. Expected YYYY-MM-DD.' });
+      return sendJson(res, 400, { ok: false, error: 'Invalid today parameter. Expected YYYY-MM-DD.' }, 'no-store');
     }
   }
 
-  // Ignore all query parameters except `today` so cache-buster params cannot bypass caching
   const region = 'IN';
   const todayStr = resolveTodayStr(req);
   const now = Date.now();
 
   const cached = responseCacheByDay.get(todayStr);
   if (cached && now < cached.expiresAt) {
-    return res.status(200).json(cached.payload);
+    return sendJson(res, 200, cached.payload, LIVE_CACHE_CONTROL);
+  }
+
+  // Cooldown guard: after a failed live attempt, serve snapshot immediately for 45 seconds
+  if (now < liveFailureUntil) {
+    const snapOutcome = buildSnapshotOutcome(todayStr, region);
+    return sendJson(res, snapOutcome.statusCode, snapOutcome.payload, snapOutcome.cacheControl);
   }
 
   let runPromise = inFlightByDay.get(todayStr);
@@ -64,7 +109,9 @@ export default async function handler(req, res) {
 
       if (TMDB_KEY) {
         try {
-          const liveMovies = await fetchLiveMoviesFromTmdbAndOmdb(todayStr, region, TMDB_KEY, OMDB_KEY);
+          const liveMovies = await fetchLiveMoviesFromTmdbAndOmdb(todayStr, region, TMDB_KEY, OMDB_KEY, {
+            deadlineMs: 8000
+          });
           if (liveMovies.length > 0) {
             const payload = {
               ok: true,
@@ -83,7 +130,7 @@ export default async function handler(req, res) {
               payload,
               expiresAt: Date.now() + CACHE_TTL_MS
             });
-            return { statusCode: 200, payload };
+            return { statusCode: 200, cacheControl: LIVE_CACHE_CONTROL, payload };
           }
           liveError = 'TMDB returned zero movies in active release window';
         } catch (err) {
@@ -93,29 +140,9 @@ export default async function handler(req, res) {
         liveError = 'TMDB_KEY environment variable not configured';
       }
 
-      const fallbackSnap = loadLatestSnapshotMovies(todayStr, region);
-      if (fallbackSnap) {
-        return {
-          statusCode: 200,
-          payload: {
-            ...fallbackSnap.data,
-            ok: true,
-            today: todayStr,
-            region,
-            source: 'Snapshot Fallback',
-            fallback: true,
-            movies: fallbackSnap.movies,
-            meta: {
-              ...(fallbackSnap.data.meta || {}),
-              fallback: true,
-              liveError,
-              recomputedAt: new Date().toISOString()
-            }
-          }
-        };
-      }
-
-      return { statusCode: 500, payload: { ok: false, error: liveError || 'Theatrical movies unavailable' } };
+      liveFailureUntil = Date.now() + FAILURE_COOLDOWN_MS;
+      console.warn('[api/movies] Live pipeline failed, activating 45s cooldown:', liveError);
+      return buildSnapshotOutcome(todayStr, region);
     })().finally(() => {
       inFlightByDay.delete(todayStr);
     });
@@ -124,5 +151,5 @@ export default async function handler(req, res) {
   }
 
   const outcome = await runPromise;
-  return res.status(outcome.statusCode).json(outcome.payload);
+  return sendJson(res, outcome.statusCode, outcome.payload, outcome.cacheControl);
 }

@@ -14,10 +14,11 @@ export function _resetOmdbCacheForTests() {
 export default async function handler(req, res) {
   if (!applyApiSecurity(req, res)) return;
   if (req.method && req.method !== 'GET') {
+    res.setHeader('Cache-Control', 'no-store');
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
   }
 
-  if (!(await applyRateLimit(req, res, { name: 'omdb', max: 400, windowMs: 60_000 }))) {
+  if (!(await applyRateLimit(req, res, { name: 'omdb', max: 400, windowMs: 60_000, distributed: false }))) {
     return;
   }
 
@@ -25,9 +26,11 @@ export default async function handler(req, res) {
   for (const key of Object.keys(query)) {
     const lower = key.toLowerCase();
     if (lower === 'apikey' || lower === 'api_key') {
+      res.setHeader('Cache-Control', 'no-store');
       return res.status(400).json({ ok: false, error: 'Client API keys are not permitted' });
     }
     if (!ALLOWED_QUERY_KEYS.has(lower) && !CACHE_BUST_KEYS.has(lower)) {
+      res.setHeader('Cache-Control', 'no-store');
       return res.status(400).json({ ok: false, error: 'Unsupported query parameter' });
     }
   }
@@ -39,25 +42,31 @@ export default async function handler(req, res) {
 
   if (imdbId) {
     if (!/^tt\d{5,12}$/.test(imdbId)) {
+      res.setHeader('Cache-Control', 'no-store');
       return res.status(400).json({ ok: false, error: 'Invalid IMDb ID format' });
     }
   } else if (title) {
     if (title.length > 200) {
+      res.setHeader('Cache-Control', 'no-store');
       return res.status(400).json({ ok: false, error: 'Title query too long' });
     }
   } else {
+    res.setHeader('Cache-Control', 'no-store');
     return res.status(400).json({ ok: false, error: 'Requires either i= or t= parameter' });
   }
 
   if (year && !/^\d{4}$/.test(year)) {
+    res.setHeader('Cache-Control', 'no-store');
     return res.status(400).json({ ok: false, error: 'Invalid year parameter' });
   }
   if (plot && plot !== 'short' && plot !== 'full') {
+    res.setHeader('Cache-Control', 'no-store');
     return res.status(400).json({ ok: false, error: 'Invalid plot parameter' });
   }
 
   const omdbKey = getOmdbApiKey();
   if (!omdbKey) {
+    res.setHeader('Cache-Control', 'no-store');
     return res.status(503).json({ ok: false, error: 'OMDb service unconfigured' });
   }
 
@@ -80,6 +89,10 @@ export default async function handler(req, res) {
 
   if (outcome.status === 200) {
     res.setHeader('Cache-Control', OMDB_CACHE_CONTROL);
+  } else if (outcome.status === 404) {
+    res.setHeader('Cache-Control', 'public, s-maxage=300');
+  } else {
+    res.setHeader('Cache-Control', 'no-store');
   }
   return res.status(outcome.status).json(outcome.payload);
 }

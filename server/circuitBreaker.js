@@ -77,6 +77,15 @@ export class CircuitBreaker {
  * Executes a network call with Exponential Backoff + Full Jitter (Google Cloud Best Practice)
  * Formula: delay = random(0, min(maxBackoffMs, baseMs * 2^(attempt - 1)))
  */
+export function sanitizeUrlForLog(rawUrl) {
+  try {
+    const parsed = new URL(String(rawUrl));
+    return `${parsed.host}${parsed.pathname}`;
+  } catch {
+    return String(rawUrl || '').split('?')[0];
+  }
+}
+
 export async function fetchWithFullJitterRetry(url, options = {}, retries = 3, baseBackoffMs = 500, maxBackoffMs = 5000) {
   for (let attempt = 1; attempt <= retries; attempt++) {
     const controller = new AbortController();
@@ -91,7 +100,7 @@ export async function fetchWithFullJitterRetry(url, options = {}, retries = 3, b
           const maxWait = Math.min(maxBackoffMs, baseBackoffMs * Math.pow(2, attempt - 1));
           // Full Jitter: evenly distributed between 0 and maxWait
           const jitteredDelay = Math.floor(Math.random() * maxWait);
-          console.warn(`[Backoff Retry] Upstream HTTP ${response.status} on ${url}. Attempt ${attempt}/${retries}. Retrying in ${jitteredDelay}ms...`);
+          console.warn(`[Backoff Retry] Upstream HTTP ${response.status} on ${sanitizeUrlForLog(url)}. Attempt ${attempt}/${retries}. Retrying in ${jitteredDelay}ms...`);
           await new Promise(r => setTimeout(r, jitteredDelay));
           continue;
         }
@@ -102,7 +111,7 @@ export async function fetchWithFullJitterRetry(url, options = {}, retries = 3, b
       if (attempt < retries) {
         const maxWait = Math.min(maxBackoffMs, baseBackoffMs * Math.pow(2, attempt - 1));
         const jitteredDelay = Math.floor(Math.random() * maxWait);
-        console.warn(`[Backoff Retry] Network error on ${url}: ${err.message}. Attempt ${attempt}/${retries}. Retrying in ${jitteredDelay}ms...`);
+        console.warn(`[Backoff Retry] Network error on ${sanitizeUrlForLog(url)}: ${err.message}. Attempt ${attempt}/${retries}. Retrying in ${jitteredDelay}ms...`);
         await new Promise(r => setTimeout(r, jitteredDelay));
         continue;
       }

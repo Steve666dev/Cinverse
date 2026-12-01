@@ -17,6 +17,26 @@ const ALLOWED_PATH_PATTERNS = [
   /^genre\/movie\/list$/
 ];
 
+const ALLOWED_TMDB_PARAMS = new Set([
+  'query',
+  'page',
+  'language',
+  'region',
+  'year',
+  'primary_release_year',
+  'sort_by',
+  'include_adult',
+  'append_to_response',
+  'external_source',
+  'with_original_language',
+  'with_genres',
+  'with_release_type',
+  'release_date.gte',
+  'release_date.lte',
+  'vote_count.gte',
+  'vote_average.gte'
+]);
+
 const CACHE_BUST_PARAMS = new Set(['_', 'cb', 't', 'timestamp', 'rand']);
 const TMDB_CACHE_CONTROL = 'public, max-age=300, s-maxage=900, stale-while-revalidate=1800';
 
@@ -54,20 +74,23 @@ function extractRawTmdbPath(req) {
 export default async function handler(req, res) {
   if (!applyApiSecurity(req, res)) return;
   if (req.method && req.method !== 'GET') {
+    res.setHeader('Cache-Control', 'no-store');
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
   }
 
-  if (!(await applyRateLimit(req, res, { name: 'tmdb', max: 600, windowMs: 60_000 }))) {
+  if (!(await applyRateLimit(req, res, { name: 'tmdb', max: 600, windowMs: 60_000, distributed: false }))) {
     return;
   }
 
   const rawPath = extractRawTmdbPath(req);
   if (!isAllowedTmdbPath(rawPath)) {
+    res.setHeader('Cache-Control', 'no-store');
     return res.status(400).json({ ok: false, error: 'Invalid or unsupported TMDB path' });
   }
 
   const tmdbKey = getTmdbApiKey();
   if (!tmdbKey) {
+    res.setHeader('Cache-Control', 'no-store');
     return res.status(503).json({ ok: false, error: 'TMDB service unconfigured' });
   }
 
@@ -76,12 +99,18 @@ export default async function handler(req, res) {
     for (const [key, val] of Object.entries(req.query)) {
       const lower = key.toLowerCase();
       if (lower === 'api_key' || lower === 'apikey') {
+        res.setHeader('Cache-Control', 'no-store');
         return res.status(400).json({ ok: false, error: 'Client API keys are not permitted' });
       }
       if (key === 'path' || CACHE_BUST_PARAMS.has(lower)) continue;
+      if (!ALLOWED_TMDB_PARAMS.has(key)) {
+        res.setHeader('Cache-Control', 'no-store');
+        return res.status(400).json({ ok: false, error: 'Unsupported query parameter' });
+      }
       if (val === undefined || val === null) continue;
       const scalar = Array.isArray(val) ? String(val[0] ?? '') : String(val);
       if (scalar.length > 300) {
+        res.setHeader('Cache-Control', 'no-store');
         return res.status(400).json({ ok: false, error: 'Query parameter too long' });
       }
       if (scalar !== '') {
@@ -104,6 +133,10 @@ export default async function handler(req, res) {
 
   if (outcome.status === 200) {
     res.setHeader('Cache-Control', TMDB_CACHE_CONTROL);
+  } else if (outcome.status === 404) {
+    res.setHeader('Cache-Control', 'public, s-maxage=300');
+  } else {
+    res.setHeader('Cache-Control', 'no-store');
   }
   return res.status(outcome.status).json(outcome.payload);
 }

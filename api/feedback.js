@@ -6,11 +6,12 @@ const MAX_RAW_BODY_BYTES = 16 * 1024;
 
 export default async function handler(req, res) {
   if (!applyApiSecurity(req, res)) return;
+  res.setHeader('Cache-Control', 'no-store');
   if (req.method !== 'POST') {
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
   }
 
-  if (!(await applyRateLimit(req, res, { name: 'feedback', max: 5, windowMs: 60_000 }))) {
+  if (!(await applyRateLimit(req, res, { name: 'feedback', max: 5, windowMs: 60_000, distributed: true }))) {
     return;
   }
 

@@ -555,12 +555,7 @@ cron.schedule('0 */6 * * *', async () => {
   }
   isCronRunning = true;
   console.log('[Cron] Running 6-hour automatic refresh for today...');
-  const now = new Date();
-  const todayStr = formatYMD({
-    y: now.getFullYear(),
-    m: now.getMonth() + 1,
-    d: now.getDate()
-  });
+  const todayStr = getIndiaToday().iso;
   try {
     await runMoviePipeline(todayStr, 'IN');
     console.log('[Cron] Automatic refresh completed successfully.');

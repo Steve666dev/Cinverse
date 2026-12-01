@@ -4,6 +4,8 @@ import { getTmdbApiKey, getOmdbApiKey } from '../lib/serverKeys.js';
 import { resolveTmdbTrailerId } from '../lib/trailer.js';
 
 const TRAILER_TTL_MS = 300_000;
+const FOUND_CACHE_CONTROL = 'public, s-maxage=86400, stale-while-revalidate=86400';
+const NULL_CACHE_CONTROL = 'public, s-maxage=300';
 const YT_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
 const trailerCache = new Map();
 const inFlight = new Map();
@@ -87,10 +89,11 @@ async function resolveYouTubeTrailerId(title, year) {
 export default async function handler(req, res) {
   if (!applyApiSecurity(req, res)) return;
   if (req.method && req.method !== 'GET') {
+    res.setHeader('Cache-Control', 'no-store');
     return res.status(405).json({ ok: false, error: 'Method not allowed' });
   }
 
-  if (!(await applyRateLimit(req, res, { name: 'trailer', max: 30, windowMs: 60_000 }))) {
+  if (!(await applyRateLimit(req, res, { name: 'trailer', max: 30, windowMs: 60_000, distributed: true }))) {
     return;
   }
 
@@ -101,21 +104,26 @@ export default async function handler(req, res) {
   const rawImdbId = query.imdbId !== undefined ? String(query.imdbId).trim() : '';
 
   if (rawTmdbId && !/^\d{1,10}$/.test(rawTmdbId)) {
+    res.setHeader('Cache-Control', 'no-store');
     return res.status(400).json({ ok: false, error: 'Invalid tmdbId parameter' });
   }
   if (rawImdbId && !/^tt\d{5,12}$/.test(rawImdbId)) {
+    res.setHeader('Cache-Control', 'no-store');
     return res.status(400).json({ ok: false, error: 'Invalid imdbId parameter' });
   }
   if (year && !/^\d{4}$/.test(year)) {
+    res.setHeader('Cache-Control', 'no-store');
     return res.status(400).json({ ok: false, error: 'Invalid year parameter' });
   }
   if (!title && !rawTmdbId && !rawImdbId) {
+    res.setHeader('Cache-Control', 'no-store');
     return res.status(400).json({ ok: false, error: 'Title, tmdbId, or imdbId parameter is required' });
   }
 
   const tmdbKey = getTmdbApiKey();
   const omdbKey = getOmdbApiKey();
   if (!tmdbKey && !omdbKey) {
+    res.setHeader('Cache-Control', 'no-store');
     return res.status(503).json({ ok: false, error: 'Trailer service unconfigured' });
   }
 
@@ -124,20 +132,19 @@ export default async function handler(req, res) {
     : (rawImdbId ? `imdb:${rawImdbId}` : `title:${title.toLowerCase()}:${year}`);
   const cached = trailerCache.get(cacheKey);
   if (cached && Date.now() < cached.expiresAt) {
-    res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=7200');
+    res.setHeader('Cache-Control', cached.videoId ? FOUND_CACHE_CONTROL : NULL_CACHE_CONTROL);
     return res.status(200).json({ ok: true, videoId: cached.videoId });
   }
 
   let run = inFlight.get(cacheKey);
   if (!run) {
     run = (async () => {
-      // 1. Primary: TMDB official YouTube trailers (supports imdbId -> TMDB lookup too)
       let videoId = tmdbKey
         ? await resolveTmdbTrailerId({ title, year, tmdbId: rawTmdbId, imdbId: rawImdbId, tmdbKey }).catch(() => null)
         : null;
 
-      // 2. Fallback: verify exact movie title/year via IMDb/OMDb API, then resolve official YouTube trailer ID
-      if (!videoId) {
+      // Optional YouTube HTML scrape fallback is disabled by default unless ENABLE_YOUTUBE_SCRAPE=1
+      if (!videoId && process.env.ENABLE_YOUTUBE_SCRAPE === '1') {
         const imdbMeta = rawImdbId ? await resolveImdbMetadata(rawImdbId, omdbKey) : null;
         const resolvedTitle = imdbMeta?.title || title;
         const resolvedYear = imdbMeta?.year || year;
@@ -158,13 +165,14 @@ export default async function handler(req, res) {
 
   try {
     const videoId = await run;
-    res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=7200');
+    res.setHeader('Cache-Control', videoId ? FOUND_CACHE_CONTROL : NULL_CACHE_CONTROL);
     if (rawImdbId && typeof res?.setHeader === 'function') {
       res.setHeader('X-IMDb-Trailer-Url', 'https://www.imdb.com/title/' + encodeURIComponent(rawImdbId) + '/videogallery/');
     }
     return res.status(200).json({ ok: true, videoId });
   } catch (err) {
     console.warn('[api/trailer] Resolution error:', err?.message || 'upstream error');
+    res.setHeader('Cache-Control', 'no-store');
     return res.status(502).json({ ok: false, error: 'Failed to resolve trailer video' });
   }
 }

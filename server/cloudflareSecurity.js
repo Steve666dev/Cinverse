@@ -36,7 +36,7 @@ export const CONTENT_SECURITY_POLICY = [
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://api.fontshare.com",
   "font-src 'self' https://fonts.gstatic.com https://cdn.fontshare.com",
-  "img-src 'self' data: blob: https://image.tmdb.org https://wsrv.nl https://i.ytimg.com https://m.media-amazon.com",
+  "img-src 'self' data: blob: https://image.tmdb.org https://wsrv.nl https://i.ytimg.com https://img.youtube.com https://m.media-amazon.com",
   "frame-src https://www.youtube-nocookie.com https://www.youtube.com",
   "connect-src 'self'",
   "object-src 'none'",
