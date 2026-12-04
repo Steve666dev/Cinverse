@@ -79,6 +79,7 @@
   border: 1.5px solid var(--line-bright);
   background: rgba(13,13,13,0.8);
   border-radius: var(--radius);
+  -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   transition: all .4s cubic-bezier(0.16, 1, 0.3, 1);
   overflow: hidden;
@@ -112,6 +113,7 @@
 .search-backdrop {
   position: fixed; inset: 0;
   background: rgba(14,14,14,0.85);
+  -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   z-index: 10000;
   animation: fadeIn 0.3s ease;
@@ -174,6 +176,7 @@
   text-transform: uppercase;
   cursor: pointer;
   border-radius: var(--radius);
+  -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
   transition: all .25s ease;
 }

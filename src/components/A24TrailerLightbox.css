@@ -477,6 +477,7 @@
 
   .a24-trailer-modal-card {
     margin: 0 auto;
+    max-height: calc(100vh - 16px);
     max-height: calc(100dvh - 16px);
   }
 
@@ -486,6 +487,7 @@
   }
 
   .a24-trailer-video-frame {
+    max-height: calc(100vh - 84px);
     max-height: calc(100dvh - 84px);
     width: auto;
     max-width: 100%;

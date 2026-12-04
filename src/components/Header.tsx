@@ -110,7 +110,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleWatchlistClick = () => document.getElementById('watchlist')?.scrollIntoView({ behavior: 'smooth' });
+  const handleWatchlistClick = () => (document.getElementById('watchlist') || document.getElementById('discover'))?.scrollIntoView({ behavior: 'smooth' });
 
   // Unified scroll handler: Smart Header hide/show + Floating Dock visibility
   useEffect(() => {
@@ -251,7 +251,6 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
                   placeholder="Search movies, directors, keywords..."
                   value={query}
                   onChange={e => setQuery(e.target.value)}
-                  autoFocus
                 />
                 {query && (
                   <button

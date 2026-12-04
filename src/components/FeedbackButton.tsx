@@ -47,7 +47,11 @@ const MDROP = 6
 
 const VERT = `attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}`
 
-const FRAG = `precision highp float;
+const FRAG = `#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
+precision mediump float;
+#endif
 uniform vec2 uRes;
 uniform float uDpr;
 uniform vec4 uPill;
@@ -458,8 +462,7 @@ export function __OriginkitBase_VenomButton(props: Props) {
 
         const gloveP = new Path2D(GLOVE), gloveL = new Path2D(GLOVE_LINES), cuffP = new Path2D(CUFF), cuffL = new Path2D(CUFF_LINES)
         const handClip = new Path2D()
-        handClip.addPath(gloveP)
-        handClip.addPath(cuffP)
+        if (typeof handClip.addPath === 'function') { handClip.addPath(gloveP); handClip.addPath(cuffP) }
         const arrowP = new Path2D(ARROW)
         type Shape = {
             shadow: Path2D[]; fill: Path2D[]; stroke: [Path2D, number][]; clip: Path2D
@@ -1238,11 +1241,11 @@ export function __OriginkitBase_VenomButton(props: Props) {
             if (document.body.style.overflow !== 'hidden') draw(now)
             raf = requestAnimationFrame(frame)
         }
-        const io = new IntersectionObserver(([entry]) => {
+        const io = typeof IntersectionObserver !== 'undefined' ? new IntersectionObserver(([entry]) => {
             isInView = Boolean(entry?.isIntersecting)
             if (isInView) { updateStageRect(); startLoop() } else { stopLoop() }
-        }, { rootMargin: '120px' })
-        io.observe(stage)
+        }, { rootMargin: '120px' }) : null
+        if (io) io.observe(stage); else { isInView = true; startLoop() }
         const onVis = () => (document.hidden ? stopLoop() : startLoop())
         document.addEventListener('visibilitychange', onVis)
         let roRaf: number | null = null
@@ -1250,16 +1253,16 @@ export function __OriginkitBase_VenomButton(props: Props) {
             if (roRaf !== null) cancelAnimationFrame(roRaf)
             roRaf = requestAnimationFrame(fit)
         }
-        const ro = new ResizeObserver(throttledFit)
-        ro.observe(stage)
+        const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(throttledFit) : null
+        if (ro) ro.observe(stage)
         fit()
         return () => {
             stopLoop()
-            io.disconnect()
+            io?.disconnect()
             document.removeEventListener('visibilitychange', onVis)
             if (scrollRaf !== null) cancelAnimationFrame(scrollRaf)
             if (roRaf !== null) cancelAnimationFrame(roRaf)
-            ro.disconnect()
+            ro?.disconnect()
             window.removeEventListener("pointermove", onMove)
             stage.removeEventListener("pointerdown", onDown)
             window.removeEventListener("pointerup", onUp)

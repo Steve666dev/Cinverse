@@ -55,7 +55,9 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
     let cw = (c.width = window.innerWidth);
     let ch = (c.height = window.innerHeight);
     let radius = Math.max(cw, ch);
-    const particleCount = 99;
+    const prefersReduced = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const isSmallDevice = cw < 768 || !!window.matchMedia?.('(pointer: coarse)').matches;
+    const particleCount = prefersReduced ? 0 : (isSmallDevice ? 32 : 72);
     const particles = Array(particleCount).fill(null);
     const indices = Array.from({ length: particleCount }, (_, i) => i);
     let tl: gsap.core.Timeline | null = null;
@@ -75,12 +77,12 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
           img: null as HTMLImageElement | null
         };
       }
-      startAnimation();
+      if (particleCount > 0) startAnimation();
 
       // 2. Load live theatrical posters (fallback gracefully if API unavailable)
       const loadPosters = async () => {
         try {
-          const cRes = await fetch('/api/movies', { cache: 'no-store' }).catch(() => null);
+          const cRes = await fetch('/api/movies').catch(() => null);
           if (cRes && cRes.ok) {
             const cData = await cRes.json().catch(() => null);
             if (Array.isArray(cData?.movies) && cData.movies.length > 0) {
@@ -169,14 +171,14 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
           Math.round(w),
           Math.round(h)
         );
-        ctx.resetTransform();
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
       }
     }
 
     const handleResize = () => {
       if (!c) return;
-      cw = c.width = innerWidth;
-      ch = c.height = innerHeight;
+      cw = c.width = window.innerWidth;
+      ch = c.height = window.innerHeight;
       radius = Math.max(cw, ch);
       if (ctx) {
         ctx.imageSmoothingEnabled = true;

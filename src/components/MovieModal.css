@@ -20,8 +20,10 @@
 /* Modal Card */
 #modalCard {
   width: min(880px, 95vw);
-  height: min(86dvh, 86vh, 700px);
-  max-height: min(86dvh, 86vh, 700px);
+  height: min(86vh, 700px);
+  height: min(86dvh, 700px);
+  max-height: min(86vh, 700px);
+  max-height: min(86dvh, 700px);
   background: #0d0d0d;
   border: 1px solid var(--line-bright);
   display: flex;
@@ -86,6 +88,7 @@
   width: 36px; height: 36px;
   border: 1px solid var(--line);
   background: rgba(12, 16, 24, 0.75);
+  -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
   color: var(--cream);
   cursor: pointer;
@@ -809,6 +812,7 @@
   border-radius: 50%;
   background: rgba(0, 0, 0, 0.7);
   border: 2px solid rgba(255, 255, 255, 0.9);
+  -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
   display: flex;
   align-items: center;
@@ -837,6 +841,7 @@
   padding: 6px 14px;
   border-radius: 20px;
   border: 1px solid rgba(255, 255, 255, 0.3);
+  -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
   text-shadow: 0 2px 4px rgba(0,0,0,0.8);
   box-shadow: 0 4px 15px rgba(0,0,0,0.5);
@@ -1301,8 +1306,10 @@
   #modalCard {
     flex-direction: column;
     width: 100%;
-    height: min(92svh, 92dvh, 92vh);
-    max-height: min(92svh, 92dvh, 92vh);
+    height: 92vh;
+    height: min(92svh, 92dvh);
+    max-height: 92vh;
+    max-height: min(92svh, 92dvh);
     border-radius: 16px;
   }
   #modalPoster {
@@ -1420,8 +1427,10 @@
     margin-left: -6px;
   }
   #modalCard {
-    height: min(94svh, 94dvh, 94vh);
-    max-height: min(94svh, 94dvh, 94vh);
+    height: 94vh;
+    height: min(94svh, 94dvh);
+    max-height: 94vh;
+    max-height: min(94svh, 94dvh);
   }
   #modalPoster {
     flex: 0 0 145px;
@@ -1448,8 +1457,10 @@
 
 @media (max-width: 360px) {
   #modalCard {
-    height: min(96svh, 96dvh, 96vh);
-    max-height: min(96svh, 96dvh, 96vh);
+    height: 96vh;
+    height: min(96svh, 96dvh);
+    max-height: 96vh;
+    max-height: min(96svh, 96dvh);
     width: 98vw;
     border-radius: 12px;
   }
@@ -1594,7 +1605,9 @@
 @media (max-height: 540px) {
   #modalCard {
     flex-direction: row;
+    height: calc(100vh - 20px);
     height: calc(100dvh - 20px);
+    max-height: calc(100vh - 20px);
     max-height: calc(100dvh - 20px);
   }
   #modalPoster {

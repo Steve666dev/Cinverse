@@ -16,6 +16,7 @@ import { fetchMoviesFromAPI, fetchIndiaTrendingMovies, fetchTrendingMovies, fetc
 import { useWatchlist } from './context/watchlistStore';
 import { GlowEffectButton } from './components/GlowEffectButton';
 import IntroLoader from './components/IntroLoader';
+import ErrorBoundary from './components/ErrorBoundary';
 import type { Movie, CastMember } from './types';
 import type { A24Film } from './data/a24Films';
 import { LocomotiveScrollProvider } from './context/LocomotiveScrollContext';
@@ -441,12 +442,14 @@ function AppInner() {
         onDiscover={handleDiscover}
       />
       <main id="top">
-        <Suspense fallback={<section id="upcoming-theaters" className="a24-disc-hero" style={{ minHeight: '72vh' }} />}>
-          <MoviesGallery
-            onOpenMovieModal={handleOpenA24Details}
-            onHeroReady={handleHeroReady}
-          />
-        </Suspense>
+        <ErrorBoundary name="MoviesGallery" fallback={<section id="upcoming-theaters" style={{ minHeight: '120px' }} />}>
+          <Suspense fallback={<section id="upcoming-theaters" className="a24-disc-hero" style={{ minHeight: '72vh' }} />}>
+            <MoviesGallery
+              onOpenMovieModal={handleOpenA24Details}
+              onHeroReady={handleHeroReady}
+            />
+          </Suspense>
+        </ErrorBoundary>
 
         {/* Search Results Section */}
         {hasSearched && (
@@ -593,17 +596,30 @@ function AppInner() {
               open={isFeedbackModalOpen}
               onOpenChange={setIsFeedbackModalOpen}
             >
-              <FeedbackButton
-                label="Feedback"
-                size={44}
-                gooColor="#ffffff"
-                textColor="#000000"
-                cursor="native"
-                reach={160}
-                background="transparent"
-                style={{ minWidth: 0, minHeight: 0, width: '100%', height: '100%' }}
-                onClick={() => setIsFeedbackModalOpen(true)}
-              />
+              <ErrorBoundary
+                name="FeedbackButton"
+                fallback={
+                  <button
+                    type="button"
+                    onClick={() => setIsFeedbackModalOpen(true)}
+                    style={{ height: 44, padding: '0 26px', borderRadius: 9999, border: 0, background: '#ffffff', color: '#000000', fontWeight: 700, fontSize: 13, cursor: 'pointer' }}
+                  >
+                    Feedback
+                  </button>
+                }
+              >
+                <FeedbackButton
+                  label="Feedback"
+                  size={44}
+                  gooColor="#ffffff"
+                  textColor="#000000"
+                  cursor="native"
+                  reach={160}
+                  background="transparent"
+                  style={{ minWidth: 0, minHeight: 0, width: '100%', height: '100%' }}
+                  onClick={() => setIsFeedbackModalOpen(true)}
+                />
+              </ErrorBoundary>
 
               <MorphingDialogTrigger
                 style={{
@@ -635,7 +651,7 @@ function AppInner() {
                     overflow: 'hidden',
                   }}
                 >
-                  <ScrollArea className="h-full max-h-[92vh] max-h-[92dvh]" type="scroll">
+                  <ScrollArea className="h-full" type="scroll">
                     <Suspense fallback={null}>
                       <FeedbackModalContent onClose={() => setIsFeedbackModalOpen(false)} />
                     </Suspense>
@@ -674,9 +690,11 @@ function AppInner() {
 // ── Root — wraps everything in the LS provider ──
 function App() {
   return (
-    <LocomotiveScrollProvider>
-      <AppInner />
-    </LocomotiveScrollProvider>
+    <ErrorBoundary name="Root">
+      <LocomotiveScrollProvider>
+        <AppInner />
+      </LocomotiveScrollProvider>
+    </ErrorBoundary>
   );
 }
 

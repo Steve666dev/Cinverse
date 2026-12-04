@@ -95,7 +95,7 @@ export const A24TrailerLightbox: React.FC<A24TrailerLightboxProps> = ({ film, is
       gsap.fromTo(
         cardRef.current,
         { opacity: 0, scale: 0.95, y: 16 },
-        { opacity: 1, scale: 1, y: 0, duration: 0.35, ease: 'cubic-bezier(0.16, 1, 0.3, 1)' }
+        { opacity: 1, scale: 1, y: 0, duration: 0.35, ease: 'power3.out' }
       );
     }
 

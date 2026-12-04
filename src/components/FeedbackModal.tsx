@@ -129,7 +129,7 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
       <div
         style={{
           position: 'relative',
-          maxHeight: 'min(92dvh, 92vh)',
+          maxHeight: '90vh',
           overflowY: 'auto',
           padding: 'clamp(16px, 4vw, 26px)',
           boxSizing: 'border-box',
@@ -481,7 +481,7 @@ export function FeedbackModal({ isOpen, onClose }: FeedbackModalProps) {
           position: 'relative',
           width: '100%',
           maxWidth: '480px',
-          maxHeight: 'min(92dvh, 92vh)',
+          maxHeight: '90vh',
           borderRadius: '16px',
           border: '1px solid #2e2e2e',
           background: '#0a0a0a',
