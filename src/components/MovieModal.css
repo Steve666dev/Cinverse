@@ -1522,7 +1522,9 @@
 #modalCard {
   width: 100%;
   max-width: 100%;
+  height: min(86vh, 720px);
   height: min(86dvh, 720px);
+  max-height: min(86vh, 720px);
   max-height: min(86dvh, 720px);
 }
 #modalPoster {
@@ -1542,12 +1544,16 @@
   #modalCard {
     width: 100% !important;
     max-width: 100% !important;
+    height: 92vh;
     height: min(92dvh, 92svh);
+    max-height: 92vh;
     max-height: min(92dvh, 92svh);
   }
   #modalPoster {
+    flex: 0 0 clamp(140px, 24vh, 200px);
     flex: 0 0 clamp(140px, 24dvh, 200px);
     min-height: 140px;
+    height: clamp(140px, 24vh, 200px);
     height: clamp(140px, 24dvh, 200px);
     width: 100%;
   }

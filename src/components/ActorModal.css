@@ -412,7 +412,9 @@
 }
 #actorCard {
   width: min(960px, 100%);
+  height: min(86vh, 760px);
   height: min(86dvh, 760px);
+  max-height: min(86vh, 760px);
   max-height: min(86dvh, 760px);
 }
 .actor-info {
