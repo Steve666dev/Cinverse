@@ -71,19 +71,19 @@ function resolvePosterUrl(film: A24Film): string {
   return raw;
 }
 
-const textureCache = new Map<string, { frontTexture: THREE.Texture; backTexture: THREE.Texture }>();
-
 // Load the movie poster artwork directly onto high-resolution Three.js textures
 // Auto-aligns aspect ratio so 2:3 vertical posters are never stretched or distorted!
 function loadPosterDiscTextures(
   textureLoader: THREE.TextureLoader,
+  textureCache: Map<string, { frontTexture: THREE.Texture; backTexture: THREE.Texture }>,
   film: A24Film,
   onLoaded?: () => void
 ): { frontTexture: THREE.Texture; backTexture: THREE.Texture } {
+  const rawOriginal = film.posterUrl || film.discArtUrl || '';
   const artUrl = resolvePosterUrl(film);
-  const fallbackUrl = artUrl.includes('wsrv.nl')
-    ? artUrl.replace('wsrv.nl', 'images.weserv.nl')
-    : artUrl;
+  const fallbackUrl = rawOriginal.includes('image.tmdb.org')
+    ? `/api/poster-proxy?url=${encodeURIComponent(rawOriginal)}`
+    : rawOriginal;
 
   if (textureCache.has(artUrl)) {
     const cached = textureCache.get(artUrl)!;
@@ -156,15 +156,24 @@ function loadPosterDiscTextures(
     },
     undefined,
     (err) => {
-      console.error('[Disc Texture Failed]', film.title, artUrl, err);
-      if (artUrl !== fallbackUrl) {
-        textureLoader.load(fallbackUrl, (fallback) => {
-          configureTexture(fallback, false);
-          frontTexture.image = fallback.image;
-          frontTexture.needsUpdate = true;
-          applySharedImageToBack(fallback.image as HTMLImageElement | undefined);
-          if (onLoaded) onLoaded();
-        });
+      console.warn('[Disc Texture Fallback]', film.title, err);
+      if (fallbackUrl && artUrl !== fallbackUrl) {
+        textureLoader.load(
+          fallbackUrl,
+          (fallback) => {
+            configureTexture(fallback, false);
+            frontTexture.image = fallback.image;
+            frontTexture.needsUpdate = true;
+            applySharedImageToBack(fallback.image as HTMLImageElement | undefined);
+            if (onLoaded) onLoaded();
+          },
+          undefined,
+          () => {
+            if (onLoaded) onLoaded();
+          }
+        );
+      } else if (onLoaded) {
+        onLoaded();
       }
     }
   );
@@ -393,10 +402,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       try {
         // 1. Primary: query live /api/movies backend with cache-busting & no-store
         try {
-          const res = await fetch(
-            `/api/movies?today=${deviceToday.iso}&tz=${encodeURIComponent(deviceToday.tz)}&t=${Date.now()}`,
-            { cache: 'no-store' }
-          );
+          const res = await fetch(`/api/movies?today=${deviceToday.iso}`);
           if (res.ok) {
             const contentType = res.headers.get('content-type') || '';
             if (contentType.includes('application/json')) {
@@ -579,7 +585,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     };
 
     // Query live OMDb/IMDb endpoint first with cache: 'no-store'; fall back to static cache only if unavailable/missing
-    fetch(`/api/imdb-rating?ids=${encodeURIComponent(ids.join(','))}&fresh=1&t=${Date.now()}`, { cache: 'no-store' })
+    fetch(`/api/imdb-rating?ids=${encodeURIComponent(ids.join(','))}`)
       .then(res => res.ok ? res.json() : null)
       .then(data => {
         if (data && data.ok && data.ratings) {
@@ -621,7 +627,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     if (activeFilmHasRating && Date.now() - batchTs < 120_000) return;
     if (Date.now() - batchTs < 15_000) return;
     let isCancelled = false;
-    fetchLiveImdbRatingForMovie(activeImdbId, true).then((live) => {
+    fetchLiveImdbRatingForMovie(activeImdbId, false).then((live) => {
       if (!isCancelled && live && live.rating) {
         setFilms(prev => {
           let changed = false;
@@ -771,7 +777,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       return;
     }
 
-    const reduceMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const reduceMotion = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     if (reduceMotion) {
       targetProgressRef.current = clamped;
       animStateRef.current.progress = clamped;
@@ -848,7 +854,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     const cores = typeof navigator !== 'undefined' ? (navigator.hardwareConcurrency || 4) : 4;
     const mem = typeof navigator !== 'undefined' ? ((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 4) : 4;
     const isLowEnd = cores <= 4 || mem <= 4;
-    const isMobileOrTablet = width <= 1024 || (typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches);
+    const isMobileOrTablet = width <= 1024 || (typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches);
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
@@ -915,7 +921,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
 
     // 5. Build 3D Discs
     const textureLoader = new THREE.TextureLoader();
-    (window as any).__cinverse = { scene, discsRef, filmsRef, textureLoader, THREE };
+    const localTextureCache = new Map<string, { frontTexture: THREE.Texture; backTexture: THREE.Texture }>();
     const centerHoleGeo = new THREE.CircleGeometry(0.088, 24);
     const centerHoleMat = new THREE.MeshBasicMaterial({ color: 0x050608, side: THREE.FrontSide });
 
@@ -951,7 +957,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
           side: THREE.FrontSide
         });
 
-        const { frontTexture, backTexture } = loadPosterDiscTextures(textureLoader, film, () => {
+        const { frontTexture, backTexture } = loadPosterDiscTextures(textureLoader, localTextureCache, film, () => {
           frontMat.needsUpdate = true;
           backMat.needsUpdate = true;
           wakeRef.current();
@@ -1167,7 +1173,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
 
     wake();
 
-    const prefersReducedMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const prefersReducedMotion = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const tempVec3 = new THREE.Vector3();
     const tempEdge = new THREE.Vector3();
     const raycaster = new THREE.Raycaster();
@@ -1265,7 +1271,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
 
     const handleMouseMove = (e: MouseEvent) => {
       if (prefersReducedMotion || document.hidden || document.body.style.overflow === 'hidden' || !isGalleryVisible) return;
-      if (window.matchMedia('(pointer: coarse)').matches) return;
+      if (!!window.matchMedia?.('(pointer: coarse)').matches) return;
       lastMouseClientX = e.clientX;
       lastMouseClientY = e.clientY;
       if (mouseRafId !== null) return;
@@ -1589,6 +1595,8 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       if (mount.contains(domEl)) {
         mount.removeChild(domEl);
       }
+      localTextureCache.forEach(({ frontTexture, backTexture }) => { frontTexture.dispose(); backTexture.dispose(); });
+      localTextureCache.clear();
       renderer.dispose();
       vinylGeo.dispose();
       vinylMat.dispose();

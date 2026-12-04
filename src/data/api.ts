@@ -472,9 +472,10 @@ export const fetchLiveImdbRatingForMovie = async (
   const run = (async (): Promise<{ rating?: string; votes?: string; numericRating?: number } | null> => {
     // 1. Live /api/imdb-rating (OMDb-first on server) always runs before static fallback
     try {
-      const res = await fetch(
-        `/api/imdb-rating?id=${encodeURIComponent(imdbId)}${forceFresh ? `&fresh=1&t=${Date.now()}` : ''}`,
-        { cache: 'no-store' }
+      const res = await fetchWithTimeout(
+        `/api/imdb-rating?id=${encodeURIComponent(imdbId)}`,
+        forceFresh ? { cache: 'no-store' } : {},
+        5000
       ).catch(() => null);
       if (res && res.ok) {
         const data = await res.json().catch(() => null);
@@ -1118,7 +1119,7 @@ export const loadStaticImdbCache = async (): Promise<void> => {
     try {
       const todayStr = getIndiaToday().iso;
       // Live /api/movies runs first so newer OMDb/live ratings cannot be overwritten by static fallback
-      const dailyRes = await fetch(`/api/movies?today=${todayStr}`, { cache: 'no-store' }).catch(() => null);
+      const dailyRes = await fetchWithTimeout(`/api/movies?today=${todayStr}`, {}, 8000).catch(() => null);
       let dailyIsFallback = true;
       let dailyFetchedMs = 0;
       if (dailyRes && dailyRes.ok) {
@@ -1201,7 +1202,7 @@ async function fetchBatchImdbRatings(imdbIds: string[]): Promise<void> {
   for (let i = 0; i < uniqueIds.length; i += 30) {
     const chunk = uniqueIds.slice(i, i + 30);
     try {
-      const res = await fetchWithTimeout(`/api/imdb-rating?ids=${encodeURIComponent(chunk.join(','))}`, { cache: 'no-store' }, 5000).catch(() => null);
+      const res = await fetchWithTimeout(`/api/imdb-rating?ids=${encodeURIComponent(chunk.join(','))}`, {}, 5000).catch(() => null);
       if (!res || !res.ok) continue;
       const data = await res.json().catch(() => null);
       const ratings = data?.ok && data?.ratings && typeof data.ratings === 'object' ? data.ratings : null;
@@ -1332,7 +1333,8 @@ export const enrichMoviesWithLiveImdb = async (movies: Movie[]): Promise<Movie[]
           syncImdbEntryInMemory(
             { ...entry, tmdbId: m.tmdbId, runtime: m.runtime > 0 ? m.runtime : entry.runtime },
             cleanTitle,
-            m.y
+            m.y,
+            true
           );
           copyEntryToMovie(m, entry);
         }
@@ -1486,6 +1488,51 @@ export const parseTMDBDiscoverMovie = (m: TmdbMovieDetail, index: number): Movie
   };
 };
 
+const enrichRailInBackground = (cacheKey: string, movies: Movie[], targetMap?: Map<string, Movie[]>): void => {
+  if (!movies.length) return;
+  const copy = movies.map((m) => ({ ...m }));
+  enrichMoviesWithLiveImdb(copy)
+    .then((enriched) => {
+      if (enriched.length > 0) {
+        saveCache(cacheKey, enriched);
+        targetMap?.set(cacheKey, enriched);
+      }
+    })
+    .catch(() => {});
+};
+
+const fetchDiscoverWithFallback = async (
+  primaryParams: Record<string, string | number>,
+  fallbackParams: Record<string, string | number>,
+  filterFn: (m: TmdbMovieDetail) => boolean
+): Promise<TmdbMovieDetail[]> => {
+  const items: TmdbMovieDetail[] = [];
+  const res = await fetchWithTimeout(tmdbProxyUrl('discover/movie', primaryParams), {}, 10000).catch(() => null);
+  if (res && res.ok) {
+    const data = (await res.json().catch(() => null)) as TmdbDiscoverResponse | null;
+    if (Array.isArray(data?.results)) {
+      for (const m of data.results) {
+        if (m && filterFn(m)) items.push(m);
+      }
+    }
+  }
+  if (items.length < 8) {
+    const fbRes = await fetchWithTimeout(tmdbProxyUrl('discover/movie', fallbackParams), {}, 10000).catch(() => null);
+    if (fbRes && fbRes.ok) {
+      const fbData = (await fbRes.json().catch(() => null)) as TmdbDiscoverResponse | null;
+      if (Array.isArray(fbData?.results)) {
+        for (const m of fbData.results) {
+          if (m && filterFn(m) && !items.some((ex) => ex.id === m.id)) {
+            items.push(m);
+            if (items.length >= 14) break;
+          }
+        }
+      }
+    }
+  }
+  return items;
+};
+
 export const fetchIndiaTrendingMovies = async (): Promise<Movie[]> => {
   const { year, todayStr } = getCurrentDateTracking();
   const cacheKey = `cx_india_trending_${todayStr}_v2026_strict_v3`;
@@ -1493,31 +1540,19 @@ export const fetchIndiaTrendingMovies = async (): Promise<Movie[]> => {
   if (cached && cached.length > 0) return cached;
 
   try {
-    const res = await fetch(
-      tmdbProxyUrl('discover/movie', {
-        with_origin_country: 'IN',
-        primary_release_year: year,
-        sort_by: 'popularity.desc',
-        page: 1
-      })
+    const valid = await fetchDiscoverWithFallback(
+      { with_origin_country: 'IN', primary_release_year: year, sort_by: 'popularity.desc', page: 1 },
+      { with_origin_country: 'IN', sort_by: 'popularity.desc', 'vote_count.gte': 20, page: 1 },
+      (m) => Boolean(m.poster_path && m.title && m.t !== 'Brindavihari' && m.t !== 'Bhairathi Ranagal')
     );
-    if (res.ok) {
-      const data: TmdbDiscoverResponse = await res.json();
-      if (Array.isArray(data.results) && data.results.length > 0) {
-        // Strictly require real poster artwork: eliminates clapperboards
-        const valid = data.results.filter(
-          (m) => m && m.poster_path && m.title && m.t !== 'Brindavihari' && m.t !== 'Bhairathi Ranagal'
-        );
-        const movies = valid.slice(0, 14).map((m, i) => parseTMDBDiscoverMovie(m, i));
-        const enriched = await enrichMoviesWithLiveImdb(movies);
-        if (enriched.length > 0) {
-          saveCache(cacheKey, enriched);
-          return enriched;
-        }
-      }
+    const movies = valid.slice(0, 14).map((m, i) => parseTMDBDiscoverMovie(m, i));
+    if (movies.length > 0) {
+      saveCache(cacheKey, movies);
+      enrichRailInBackground(cacheKey, movies);
+      return movies;
     }
   } catch (e) {
-    console.warn('TMDB India 2026 fetch error:', e);
+    console.warn('TMDB India fetch error:', e);
   }
 
   return [];
@@ -1530,27 +1565,19 @@ export const fetchTrendingMovies = async (): Promise<Movie[]> => {
   if (cached && cached.length > 0) return cached;
 
   try {
-    const res = await fetch(
-      tmdbProxyUrl('discover/movie', {
-        primary_release_year: year,
-        sort_by: 'popularity.desc',
-        page: 1
-      })
+    const valid = await fetchDiscoverWithFallback(
+      { primary_release_year: year, sort_by: 'popularity.desc', page: 1 },
+      { sort_by: 'popularity.desc', 'vote_count.gte': 100, page: 1 },
+      (m) => Boolean(m.poster_path && m.title)
     );
-    if (res.ok) {
-      const data: TmdbDiscoverResponse = await res.json();
-      if (Array.isArray(data.results) && data.results.length > 0) {
-        const valid = data.results.filter((m) => m && m.poster_path && m.title);
-        const movies = valid.slice(0, 14).map((m, i) => parseTMDBDiscoverMovie(m, i));
-        const enriched = await enrichMoviesWithLiveImdb(movies);
-        if (enriched.length > 0) {
-          saveCache(cacheKey, enriched);
-          return enriched;
-        }
-      }
+    const movies = valid.slice(0, 14).map((m, i) => parseTMDBDiscoverMovie(m, i));
+    if (movies.length > 0) {
+      saveCache(cacheKey, movies);
+      enrichRailInBackground(cacheKey, movies);
+      return movies;
     }
   } catch (e) {
-    console.warn('TMDB Global 2026 fetch error:', e);
+    console.warn('TMDB Global fetch error:', e);
   }
 
   return [];
@@ -1563,28 +1590,19 @@ export const fetchScifiMovies = async (): Promise<Movie[]> => {
   if (cached && cached.length > 0) return cached;
 
   try {
-    const res = await fetch(
-      tmdbProxyUrl('discover/movie', {
-        primary_release_year: year,
-        with_genres: 878,
-        sort_by: 'popularity.desc',
-        page: 1
-      })
+    const valid = await fetchDiscoverWithFallback(
+      { primary_release_year: year, with_genres: 878, sort_by: 'popularity.desc', page: 1 },
+      { with_genres: 878, sort_by: 'popularity.desc', 'vote_count.gte': 100, page: 1 },
+      (m) => Boolean(m.poster_path && m.title)
     );
-    if (res.ok) {
-      const data: TmdbDiscoverResponse = await res.json();
-      if (Array.isArray(data.results) && data.results.length > 0) {
-        const valid = data.results.filter((m) => m && m.poster_path && m.title);
-        const movies = valid.slice(0, 14).map((m, i) => parseTMDBDiscoverMovie(m, i));
-        const enriched = await enrichMoviesWithLiveImdb(movies);
-        if (enriched.length > 0) {
-          saveCache(cacheKey, enriched);
-          return enriched;
-        }
-      }
+    const movies = valid.slice(0, 14).map((m, i) => parseTMDBDiscoverMovie(m, i));
+    if (movies.length > 0) {
+      saveCache(cacheKey, movies);
+      enrichRailInBackground(cacheKey, movies);
+      return movies;
     }
   } catch (e) {
-    console.warn('TMDB Sci-Fi 2026 fetch error:', e);
+    console.warn('TMDB Sci-Fi fetch error:', e);
   }
 
   return [];
@@ -1643,10 +1661,10 @@ export const fetchRomanceDramaMovies = async (): Promise<Movie[]> => {
     }
 
     const movies = validItems.slice(0, 14).map((m, i) => parseTMDBDiscoverMovie(m, i));
-    const enriched = await enrichMoviesWithLiveImdb(movies);
-    if (enriched.length > 0) {
-      saveCache(cacheKey, enriched);
-      return enriched;
+    if (movies.length > 0) {
+      saveCache(cacheKey, movies);
+      enrichRailInBackground(cacheKey, movies);
+      return movies;
     }
   } catch (e) {
     console.warn('TMDB Drama/Romance fetch error:', e);
@@ -1890,7 +1908,7 @@ export const fetchForYouMovies = async (genreIds: number[] = [], actorIds: numbe
             with_genres: genreIds.join('|'),
             'vote_count.gte': '50',
           })
-        ).then(r => r.json() as Promise<TmdbDiscoverResponse>)
+        ).then(r => (r.ok ? r.json() : { results: [] }) as Promise<TmdbDiscoverResponse>).catch(() => ({ results: [] }))
       );
     }
 
@@ -1904,7 +1922,7 @@ export const fetchForYouMovies = async (genreIds: number[] = [], actorIds: numbe
             page,
             with_cast: actorIds.join('|'),
           })
-        ).then(r => r.json() as Promise<TmdbDiscoverResponse>)
+        ).then(r => (r.ok ? r.json() : { results: [] }) as Promise<TmdbDiscoverResponse>).catch(() => ({ results: [] }))
       );
     }
 
@@ -1918,7 +1936,7 @@ export const fetchForYouMovies = async (genreIds: number[] = [], actorIds: numbe
             page,
             'vote_count.gte': '200',
           })
-        ).then(r => r.json() as Promise<TmdbDiscoverResponse>)
+        ).then(r => (r.ok ? r.json() : { results: [] }) as Promise<TmdbDiscoverResponse>).catch(() => ({ results: [] }))
       );
     }
 
@@ -1944,8 +1962,8 @@ export const fetchForYouMovies = async (genreIds: number[] = [], actorIds: numbe
     uniqueResults.sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
 
     // Instant zero-waterfall conversion with parseTMDBDiscoverMovie
-    const rawResults = uniqueResults.slice(0, 16).map((m, i) => parseTMDBDiscoverMovie(m, i));
-    const finalResults = await enrichMoviesWithLiveImdb(rawResults);
+    const finalResults = uniqueResults.slice(0, 16).map((m, i) => parseTMDBDiscoverMovie(m, i));
+    enrichRailInBackground(cacheKey, finalResults, listSessionCache);
 
     // Shuffle slightly if multi-genre to keep recommendations fresh
     if (genreIds.length > 1 || actorIds.length > 0) {

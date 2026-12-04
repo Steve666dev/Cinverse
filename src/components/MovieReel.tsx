@@ -13,7 +13,7 @@ interface MovieReelProps {
 
 const MovieReel: React.FC<MovieReelProps> = ({ id, title, description, movies, onOpenModal }) => {
   const trackRef = useRef<HTMLDivElement>(null);
-  const reduceMotion = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reduceMotion = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   const isDraggingRef = useRef(false);
   const suppressClickRef = useRef(false);
   const clickResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -21,10 +21,15 @@ const MovieReel: React.FC<MovieReelProps> = ({ id, title, description, movies, o
   const scrollTrack = useCallback((direction: 1 | -1) => {
     const track = trackRef.current;
     if (!track) return;
-    track.scrollBy({
-      left: 340 * direction,
-      behavior: reduceMotion ? 'auto' : 'smooth',
-    });
+    const step = 340 * direction;
+    try {
+      track.scrollBy({
+        left: step,
+        behavior: reduceMotion ? 'auto' : 'smooth',
+      });
+    } catch {
+      track.scrollLeft += step;
+    }
   }, [reduceMotion]);
 
   useEffect(() => {
