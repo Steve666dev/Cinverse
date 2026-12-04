@@ -43,6 +43,6 @@
                             "@types/three":  "^0.185.4"
                         },
     "engines":  {
-                    "node":  "22.x"
+                    "node": "24.x"
                 }
 }
