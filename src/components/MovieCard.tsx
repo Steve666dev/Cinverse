@@ -12,7 +12,6 @@ interface MovieCardProps {
   priority?: boolean;
 }
 
-// Global in-memory set of loaded image URLs to guarantee 0ms instant display across all reels
 const globalLoadedPosters = new Set<string>();
 
 const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false, priority = false }) => {
@@ -21,11 +20,13 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
   const cardRef = useRef<HTMLDivElement>(null);
   const hoverRectRef = useRef<DOMRect | null>(null);
   const hoverRafRef = useRef<number | null>(null);
+  const clickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isClicked, setIsClicked] = useState(false);
 
   useEffect(() => {
     return () => {
       if (hoverRafRef.current !== null) cancelAnimationFrame(hoverRafRef.current);
+      if (clickTimerRef.current !== null) clearTimeout(clickTimerRef.current);
     };
   }, []);
 
@@ -64,7 +65,8 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
 
   const handleClick = () => {
     setIsClicked(true);
-    setTimeout(() => setIsClicked(false), 500);
+    if (clickTimerRef.current !== null) clearTimeout(clickTimerRef.current);
+    clickTimerRef.current = setTimeout(() => setIsClicked(false), 500);
     onClick();
   };
 
@@ -113,7 +115,6 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
     }));
   }, [initialUrl]);
 
-  // Ref callback to detect when browser already rendered image without firing onLoad
   const handleImgRef = useCallback((el: HTMLImageElement | null) => {
     if (el && el.complete && el.naturalWidth > 0) {
       if (currentSrc) globalLoadedPosters.add(currentSrc);
@@ -126,14 +127,11 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
     setIsLoaded(true);
   };
 
-  // Resilient 3-tier fallback on image error
   const handleImgError = () => {
-    // Tier 1: Fallback from direct TMDB to Cloudflare edge WebP accelerator (bypasses ISP blocks)
     if (currentSrc.includes('image.tmdb.org') && !currentSrc.includes('wsrv.nl') && !currentSrc.includes('/api/poster-proxy')) {
       setCurrentSrc(`https://wsrv.nl/?url=${encodeURIComponent(currentSrc)}&w=342&output=webp&q=82`);
       return;
     }
-    // Tier 2: Fallback to local server proxy
     if (currentSrc.includes('wsrv.nl')) {
       const raw = decodeURIComponent(currentSrc.split('url=')[1]?.split('&')[0] || '');
       if (raw && raw.includes('image.tmdb.org')) {
@@ -141,7 +139,6 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
         return;
       }
     }
-    // Tier 3: Fallback from w342 to w500
     if (currentSrc.includes('/w342/')) {
       setCurrentSrc(currentSrc.replace('/w342/', '/w500/'));
       return;
@@ -167,10 +164,8 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
       >
         {isClicked && <div className="click-ripple"></div>}
 
-        {/* Shimmer skeleton while poster image loads */}
         {!isLoaded && !imgFailed && <div className="poster-loading-shimmer" />}
 
-        {/* Actual Poster Image Frame */}
         {currentSrc && !imgFailed ? (
           <img
             ref={handleImgRef}
@@ -180,6 +175,7 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
             height={300}
             className={`poster-img ${isLoaded ? 'loaded' : 'loading'}`}
             loading={priority ? 'eager' : 'lazy'}
+            fetchPriority={priority ? 'high' : 'auto'}
             decoding="async"
             draggable={false}
             referrerPolicy="no-referrer"
@@ -194,11 +190,9 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
           </div>
         )}
 
-        {/* Ambient Film Overlays */}
         <div className="poster-gradient-overlay"></div>
         <div className="poster-vignette"></div>
 
-        {/* Top Badges */}
         <div className="poster-top-bar">
           {movie.y > 0 && <span className="poster-year-badge">{movie.y}</span>}
           {(() => {
@@ -207,7 +201,6 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
           })()}
         </div>
 
-        {/* Bottom Details Block */}
         <div className="poster-info-block">
           <div className="poster-title" title={movie.t}>{movie.t}</div>
           <div className="poster-subline">
@@ -216,12 +209,12 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
           </div>
         </div>
 
-        {/* Watchlist Bookmark Ribbon Button */}
         <button
+          type="button"
           className={`poster-heart-btn ${isSaved ? 'saved' : ''}`}
           onClick={handleHeartClick}
-          aria-label={isSaved ? "Remove from watchlist" : "Add to watchlist"}
-          title={isSaved ? "Remove from watchlist" : "Add to watchlist"}
+          aria-label={isSaved ? 'Remove from watchlist' : 'Add to watchlist'}
+          title={isSaved ? 'Remove from watchlist' : 'Add to watchlist'}
         >
           <BookmarkIcon saved={isSaved} size={15} />
         </button>

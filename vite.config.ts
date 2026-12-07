@@ -1,4 +1,3 @@
-/// <reference types="vitest" />
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 import { fileURLToPath, URL } from 'node:url'
@@ -42,7 +41,7 @@ export default defineConfig({
   },
   test: {
     include: ['tests/**/*.test.js', 'tests/**/*.test.ts'],
-    exclude: ['**/node_modules/**', '**/dist/**', '**/.gemini/**', '**/security-audit-skill/**'],
+    exclude: ['**/node_modules/**', '**/dist/**'],
     testTimeout: 60000,
   },
 })

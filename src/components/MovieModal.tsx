@@ -447,7 +447,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
       <div id="modalBackdrop" className="open" onClick={onClose} onWheel={e => e.stopPropagation()}>
         <div style={{ position: 'relative', display: 'flex', borderRadius: '16px' }}>
           
-          <div id="modalCard" data-lenis-prevent="true" data-locomotive-scroll-stop onClick={e => e.stopPropagation()} onWheel={e => e.stopPropagation()}>
+          <div id="modalCard" onClick={e => e.stopPropagation()} onWheel={e => e.stopPropagation()}>
             <div
             id="modalPoster"
             className={`motif-${activeMovie.motif}`}
@@ -515,7 +515,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
               </button>
             </div>
 
-            <div className="modal-content custom-scrollbar" data-lenis-prevent="true" data-locomotive-scroll-stop onWheel={e => e.stopPropagation()}>
+            <div className="modal-content custom-scrollbar" onWheel={e => e.stopPropagation()}>
               {activeTab === 'overview' && (
                 <div className="tab-pane overview-pane">
                   <div id="modalMeta">

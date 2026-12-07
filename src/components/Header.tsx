@@ -212,8 +212,6 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
       {createPortal(
         <div
           className={`header-motion-search-overlay${isOpen ? ' open' : ''}`}
-          data-lenis-prevent="true"
-          data-locomotive-scroll-stop
           onClick={() => setIsOpen(false)}
         >
           <div className={`search-ambient-glow ${animState === 'expanded' ? 'glow-expanded' : animState === 'initial' ? 'glow-active' : ''}`} />

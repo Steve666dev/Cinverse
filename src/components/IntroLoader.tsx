@@ -86,7 +86,7 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
           if (cRes && cRes.ok) {
             const cData = await cRes.json().catch(() => null);
             if (Array.isArray(cData?.movies) && cData.movies.length > 0) {
-              const urls = cData.movies.map((m: any) => m.posterUrl).filter(Boolean);
+              const urls = cData.movies.map((m: { posterUrl?: string }) => m.posterUrl).filter(Boolean);
               if (urls.length > 0 && isActive) {
                 // Populate unique image pool
                 urls.forEach((u: string) => {

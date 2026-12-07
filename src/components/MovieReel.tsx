@@ -1,4 +1,4 @@
-import React, { useRef, useEffect, useCallback } from 'react';
+import React, { useRef, useEffect, useCallback, useState } from 'react';
 import type { Movie } from '../types';
 import MovieCard from './MovieCard';
 import './MovieReel.css';
@@ -9,19 +9,72 @@ interface MovieReelProps {
   description: string;
   movies: Movie[];
   onOpenModal: (id: number, movie: Movie) => void;
+  isFirstReel?: boolean;
 }
 
-const MovieReel: React.FC<MovieReelProps> = ({ id, title, description, movies, onOpenModal }) => {
+const MovieReel: React.FC<MovieReelProps> = ({
+  id,
+  title,
+  description,
+  movies,
+  onOpenModal,
+  isFirstReel = false,
+}) => {
   const trackRef = useRef<HTMLDivElement>(null);
-  const reduceMotion = typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const [reduceMotion, setReduceMotion] = useState<boolean>(() =>
+    typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+  );
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+
   const isDraggingRef = useRef(false);
   const suppressClickRef = useRef(false);
   const clickResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scrollRafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const onChange = (e: MediaQueryListEvent) => setReduceMotion(e.matches);
+    if (typeof mq.addEventListener === 'function') {
+      mq.addEventListener('change', onChange);
+      return () => mq.removeEventListener('change', onChange);
+    }
+    mq.addListener(onChange);
+    return () => mq.removeListener(onChange);
+  }, []);
+
+  const updateArrowState = useCallback(() => {
+    const track = trackRef.current;
+    if (!track) return;
+    const maxScroll = Math.max(0, track.scrollWidth - track.clientWidth);
+    setCanScrollLeft(track.scrollLeft > 2);
+    setCanScrollRight(maxScroll > 2 && track.scrollLeft < maxScroll - 2);
+  }, []);
+
+  const getScrollStep = useCallback((track: HTMLDivElement): number => {
+    const cards = track.children;
+    let pitch = 0;
+    if (cards.length >= 2) {
+      const first = cards[0] as HTMLElement;
+      const second = cards[1] as HTMLElement;
+      pitch = second.offsetLeft - first.offsetLeft;
+    } else if (cards.length === 1) {
+      pitch = (cards[0] as HTMLElement).getBoundingClientRect().width;
+    }
+    if (!Number.isFinite(pitch) || pitch <= 0) {
+      pitch = 220;
+    }
+    const target = Math.max(pitch, track.clientWidth * 0.8);
+    const maxVisibleCards = Math.max(1, Math.floor(track.clientWidth / pitch));
+    const cardsToScroll = Math.max(1, Math.min(maxVisibleCards, Math.ceil(target / pitch)));
+    return cardsToScroll * pitch;
+  }, []);
 
   const scrollTrack = useCallback((direction: 1 | -1) => {
     const track = trackRef.current;
     if (!track) return;
-    const step = 340 * direction;
+    const step = getScrollStep(track) * direction;
     try {
       track.scrollBy({
         left: step,
@@ -30,7 +83,40 @@ const MovieReel: React.FC<MovieReelProps> = ({ id, title, description, movies, o
     } catch {
       track.scrollLeft += step;
     }
-  }, [reduceMotion]);
+  }, [getScrollStep, reduceMotion]);
+
+  useEffect(() => {
+    const track = trackRef.current;
+    if (!track) return;
+
+    const scheduleArrowUpdate = () => {
+      if (scrollRafRef.current !== null) return;
+      scrollRafRef.current = requestAnimationFrame(() => {
+        scrollRafRef.current = null;
+        updateArrowState();
+      });
+    };
+
+    updateArrowState();
+    track.addEventListener('scroll', scheduleArrowUpdate, { passive: true });
+    window.addEventListener('resize', scheduleArrowUpdate, { passive: true });
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(scheduleArrowUpdate);
+      ro.observe(track);
+    }
+
+    return () => {
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+      track.removeEventListener('scroll', scheduleArrowUpdate);
+      window.removeEventListener('resize', scheduleArrowUpdate);
+      ro?.disconnect();
+    };
+  }, [movies.length, updateArrowState]);
 
   useEffect(() => {
     const track = trackRef.current;
@@ -57,6 +143,11 @@ const MovieReel: React.FC<MovieReelProps> = ({ id, title, description, movies, o
         dragged = true;
         suppressClickRef.current = true;
         track.classList.add('dragging');
+        try {
+          track.setPointerCapture(e.pointerId);
+        } catch {
+          // ignore
+        }
       }
       if (dragged) {
         track.scrollLeft = startScrollLeft - dx;
@@ -65,18 +156,27 @@ const MovieReel: React.FC<MovieReelProps> = ({ id, title, description, movies, o
 
     const endDrag = (e: PointerEvent) => {
       if (!isDraggingRef.current || (pointerId !== null && e.pointerId !== pointerId)) return;
+      const activeId = pointerId;
       isDraggingRef.current = false;
       pointerId = null;
       track.classList.remove('dragging');
+      try {
+        if (activeId !== null && track.hasPointerCapture?.(activeId)) {
+          track.releasePointerCapture(activeId);
+        }
+      } catch {
+        // ignore
+      }
       if (dragged) {
         if (clickResetTimerRef.current) clearTimeout(clickResetTimerRef.current);
         clickResetTimerRef.current = setTimeout(() => {
           suppressClickRef.current = false;
-        }, 60);
+        }, 80);
       }
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target !== track) return;
       if (e.key === 'ArrowRight') {
         e.preventDefault();
         scrollTrack(1);
@@ -110,24 +210,48 @@ const MovieReel: React.FC<MovieReelProps> = ({ id, title, description, movies, o
           <p>{description}</p>
         </div>
         <div className="reel-arrows">
-          <button className="reel-arrow" onClick={() => scrollTrack(-1)} aria-label="Scroll left">←</button>
-          <button className="reel-arrow" onClick={() => scrollTrack(1)} aria-label="Scroll right">→</button>
+          <button
+            type="button"
+            className="reel-arrow"
+            onClick={() => scrollTrack(-1)}
+            disabled={!canScrollLeft}
+            aria-disabled={!canScrollLeft}
+            aria-label={`Scroll ${title} left`}
+          >
+            ←
+          </button>
+          <button
+            type="button"
+            className="reel-arrow"
+            onClick={() => scrollTrack(1)}
+            disabled={!canScrollRight}
+            aria-disabled={!canScrollRight}
+            aria-label={`Scroll ${title} right`}
+          >
+            →
+          </button>
         </div>
       </div>
       <div className="reel-track-wrap">
         <div
           className="reel-track"
           ref={trackRef}
-          data-lenis-prevent
           tabIndex={0}
           role="region"
           aria-label={title}
+          onDragStart={(e) => e.preventDefault()}
+          onClickCapture={(e) => {
+            if (suppressClickRef.current) {
+              e.preventDefault();
+              e.stopPropagation();
+            }
+          }}
         >
           {movies.map((movie, idx) => (
             <MovieCard
               key={movie.id}
               movie={movie}
-              priority={idx < 5}
+              priority={Boolean(isFirstReel && idx < 2)}
               onClick={() => {
                 if (suppressClickRef.current) return;
                 onOpenModal(movie.id, movie);

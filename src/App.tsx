@@ -19,8 +19,8 @@ import IntroLoader from './components/IntroLoader';
 import ErrorBoundary from './components/ErrorBoundary';
 import type { Movie, CastMember } from './types';
 import type { A24Film } from './data/a24Films';
-import { LocomotiveScrollProvider } from './context/LocomotiveScrollContext';
-import { useLocomotiveScroll } from './context/locomotiveStore';
+import { ScrollProvider } from './context/ScrollContext';
+import { useScroll } from './context/scrollStore';
 import { getTopTastes, getTopActors, recordTaste, recordActor } from './utils/tasteTracker';
 
 const MoviesGallery = lazy(() =>
@@ -33,7 +33,7 @@ const FeedbackModalContent = lazy(() =>
 );
 
 function AppInner() {
-  const { locoScroll } = useLocomotiveScroll();
+  const { scrollTo } = useScroll();
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<Movie[]>([]);
   const [isSearching, setIsSearching] = useState(false);
@@ -53,6 +53,9 @@ function AppInner() {
   const reelsReadyRef = useRef(false);
   const introStartTimeRef = useRef<number>(0);
   const hasTriggeredFadeRef = useRef(false);
+  const revealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const readinessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const discoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [selectedMovie, setSelectedMovie] = useState<Movie | null>(null);
   const [selectedActor, setSelectedActor] = useState<CastMember | null>(null);
   const [isFeedbackModalOpen, setIsFeedbackModalOpen] = useState(false);
@@ -61,7 +64,13 @@ function AppInner() {
 
   const { watchlist } = useWatchlist();
 
-  const preloadReelPosters = (_list: Movie[]) => {};
+  useEffect(() => {
+    return () => {
+      if (revealTimerRef.current !== null) clearTimeout(revealTimerRef.current);
+      if (readinessTimerRef.current !== null) clearTimeout(readinessTimerRef.current);
+      if (discoverTimerRef.current !== null) clearTimeout(discoverTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!introStartTimeRef.current) {
@@ -75,7 +84,6 @@ function AppInner() {
         .then((movies) => {
           if (!cancelled && movies && movies.length > 0) {
             setForYouMovies(movies);
-            preloadReelPosters(movies);
           }
         })
         .catch((e) => console.error('Failed to load For You:', e));
@@ -174,9 +182,9 @@ function AppInner() {
     hasTriggeredFadeRef.current = true;
     try { sessionStorage.setItem('cinverse_intro_seen', '1'); } catch {}
     setIsIntroFadingOut(true);
-    // Warm up MovieModal chunk cleanly after initial hero/rails are ready for 0ms modal open
     void import('./components/MovieModal');
-    setTimeout(() => {
+    if (revealTimerRef.current !== null) clearTimeout(revealTimerRef.current);
+    revealTimerRef.current = setTimeout(() => {
       setIsIntroMounted(false);
     }, 700);
   }, []);
@@ -187,7 +195,8 @@ function AppInner() {
     const elapsed = Date.now() - startedAt;
     const MIN_INTRO_DURATION = 2800;
     if (elapsed < MIN_INTRO_DURATION) {
-      setTimeout(() => {
+      if (readinessTimerRef.current !== null) clearTimeout(readinessTimerRef.current);
+      readinessTimerRef.current = setTimeout(() => {
         if (!hasTriggeredFadeRef.current && heroReadyRef.current && reelsReadyRef.current) {
           triggerReveal();
         }
@@ -216,44 +225,34 @@ function AppInner() {
       }
     };
 
-    // Independent progressive loading for all 4 initial reels:
-    // 1. India's Trending
     fetchIndiaTrendingMovies().then(india => {
       if (!isCancelled && india.length > 0) {
         setIndiaTrendingMovies(india);
         markFirstReelReady();
-        preloadReelPosters(india);
       }
     }).catch(err => console.error('India trending error:', err));
 
-    // 2. Global Trending
     fetchTrendingMovies().then(trending => {
       if (!isCancelled && trending.length > 0) {
         setTrendingMovies(trending);
         markFirstReelReady();
-        preloadReelPosters(trending);
       }
     }).catch(err => console.error('Global trending error:', err));
 
-    // 3. Worlds Beyond Ours (Sci-Fi)
     fetchScifiMovies().then(scifi => {
       if (!isCancelled && scifi.length > 0) {
         setScifiMovies(scifi);
         markFirstReelReady();
-        preloadReelPosters(scifi);
       }
     }).catch(err => console.error('SciFi error:', err));
 
-    // 4. Heart & Soul (Drama & Romance)
     fetchRomanceDramaMovies().then(romance => {
       if (!isCancelled && romance.length > 0) {
         setRomanceMovies(romance);
         markFirstReelReady();
-        preloadReelPosters(romance);
       }
     }).catch(err => console.error('Romance error:', err));
 
-    // Safety timeout: Never keep the user waiting more than 5.5s even if network is slow
     const safetyTimeout = setTimeout(() => {
       if (!hasTriggeredFadeRef.current) {
         triggerReveal();
@@ -265,7 +264,6 @@ function AppInner() {
       clearTimeout(safetyTimeout);
     };
   }, [checkReadiness, triggerReveal]);
-
 
   const handleSearch = async (query: string) => {
     setSearchQuery(query);
@@ -286,7 +284,6 @@ function AppInner() {
     }
   };
 
-  // Build a combined deduplicated movie map for modal lookups
   const uniqueMoviesMap = useMemo(() => {
     const map = new Map<number, Movie>();
     [
@@ -319,16 +316,10 @@ function AppInner() {
 
       const results = await fetchByGenreAndLanguage(genreId, langCode, 1);
       setExploredMovies(results);
-      preloadReelPosters(results);
 
-      // Smooth scroll via Locomotive Scroll to discover section
-      setTimeout(() => {
-        const el = document.getElementById('discover');
-        if (el && locoScroll) {
-          locoScroll.scrollTo(el, { duration: 1.4 });
-        } else {
-          el?.scrollIntoView({ behavior: 'smooth' });
-        }
+      if (discoverTimerRef.current !== null) clearTimeout(discoverTimerRef.current);
+      discoverTimerRef.current = setTimeout(() => {
+        scrollTo('#discover');
       }, 300);
     } catch (error) {
       console.error(error);
@@ -337,28 +328,23 @@ function AppInner() {
     }
   };
 
-  // Stop/start LS when a modal is open so page doesn't scroll behind it
   const handleOpenModal = useCallback((movie: Movie) => {
     setSelectedMovie(movie);
     recordTaste(movie);
-    locoScroll?.stop();
-  }, [locoScroll]);
+  }, []);
 
   const handleCloseModal = useCallback(() => {
     setSelectedMovie(null);
-    locoScroll?.start();
-  }, [locoScroll]);
+  }, []);
 
   const handleOpenActor = useCallback((actor: CastMember) => {
     setSelectedActor(actor);
     recordActor(actor);
-    locoScroll?.stop();
-  }, [locoScroll]);
+  }, []);
 
   const handleCloseActor = useCallback(() => {
     setSelectedActor(null);
-    if (!selectedMovie) locoScroll?.start();
-  }, [locoScroll, selectedMovie]);
+  }, []);
 
   const handleOpenA24Details = useCallback(async (filmOrTitle: A24Film | string) => {
     const filmObj = typeof filmOrTitle === 'string' ? null : filmOrTitle;
@@ -451,7 +437,6 @@ function AppInner() {
           </Suspense>
         </ErrorBoundary>
 
-        {/* Search Results Section */}
         {hasSearched && (
           <section id="search-results" style={{ padding: '90px 5% 60px' }}>
             <div className="reel-head reveal in-view" style={{ marginBottom: 0 }}>
@@ -486,46 +471,58 @@ function AppInner() {
         )}
 
         {forYouMovies.length > 0 && (
-          <MovieReel
-            id="foryou"
-            title="For You"
-            description="Personalized recommendations based on what you've been watching and searching."
-            movies={forYouMovies}
-            onOpenModal={(_id, movie) => handleOpenModal(movie)}
-          />
+          <ErrorBoundary name="MovieReel:foryou" resetKeys={[forYouMovies.length]}>
+            <MovieReel
+              id="foryou"
+              title="For You"
+              description="Personalized recommendations based on what you've been watching and searching."
+              movies={forYouMovies}
+              isFirstReel
+              onOpenModal={(_id, movie) => handleOpenModal(movie)}
+            />
+          </ErrorBoundary>
         )}
 
-        <MovieReel
-          id="india-trending"
-          title="India's Trending"
-          description="High-octane blockbusters, pan-Indian epics, and trending cinema across India."
-          movies={indiaTrendingMovies}
-          onOpenModal={(_id, movie) => handleOpenModal(movie)}
-        />
+        <ErrorBoundary name="MovieReel:india-trending" resetKeys={[indiaTrendingMovies.length]}>
+          <MovieReel
+            id="india-trending"
+            title="India's Trending"
+            description="High-octane blockbusters, pan-Indian epics, and trending cinema across India."
+            movies={indiaTrendingMovies}
+            isFirstReel={forYouMovies.length === 0}
+            onOpenModal={(_id, movie) => handleOpenModal(movie)}
+          />
+        </ErrorBoundary>
 
-        <MovieReel
-          id="trending"
-          title="Global Trending"
-          description="Critically acclaimed films the whole world is watching right now."
-          movies={trendingMovies}
-          onOpenModal={(_id, movie) => handleOpenModal(movie)}
-        />
+        <ErrorBoundary name="MovieReel:trending" resetKeys={[trendingMovies.length]}>
+          <MovieReel
+            id="trending"
+            title="Global Trending"
+            description="Critically acclaimed films the whole world is watching right now."
+            movies={trendingMovies}
+            onOpenModal={(_id, movie) => handleOpenModal(movie)}
+          />
+        </ErrorBoundary>
 
-        <MovieReel
-          id="scifi"
-          title="Worlds Beyond Ours"
-          description="Sci-fi and fantasy — for when reality needs a rewrite."
-          movies={scifiMovies}
-          onOpenModal={(_id, movie) => handleOpenModal(movie)}
-        />
+        <ErrorBoundary name="MovieReel:scifi" resetKeys={[scifiMovies.length]}>
+          <MovieReel
+            id="scifi"
+            title="Worlds Beyond Ours"
+            description="Sci-fi and fantasy — for when reality needs a rewrite."
+            movies={scifiMovies}
+            onOpenModal={(_id, movie) => handleOpenModal(movie)}
+          />
+        </ErrorBoundary>
 
-        <MovieReel
-          id="drama"
-          title="Heart & Soul"
-          description="Emotionally gripping dramas and romance that stay with you."
-          movies={romanceMovies}
-          onOpenModal={(_id, movie) => handleOpenModal(movie)}
-        />
+        <ErrorBoundary name="MovieReel:drama" resetKeys={[romanceMovies.length]}>
+          <MovieReel
+            id="drama"
+            title="Heart & Soul"
+            description="Emotionally gripping dramas and romance that stay with you."
+            movies={romanceMovies}
+            onOpenModal={(_id, movie) => handleOpenModal(movie)}
+          />
+        </ErrorBoundary>
 
         <section id="discover" style={{ padding: '60px 5%', textAlign: 'center' }}>
           {!hasExplored ? (
@@ -687,14 +684,11 @@ function AppInner() {
   );
 }
 
-// ── Root — wraps everything in the LS provider ──
 function App() {
   return (
-    <ErrorBoundary name="Root">
-      <LocomotiveScrollProvider>
-        <AppInner />
-      </LocomotiveScrollProvider>
-    </ErrorBoundary>
+    <ScrollProvider>
+      <AppInner />
+    </ScrollProvider>
   );
 }
 

@@ -1018,6 +1018,7 @@ header.scrolled {
     padding: 20px 14px 16px;
     width: 96vw;
     max-height: calc(100vh - 32px);
+    max-height: calc(100dvh - 32px);
     max-height: calc(100svh - 32px);
     display: flex;
     flex-direction: column;

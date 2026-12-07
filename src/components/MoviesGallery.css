@@ -12,7 +12,7 @@
   flex-direction: column;
   justify-content: space-between;
   user-select: none;
-  touch-action: pan-x pan-y;
+  touch-action: pan-x pan-y pinch-zoom;
   contain: layout style;
 }
 
@@ -24,7 +24,7 @@
   height: 100%;
   z-index: 1;
   cursor: grab;
-  touch-action: pan-x pan-y;
+  touch-action: pan-x pan-y pinch-zoom;
   transform: translate3d(0, 0, 0);
 }
 

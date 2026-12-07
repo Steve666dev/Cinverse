@@ -375,7 +375,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         }
         setApiError(null);
         try {
-          localStorage.setItem('cinverse_last_device_date', clientToday.iso);
+          localStorage.setItem('cineverse_last_device_date', clientToday.iso);
         } catch (err) {
           console.warn('[MoviesGallery] Could not persist device date:', err);
         }
@@ -1271,7 +1271,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
 
     const handleMouseMove = (e: MouseEvent) => {
       if (prefersReducedMotion || document.hidden || document.body.style.overflow === 'hidden' || !isGalleryVisible) return;
-      if (!!window.matchMedia?.('(pointer: coarse)').matches) return;
+      if (window.matchMedia?.('(pointer: coarse)').matches) return;
       lastMouseClientX = e.clientX;
       lastMouseClientY = e.clientY;
       if (mouseRafId !== null) return;
@@ -1319,7 +1319,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         return;
       }
 
-      // Only intercept wheel events when pointer is directly on a CD; otherwise let native/Lenis scroll pass through
+      // Only intercept wheel events when pointer is directly on a CD; otherwise let native scroll pass through
       if (!checkIsOverCd(e.clientX, e.clientY, true)) {
         return;
       }
@@ -1817,7 +1817,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
           </button>
         </div>
 
-        <div className="a24-index-list" data-lenis-prevent>
+        <div className="a24-index-list">
           {films.map((film, idx) => (
             <button
               key={film.id}
