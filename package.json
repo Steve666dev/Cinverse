@@ -11,7 +11,8 @@
     "sync": "node scripts/sync.js",
     "check:no-manual-data": "node scripts/checkNoManualData.js",
     "test": "vitest run",
-    "verify:live": "node scripts/verifyDeployment.mjs https://cinverse-six.vercel.app"
+    "verify:live": "node scripts/verifyDeployment.mjs https://cinverse-six.vercel.app",
+    "audit:devices": "node scripts/crossDeviceAudit.mjs https://cinverse-six.vercel.app"
   },
   "dependencies": {
     "@gsap/react": "^2.1.2",
@@ -38,6 +39,7 @@
     "@types/three": "^0.185.4",
     "@vitejs/plugin-react": "^6.0.4",
     "oxlint": "^1.75.0",
+    "playwright": "^1.65.2",
     "typescript": "~6.0.2",
     "vite": "^8.2.0",
     "vitest": "^5.1.0"

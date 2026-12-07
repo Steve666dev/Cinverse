@@ -129,7 +129,7 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
       <div
         style={{
           position: 'relative',
-          maxHeight: '90vh',
+          maxHeight: 'min(90vh, 90dvh)',
           overflowY: 'auto',
           padding: 'clamp(16px, 4vw, 26px)',
           boxSizing: 'border-box',
@@ -146,10 +146,10 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
             position: 'absolute',
             top: '16px',
             right: '16px',
-            width: '38px',
-            height: '38px',
-            minWidth: '38px',
-            minHeight: '38px',
+            width: '44px',
+            height: '44px',
+            minWidth: '44px',
+            minHeight: '44px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -206,7 +206,7 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
               border: '1px solid #262626',
               borderRadius: '10px',
               padding: '12px 14px',
-              fontSize: '12px',
+              fontSize: '16px',
               color: '#d4d4d4',
               display: 'flex',
               flexDirection: 'column',
@@ -229,7 +229,7 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
                 borderRadius: '8px',
                 background: '#ffffff',
                 padding: '9px 24px',
-                fontSize: '12px',
+                fontSize: '16px',
                 fontWeight: 600,
                 color: '#000000',
                 border: 'none',
@@ -278,7 +278,7 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
 
             {/* 1. Mail Address */}
             <div>
-              <label htmlFor="feedback-email" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 500, color: '#e5e5e5', marginBottom: '6px', fontFamily: COMMON_FONT }}>
+              <label htmlFor="feedback-email" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '16px', fontWeight: 500, color: '#e5e5e5', marginBottom: '6px', fontFamily: COMMON_FONT }}>
                 <Mail size={13} color="#a3a3a3" />
                 <span>Mail Address</span>
                 <span style={{ color: '#737373' }}>*</span>
@@ -296,7 +296,7 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
                   border: '1px solid #2e2e2e',
                   background: '#141414',
                   padding: '10px 12px',
-                  fontSize: '13px',
+                  fontSize: '16px',
                   color: '#ffffff',
                   boxSizing: 'border-box',
                   outline: 'none',
@@ -310,7 +310,7 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
 
             {/* 2. Subject */}
             <div>
-              <label htmlFor="feedback-subject" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 500, color: '#e5e5e5', marginBottom: '6px', fontFamily: COMMON_FONT }}>
+              <label htmlFor="feedback-subject" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '16px', fontWeight: 500, color: '#e5e5e5', marginBottom: '6px', fontFamily: COMMON_FONT }}>
                 <MessageSquare size={13} color="#a3a3a3" />
                 <span>Subject</span>
                 <span style={{ color: '#737373' }}>*</span>
@@ -328,7 +328,7 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
                   border: '1px solid #2e2e2e',
                   background: '#141414',
                   padding: '10px 12px',
-                  fontSize: '13px',
+                  fontSize: '16px',
                   color: '#ffffff',
                   boxSizing: 'border-box',
                   outline: 'none',
@@ -342,7 +342,7 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
 
             {/* 3. Description */}
             <div>
-              <label htmlFor="feedback-description" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 500, color: '#e5e5e5', marginBottom: '6px', fontFamily: COMMON_FONT }}>
+              <label htmlFor="feedback-description" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '16px', fontWeight: 500, color: '#e5e5e5', marginBottom: '6px', fontFamily: COMMON_FONT }}>
                 <AlignLeft size={13} color="#a3a3a3" />
                 <span>Description</span>
                 <span style={{ color: '#737373' }}>*</span>
@@ -360,7 +360,7 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
                   border: '1px solid #2e2e2e',
                   background: '#141414',
                   padding: '10px 12px',
-                  fontSize: '13px',
+                  fontSize: '16px',
                   color: '#ffffff',
                   boxSizing: 'border-box',
                   outline: 'none',
@@ -378,7 +378,7 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
               <div
                 role="alert"
                 style={{
-                  fontSize: '12px',
+                  fontSize: '16px',
                   lineHeight: 1.45,
                   color: '#fca5a5',
                   background: 'rgba(127, 29, 29, 0.35)',
@@ -407,7 +407,7 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
                   borderRadius: '8px',
                   background: '#ffffff',
                   padding: '11px 16px',
-                  fontSize: '13px',
+                  fontSize: '16px',
                   fontWeight: 600,
                   color: '#000000',
                   border: '1px solid #ffffff',

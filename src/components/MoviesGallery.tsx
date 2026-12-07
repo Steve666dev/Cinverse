@@ -823,15 +823,22 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
 
   // Text animation on active index change
   useEffect(() => {
-    gsap.fromTo('.a24-film-title-inner',
-      { y: 28, opacity: 0 },
-      { y: 0, opacity: 1, duration: 0.72, ease: 'expo.out', overwrite: 'auto' }
-    );
-    gsap.fromTo('.a24-info-panel',
-      { y: 14, opacity: 0 },
-      { y: 0, opacity: 1, stagger: 0.045, duration: 0.58, ease: 'expo.out', overwrite: 'auto' }
-    );
-  }, [activeIndex]);
+    if (films.length === 0) return;
+    const titles = document.querySelectorAll('.a24-film-title-inner');
+    if (titles.length > 0) {
+      gsap.fromTo(titles,
+        { y: 28, opacity: 0 },
+        { y: 0, opacity: 1, duration: 0.72, ease: 'expo.out', overwrite: 'auto' }
+      );
+    }
+    const panels = document.querySelectorAll('.a24-info-panel');
+    if (panels.length > 0) {
+      gsap.fromTo(panels,
+        { y: 14, opacity: 0 },
+        { y: 0, opacity: 1, stagger: 0.045, duration: 0.58, ease: 'expo.out', overwrite: 'auto' }
+      );
+    }
+  }, [activeIndex, films.length]);
 
   // Main Three.js Scene Setup & Render Loop
   useEffect(() => {

@@ -862,6 +862,10 @@ export const fetchTMDBMovieById = async (
       const res = await fetch(
         tmdbProxyUrl(`movie/${resolvedId}`, { append_to_response: 'external_ids,videos,credits,watch/providers,reviews' })
       );
+      if (res.status === 404) {
+        sessionCache.set(cacheKey, null);
+        return null;
+      }
       if (!res.ok) throw new Error(`TMDB detail ${res.status}`);
       const data = await res.json();
       const movie = parseTMDb(data, index);
