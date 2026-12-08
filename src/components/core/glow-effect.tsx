@@ -1,4 +1,4 @@
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 
 interface GlowEffectProps {
   colors?: string[];
@@ -14,35 +14,37 @@ export function GlowEffect({
   blur = 'soft',
   duration = 3,
   scale = 1,
-  className
+  className,
 }: GlowEffectProps) {
-  const blurValue = blur === 'soft' ? '15px' : blur === 'medium' ? '30px' : '50px';
+  const prefersReduced = useReducedMotion();
+  const blurValue = blur === 'soft' ? '12px' : blur === 'medium' ? '20px' : '32px';
 
   return (
     <motion.div
       className={className}
       style={{
         position: 'absolute',
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
+        inset: 0,
         zIndex: -1,
         pointerEvents: 'none',
         borderRadius: 'inherit',
         filter: `blur(${blurValue})`,
-        transform: `scale(${scale})`,
         background: `linear-gradient(110deg, ${colors.join(', ')})`,
-        backgroundSize: '300% 300%',
-        opacity: 0.8
+        willChange: 'transform, opacity',
+        transform: `translateZ(0) scale(${scale})`,
       }}
-      animate={{
-        backgroundPosition: ['0% 50%', '100% 50%', '0% 50%'],
-      }}
+      animate={
+        prefersReduced
+          ? { opacity: 0.65 }
+          : {
+              opacity: [0.55, 0.85, 0.55],
+              scale: [scale, scale * 1.04, scale],
+            }
+      }
       transition={{
-        duration: duration,
-        repeat: Infinity,
-        ease: 'easeInOut'
+        duration,
+        repeat: prefersReduced ? 0 : Infinity,
+        ease: 'easeInOut',
       }}
     />
   );

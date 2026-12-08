@@ -18,6 +18,7 @@ interface Particle {
 }
 
 const LETTERS = ['C', 'I', 'N', 'E', 'V', 'E', 'R', 'S', 'E'];
+const POSTER_CACHE_KEY = 'cineverse_intro_posters_v1';
 
 const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -25,7 +26,6 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
   const titleRef = useRef<HTMLHeadingElement>(null);
 
   useGSAP(() => {
-    // 1. Cinematic title reveal animation
     if (titleRef.current) {
       const chars = titleRef.current.querySelectorAll('.intro-char');
       gsap.fromTo(
@@ -48,24 +48,26 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
       });
     }
 
-    // 2. Smooth 60fps DPR-aware poster vortex canvas
     const c = canvasRef.current;
     if (!c) return;
     const ctx = c.getContext('2d', { alpha: true });
     if (!ctx) return;
 
-    let dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let dpr = 1;
     let cw = window.innerWidth;
     let ch = window.innerHeight;
     let radius = Math.hypot(cw * 0.5, ch * 0.5) * 1.15;
 
     const configureCanvas = () => {
-      dpr = Math.min(window.devicePixelRatio || 1, 2);
       cw = window.innerWidth;
       ch = window.innerHeight;
+      const isCompact = Math.min(cw, ch) < 768;
+      dpr = Math.min(window.devicePixelRatio || 1, isCompact ? 1.5 : 2);
       radius = Math.hypot(cw * 0.5, ch * 0.5) * 1.15;
       c.width = Math.max(1, Math.round(cw * dpr));
       c.height = Math.max(1, Math.round(ch * dpr));
+      c.style.width = `${cw}px`;
+      c.style.height = `${ch}px`;
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'medium';
     };
@@ -87,8 +89,8 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
     let tl: gsap.core.Timeline | null = null;
     let isActive = true;
 
-    // Pre-scaled offscreen canvas sprites avoid per-frame full-res JPEG downscaling on mobile GPUs
     const spritePool: { sprite: HTMLCanvasElement | HTMLImageElement; aspect: number }[] = [];
+    const loadedUrls = new Set<string>();
 
     const assignSprites = () => {
       if (!isActive || spritePool.length === 0) return;
@@ -103,7 +105,7 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
       const natW = img.naturalWidth || 200;
       const natH = img.naturalHeight || 300;
       const aspect = Math.max(1.3, Math.min(1.65, natH / natW));
-      const targetW = Math.round(Math.min(240, Math.max(140, Math.min(cw, ch) * 0.28) * dpr));
+      const targetW = Math.round(Math.min(240, Math.max(120, Math.min(cw, ch) * 0.28) * dpr));
       const targetH = Math.round(targetW * aspect);
       try {
         const off = document.createElement('canvas');
@@ -122,6 +124,21 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
       return { sprite: img as HTMLImageElement, aspect };
     };
 
+    const enqueuePosterUrls = (urls: string[]) => {
+      urls.slice(0, 16).forEach((u: string) => {
+        if (!u || loadedUrls.has(u)) return;
+        loadedUrls.add(u);
+        const img = new Image();
+        img.decoding = 'async';
+        img.onload = () => {
+          if (!isActive || img.naturalWidth === 0) return;
+          spritePool.push(createPosterSprite(img));
+          assignSprites();
+        };
+        img.src = u;
+      });
+    };
+
     function draw() {
       if (!ctx || !isActive) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -131,12 +148,11 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
       const halfH = ch * 0.5;
       const baseWidth = Math.max(118, Math.min(230, Math.min(cw, ch) * 0.27));
 
-      // Sort painter's order back-to-front without mutating GSAP's target array
       indices.sort((a, b) => particles[a].scale - particles[b].scale);
 
       for (let k = 0; k < particleCount; k++) {
         const p = particles[indices[k]];
-        if (p.scale <= 0.02 || !p.sprite) continue;
+        if (p.scale <= 0.02) continue;
 
         const w = baseWidth * p.scale;
         const h = w * p.aspect;
@@ -150,19 +166,26 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
           continue;
         }
 
-        // Smooth edge fade near the center singularity so posters dissolve cleanly
         const alpha = p.scale < 0.14 ? Math.max(0, (p.scale - 0.02) / 0.12) : 1;
         ctx.globalAlpha = alpha;
         ctx.setTransform(dpr, 0, 0, dpr, halfW * dpr, halfH * dpr);
         ctx.rotate(p.rotate);
-        ctx.drawImage(p.sprite, p.x - w * 0.5, p.y - h * 0.5, w, h);
+
+        if (p.sprite) {
+          ctx.drawImage(p.sprite, p.x - w * 0.5, p.y - h * 0.5, w, h);
+        } else {
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.04)';
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.1)';
+          ctx.lineWidth = 1;
+          ctx.fillRect(p.x - w * 0.5, p.y - h * 0.5, w, h);
+          ctx.strokeRect(p.x - w * 0.5, p.y - h * 0.5, w, h);
+        }
       }
       ctx.globalAlpha = 1;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
     }
 
     function startAnimation() {
-      // Distribute stagger evenly across the full loop duration so there are zero empty gaps on any screen
       const staggerEach = -(loopDuration / particleCount);
       tl = gsap.timeline({ onUpdate: draw })
         .fromTo(
@@ -196,6 +219,19 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
     function init() {
       if (particleCount > 0) startAnimation();
 
+      try {
+        const cachedRaw = localStorage.getItem(POSTER_CACHE_KEY);
+        if (cachedRaw) {
+          const cached = JSON.parse(cachedRaw);
+          if (Array.isArray(cached) && cached.length > 0) {
+            const validCached = cached.filter((u: unknown): u is string => typeof u === 'string' && u.length > 0);
+            if (validCached.length > 0) enqueuePosterUrls(validCached);
+          }
+        }
+      } catch {
+        // Ignore storage restrictions in private browsing
+      }
+
       const loadPosters = async () => {
         try {
           const cRes = await fetch('/api/movies').catch(() => null);
@@ -207,16 +243,12 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
                 .map((m) => m.posterUrl)
                 .filter((u): u is string => typeof u === 'string' && u.length > 0);
               if (urls.length > 0 && isActive) {
-                urls.forEach((u: string) => {
-                  const img = new Image();
-                  img.decoding = 'async';
-                  img.onload = () => {
-                    if (!isActive || img.naturalWidth === 0) return;
-                    spritePool.push(createPosterSprite(img));
-                    assignSprites();
-                  };
-                  img.src = u;
-                });
+                try {
+                  localStorage.setItem(POSTER_CACHE_KEY, JSON.stringify(urls.slice(0, 16)));
+                } catch {
+                  // Ignore storage quota errors
+                }
+                enqueuePosterUrls(urls);
               }
             }
           }

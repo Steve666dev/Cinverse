@@ -1,4 +1,4 @@
-import { useRef, useEffect } from 'react';
+import { useRef, useEffect, useState } from 'react';
 import { motion, useSpring, useTransform, useMotionValue } from 'framer-motion';
 import './spotlight.css';
 
@@ -23,14 +23,27 @@ export function Spotlight({
   fireEffect = true,
 }: SpotlightProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const [enabled] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    const canHover = !!window.matchMedia?.('(hover: hover) and (pointer: fine)').matches;
+    const reduced = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    return canHover && !reduced;
+  });
+
   const mouseX = useMotionValue(-1000);
   const mouseY = useMotionValue(-1000);
 
   const springX = useSpring(mouseX, springOptions);
   const springY = useSpring(mouseY, springOptions);
 
+  const beamX = useTransform(springX, (val) => val - size / 2);
+  const beamY = useTransform(springY, (val) => val - size / 2);
+
   useEffect(() => {
-    const handleMouseMove = (e: MouseEvent) => {
+    if (!enabled) return;
+
+    const handlePointerMove = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse') return;
       if (global) {
         mouseX.set(e.clientX);
         mouseY.set(e.clientY);
@@ -41,11 +54,23 @@ export function Spotlight({
       }
     };
 
-    window.addEventListener('mousemove', handleMouseMove, { passive: true });
-    return () => {
-      window.removeEventListener('mousemove', handleMouseMove);
+    const handleLeave = () => {
+      mouseX.set(-1000);
+      mouseY.set(-1000);
     };
-  }, [global, mouseX, mouseY]);
+
+    window.addEventListener('pointermove', handlePointerMove, { passive: true });
+    document.addEventListener('mouseleave', handleLeave);
+    window.addEventListener('blur', handleLeave);
+
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      document.removeEventListener('mouseleave', handleLeave);
+      window.removeEventListener('blur', handleLeave);
+    };
+  }, [enabled, global, mouseX, mouseY]);
+
+  if (!enabled) return null;
 
   return (
     <motion.div
@@ -58,8 +83,8 @@ export function Spotlight({
         style={{
           width: size,
           height: size,
-          x: useTransform(springX, (val) => val - size / 2),
-          y: useTransform(springY, (val) => val - size / 2),
+          x: beamX,
+          y: beamY,
         }}
       />
     </motion.div>

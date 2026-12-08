@@ -1596,3 +1596,23 @@ header.scrolled {
     display: none;
   }
 }
+/* mobile-touch-safari-dock-override */
+@media (pointer: coarse), (max-width: 1024px) {
+  .liquidglass {
+    --filter-id: none !important;
+    filter: none !important;
+    backdrop-filter: blur(12px) saturate(140%) !important;
+    -webkit-backdrop-filter: blur(12px) saturate(140%) !important;
+    background: rgba(14, 14, 18, 0.78) !important;
+    border: 1px solid rgba(255, 255, 255, 0.14) !important;
+  }
+}
+
+@supports (-webkit-touch-callout: none) {
+  .liquidglass {
+    --filter-id: none !important;
+    filter: none !important;
+    backdrop-filter: blur(12px) saturate(140%) !important;
+    -webkit-backdrop-filter: blur(12px) saturate(140%) !important;
+  }
+}

@@ -56,10 +56,13 @@ export function MorphingDialog({
   const triggerRef = useRef<HTMLDivElement>(null);
 
   const isOpen = open !== undefined ? open : internalOpen;
-  const setIsOpen = onOpenChange !== undefined ? (val: SetStateAction<boolean>) => {
-    const next = typeof val === 'function' ? (val as (prev: boolean) => boolean)(isOpen) : val;
-    onOpenChange(next);
-  } : setInternalOpen;
+  const setIsOpen =
+    onOpenChange !== undefined
+      ? (val: SetStateAction<boolean>) => {
+          const next = typeof val === "function" ? (val as (prev: boolean) => boolean)(isOpen) : val;
+          onOpenChange(next);
+        }
+      : setInternalOpen;
 
   return (
     <MorphingDialogContext.Provider
@@ -99,6 +102,8 @@ export function MorphingDialogTrigger({
       className={className}
       style={{
         cursor: "pointer",
+        touchAction: "manipulation",
+        WebkitTapHighlightColor: "transparent",
         ...style,
       }}
       aria-haspopup="dialog"
@@ -139,12 +144,12 @@ export function MorphingDialogContainer({
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            padding: "16px",
+            padding: "max(16px, env(safe-area-inset-top, 16px)) 16px max(16px, env(safe-area-inset-bottom, 16px))",
             boxSizing: "border-box",
+            overscrollBehavior: "contain",
             ...style,
           }}
         >
-          {/* Backdrop with fade */}
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
@@ -200,6 +205,8 @@ export function MorphingDialogContent({
         position: "relative",
         zIndex: 1,
         boxSizing: "border-box",
+        maxHeight: "min(92vh, 92dvh)",
+        overscrollBehavior: "contain",
         ...style,
       }}
       role="dialog"
@@ -293,7 +300,11 @@ export function MorphingDialogClose({
         setIsOpen(false);
       }}
       className={className}
-      style={style}
+      style={{
+        touchAction: "manipulation",
+        WebkitTapHighlightColor: "transparent",
+        ...style,
+      }}
       aria-label="Close dialog"
     >
       {children || <X size={16} />}

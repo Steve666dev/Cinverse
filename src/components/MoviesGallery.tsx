@@ -1431,7 +1431,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
           hasDraggedRef.current = false;
           activePointerId = null;
           return;
-        } else if (absDx > (activePointerType === 'touch' ? 14 : 8) && absDx > absDy) {
+        } else if (activePointerType === 'touch' ? (absDx > 20 && absDx > absDy * 1.5) : (absDx > 8 && absDx > absDy)) {
           pointerDirection = 'horizontal';
           hasDraggedRef.current = true;
           gsap.killTweensOf(animStateRef.current);
@@ -1506,7 +1506,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       }
 
       refreshCachedBounds();
-      const rect = cachedRect || domEl.getBoundingClientRect();
+      const rect = domEl.getBoundingClientRect();
       mouseVector.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       mouseVector.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 

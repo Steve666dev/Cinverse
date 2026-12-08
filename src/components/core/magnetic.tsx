@@ -28,13 +28,17 @@ export function Magnetic({
   const springY = useSpring(y, springOptions);
 
   useEffect(() => {
+    const canHover = !!window.matchMedia?.('(hover: hover) and (pointer: fine)').matches;
+    const reduced = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (!canHover || reduced) return;
+
     const resetPosition = () => {
       x.set(0);
       y.set(0);
     };
 
-    const handleMouseMove = (e: MouseEvent) => {
-      if (!ref.current) return;
+    const handlePointerMove = (e: PointerEvent) => {
+      if (e.pointerType !== 'mouse' || !ref.current) return;
       const rect = ref.current.getBoundingClientRect();
       const centerX = rect.left + rect.width / 2;
       const centerY = rect.top + rect.height / 2;
@@ -70,7 +74,7 @@ export function Magnetic({
       }
     };
 
-    window.addEventListener('mousemove', handleMouseMove, { passive: true });
+    window.addEventListener('pointermove', handlePointerMove, { passive: true });
     window.addEventListener('mouseleave', resetPosition);
     document.addEventListener('mouseleave', resetPosition);
     window.addEventListener('mouseout', handleMouseOut);
@@ -78,7 +82,7 @@ export function Magnetic({
     window.addEventListener('scroll', resetPosition, { passive: true });
 
     return () => {
-      window.removeEventListener('mousemove', handleMouseMove);
+      window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('mouseleave', resetPosition);
       document.removeEventListener('mouseleave', resetPosition);
       window.removeEventListener('mouseout', handleMouseOut);

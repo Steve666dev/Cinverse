@@ -14,7 +14,7 @@
   background: transparent;
   border-radius: 2rem;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4), 0 0 20px rgba(0, 0, 0, 0.2);
-  transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 2.2);
+  transition: transform 0.35s cubic-bezier(0.16, 1, 0.3, 1), border-radius 0.35s ease;
 }
 
 .liquidGlass-effect {
@@ -33,7 +33,6 @@
   z-index: 1;
   position: absolute;
   inset: 0;
-  /* Crystal transparent liquid glass frost */
   background: rgba(255, 255, 255, 0.12);
   border-radius: inherit;
   pointer-events: none;
@@ -72,6 +71,7 @@
   border-radius: 2rem;
   padding: 0.6rem 1.4rem;
   box-sizing: border-box;
+  touch-action: manipulation;
 }
 
 .dock-item {
@@ -80,6 +80,15 @@
   align-items: center !important;
   justify-content: center !important;
   flex-shrink: 0 !important;
+  cursor: pointer;
+  position: relative;
+  box-shadow: none;
+  padding: 0;
+  border: none;
+  background: transparent;
+  outline: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .dock-icon {
@@ -88,21 +97,23 @@
   justify-content: center !important;
   width: 100% !important;
   height: 100% !important;
+  color: rgba(255, 255, 255, 0.75);
+  transition: color 0.25s ease;
 }
 
-/* Duplicate styles onto child divs for consistent liquid glass curvature */
 .dock,
 .dock > div {
   border-radius: 2rem;
 }
 
-/* Subtle corner softening on hover */
-.dock:hover {
-  border-radius: 2.5rem;
-}
+@media (hover: hover) and (pointer: fine) {
+  .dock:hover {
+    border-radius: 2.5rem;
+  }
 
-.dock:hover > div {
-  border-radius: 2.5rem;
+  .dock:hover > div {
+    border-radius: 2.5rem;
+  }
 }
 
 .dock-container {
@@ -120,7 +131,7 @@
   overflow: visible;
 }
 
-/* ── Glowing Border Trace Effect (from 2026-04-13-glowing-border-trace-button) ── */
+/* ── Glowing Border Trace Effect ── */
 .glow {
   --glow-line-color: #ffffff;
   --glow-line-thickness: 2px;
@@ -167,14 +178,15 @@
   stroke-width: 5px;
 }
 
-/* Activate glowing border trace upon hover or focus */
-.glow:is(:hover, :focus-within) .glow-container {
-  opacity: 1;
-}
+@media (hover: hover) and (pointer: fine) {
+  .glow:is(:hover, :focus-within) .glow-container {
+    opacity: 1;
+  }
 
-.glow:is(:hover, :focus-within) .glow-blur,
-.glow:is(:hover, :focus-within) .glow-line {
-  animation: dock-border-trace var(--animation-speed) linear infinite;
+  .glow:is(:hover, :focus-within) .glow-blur,
+  .glow:is(:hover, :focus-within) .glow-line {
+    animation: dock-border-trace var(--animation-speed) linear infinite;
+  }
 }
 
 @keyframes dock-border-trace {
@@ -186,32 +198,9 @@
   }
 }
 
-.dock-item {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  position: relative;
-  box-shadow: none;
-  padding: 0;
-  border: none;
-  background: transparent;
-  outline: none;
-}
-
-.dock-item:hover, 
+.dock-item:hover,
 .dock-item-active {
   box-shadow: none !important;
-}
-
-.dock-icon {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: rgba(255, 255, 255, 0.75);
-  transition: color 0.25s ease;
 }
 
 .dock-icon svg {
@@ -222,12 +211,7 @@
 
 .dock-item:hover .dock-icon,
 .dock-item:hover svg,
-.dock-item:hover img {
-  filter: none !important;
-  box-shadow: none !important;
-  text-shadow: none !important;
-}
-
+.dock-item:hover img,
 .dock-item-active .dock-icon,
 .dock-item-active svg,
 .dock-item-active img {
@@ -236,7 +220,6 @@
   text-shadow: none !important;
 }
 
-/* Active subtle dot indicator - clean solid dot, NO glow */
 .dock-item-active::after {
   content: '';
   position: absolute;
@@ -255,7 +238,6 @@
   white-space: nowrap;
 }
 
-/* Floating tooltip label popped above the active item */
 .dock-label-popup {
   position: absolute;
   top: -44px;
@@ -279,7 +261,24 @@
   z-index: 100;
 }
 
-/* Fallback utilities for Tailwind classes used in AppleStyleDock */
+/* Lightweight GPU-friendly glass on mobile, tablets, touchscreens, and Safari */
+@media (pointer: coarse), (max-width: 1024px) {
+  .liquidGlass-effect {
+    filter: none !important;
+    backdrop-filter: blur(10px) saturate(140%);
+    -webkit-backdrop-filter: blur(10px) saturate(140%);
+  }
+}
+
+@supports (-webkit-touch-callout: none) {
+  .liquidGlass-effect {
+    filter: none !important;
+    backdrop-filter: blur(10px) saturate(140%);
+    -webkit-backdrop-filter: blur(10px) saturate(140%);
+  }
+}
+
+/* Fallback utilities */
 .aspect-square {
   aspect-ratio: 1 / 1;
 }
@@ -318,4 +317,30 @@
 
 .pb-3 {
   padding-bottom: 0.75rem;
+}
+/* touch-and-safari-dock-css-override */
+.dock,
+.dock-container,
+.dock-item {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (pointer: coarse), (max-width: 1024px) {
+  .liquidGlass-effect {
+    filter: none !important;
+    backdrop-filter: blur(10px) saturate(140%);
+    -webkit-backdrop-filter: blur(10px) saturate(140%);
+  }
+  .glow:is(:hover, :focus-within) .glow-container {
+    opacity: 0;
+  }
+}
+
+@supports (-webkit-touch-callout: none) {
+  .liquidGlass-effect {
+    filter: none !important;
+    backdrop-filter: blur(10px) saturate(140%);
+    -webkit-backdrop-filter: blur(10px) saturate(140%);
+  }
 }

@@ -56,6 +56,13 @@ interface HeaderProps {
   onDiscover?: (genreId: number, langCode: string) => void;
 }
 
+function isTouchOrCompact(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    (window.innerWidth <= 1024 || !!window.matchMedia?.('(pointer: coarse)').matches)
+  );
+}
+
 const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
   const { watchlist } = useWatchlist();
   const [isOpen, setIsOpen] = useState(false);
@@ -67,7 +74,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const headerRef = useRef<HTMLElement>(null);
   const isHeaderHiddenRef = useRef(false);
-  const [isDockVisible, setIsDockVisible] = useState(false);
+  const [isDockVisible, setIsDockVisible] = useState<boolean>(() => isTouchOrCompact());
 
   useEffect(() => {
     if (isOpen && activeTab === 'search' && inputRef.current) {
@@ -130,7 +137,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
       ? new IntersectionObserver(([entry]) => {
           inFeedback = Boolean(entry?.isIntersecting);
           const y = window.scrollY || document.documentElement.scrollTop;
-          const nextVisible = y > heroThreshold && !inFeedback;
+          const nextVisible = (isTouchOrCompact() || y > heroThreshold) && !inFeedback;
           setIsDockVisible((prev) => (prev === nextVisible ? prev : nextVisible));
         }, { rootMargin: '0px 0px -30% 0px' })
       : null;
@@ -157,19 +164,24 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
         }
         lastScrollY = currentScrollY;
 
-        const nextVisible = currentScrollY > heroThreshold && !inFeedback;
+        const nextVisible = (isTouchOrCompact() || currentScrollY > heroThreshold) && !inFeedback;
         setIsDockVisible((prev) => (prev === nextVisible ? prev : nextVisible));
       });
+    };
+
+    const handleResize = () => {
+      measureThreshold();
+      onScroll();
     };
 
     measureThreshold();
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
-    window.addEventListener('resize', measureThreshold, { passive: true });
+    window.addEventListener('resize', handleResize, { passive: true });
     return () => {
       feedbackObserver?.disconnect();
       window.removeEventListener('scroll', onScroll);
-      window.removeEventListener('resize', measureThreshold);
+      window.removeEventListener('resize', handleResize);
       if (rafId !== null) cancelAnimationFrame(rafId);
     };
   }, []);
@@ -361,7 +373,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
             <feDisplacementMap in="SourceGraphic" in2="map" id="greenchannel" result="dispGreen" scale="-24" xChannelSelector="R" yChannelSelector="G" />
             <feColorMatrix in="dispGreen" type="matrix" values="0 0 0 0 0 0 1 0 0 0 0 0 0 0 0 0 0 0 1 0" result="green" />
             <feDisplacementMap in="SourceGraphic" in2="map" id="bluechannel" result="dispBlue" scale="-28" xChannelSelector="R" yChannelSelector="G" />
-            <feColorMatrix in="dispBlue" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 1 0" result="blue" />
+            <feColorMatrix in="dispBlue" type="matrix" values="0 0 0 0 0 0 0 0 0 0 1 0 0 0 0 0 0 0 1 0" result="blue" />
             <feBlend in="red" in2="green" mode="screen" result="rg" />
             <feBlend in="rg" in2="blue" mode="screen" result="output" />
             <feGaussianBlur in="output" stdDeviation="3" />
