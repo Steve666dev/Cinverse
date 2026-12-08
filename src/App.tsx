@@ -59,10 +59,39 @@ function AppInner() {
   const [selectedMovie, setSelectedMovie] = useState<Movie | null>(null);
   const [selectedActor, setSelectedActor] = useState<CastMember | null>(null);
   const [isFeedbackModalOpen, setIsFeedbackModalOpen] = useState(false);
+  const [isFeedbackNear, setIsFeedbackNear] = useState(false);
+  const feedbackSectionRef = useRef<HTMLElement | null>(null);
   const [discoverTitle, setDiscoverTitle] = useState('Top Rated Movies');
   const [discoverDesc, setDiscoverDesc] = useState('Critically acclaimed movies across all genres and languages.');
 
   const { watchlist } = useWatchlist();
+
+  useEffect(() => {
+    const el = feedbackSectionRef.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setIsFeedbackNear(true);
+      return;
+    }
+    const io = new IntersectionObserver(
+      ([entry]) => {
+        if (entry?.isIntersecting) {
+          setIsFeedbackNear(true);
+          io.disconnect();
+        }
+      },
+      { rootMargin: '600px 0px' }
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
+  useEffect(() => {
+    // Prefetch 3D Hero JS chunk quietly while intro plays (zero WebGL init yet)
+    const prefetchTimer = setTimeout(() => {
+      void import('./components/MoviesGallery');
+    }, 1200);
+    return () => clearTimeout(prefetchTimer);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -197,13 +226,13 @@ function AppInner() {
     if (elapsed < MIN_INTRO_DURATION) {
       if (readinessTimerRef.current !== null) clearTimeout(readinessTimerRef.current);
       readinessTimerRef.current = setTimeout(() => {
-        if (!hasTriggeredFadeRef.current && heroReadyRef.current && reelsReadyRef.current) {
+        if (!hasTriggeredFadeRef.current && reelsReadyRef.current) {
           triggerReveal();
         }
       }, MIN_INTRO_DURATION - elapsed);
       return;
     }
-    if (heroReadyRef.current && reelsReadyRef.current) {
+    if (reelsReadyRef.current) {
       triggerReveal();
     }
   }, [triggerReveal]);
@@ -429,12 +458,16 @@ function AppInner() {
       />
       <main id="top">
         <ErrorBoundary name="MoviesGallery" fallback={<section id="upcoming-theaters" style={{ minHeight: '120px' }} />}>
-          <Suspense fallback={<section id="upcoming-theaters" className="a24-disc-hero" style={{ minHeight: '72vh' }} />}>
-            <MoviesGallery
-              onOpenMovieModal={handleOpenA24Details}
-              onHeroReady={handleHeroReady}
-            />
-          </Suspense>
+          {(isIntroFadingOut || !isIntroMounted) ? (
+            <Suspense fallback={<section id="upcoming-theaters" className="a24-disc-hero" style={{ minHeight: '100dvh' }} />}>
+              <MoviesGallery
+                onOpenMovieModal={handleOpenA24Details}
+                onHeroReady={handleHeroReady}
+              />
+            </Suspense>
+          ) : (
+            <section id="upcoming-theaters" className="a24-disc-hero" style={{ minHeight: '100dvh' }} aria-hidden="true" />
+          )}
         </ErrorBoundary>
 
         {hasSearched && (
@@ -563,6 +596,7 @@ function AppInner() {
         )}
 
         <section
+          ref={feedbackSectionRef}
           id="feedback"
           style={{
             padding: '20px 0 60px',
@@ -605,17 +639,27 @@ function AppInner() {
                   </button>
                 }
               >
-                <FeedbackButton
-                  label="Feedback"
-                  size={44}
-                  gooColor="#ffffff"
-                  textColor="#000000"
-                  cursor="native"
-                  reach={160}
-                  background="transparent"
-                  style={{ minWidth: 0, minHeight: 0, width: '100%', height: '100%' }}
-                  onClick={() => setIsFeedbackModalOpen(true)}
-                />
+                {isFeedbackNear ? (
+                  <FeedbackButton
+                    label="Feedback"
+                    size={44}
+                    gooColor="#ffffff"
+                    textColor="#000000"
+                    cursor="native"
+                    reach={160}
+                    background="transparent"
+                    style={{ minWidth: 0, minHeight: 0, width: '100%', height: '100%' }}
+                    onClick={() => setIsFeedbackModalOpen(true)}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setIsFeedbackModalOpen(true)}
+                    style={{ height: 44, padding: '0 26px', borderRadius: 9999, border: 0, background: '#ffffff', color: '#000000', fontWeight: 700, fontSize: 13, cursor: 'pointer', touchAction: 'manipulation' }}
+                  >
+                    Feedback
+                  </button>
+                )}
               </ErrorBoundary>
 
               <MorphingDialogTrigger
