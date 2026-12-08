@@ -103,8 +103,8 @@ export const Dock = React.forwardRef<HTMLDivElement, DockProps>(
       <DockContext.Provider value={{ mouseX, spring, distance, magnification, direction }}>
         <div
           ref={ref}
-          onMouseMove={(e) => mouseX.set(e.clientX)}
-          onMouseLeave={() => mouseX.set(Infinity)}
+          onPointerMove={(e) => { if (e.pointerType === 'mouse') mouseX.set(e.clientX); }}
+          onPointerLeave={(e) => { if (e.pointerType === 'mouse') mouseX.set(Infinity); }}
           className={cn(
             'dock dock-container relative flex flex-row w-max mx-auto justify-center gap-3 bg-transparent border-none shadow-none pointer-events-auto',
             directionClass,
@@ -166,10 +166,10 @@ export const DockItem = React.forwardRef<HTMLDivElement, DockIconProps>(
       <DockItemContext.Provider value={{ isHovered }}>
         <motion.div
           ref={ref}
-          style={{ width, height: width }}
-          onMouseEnter={() => setIsHovered(true)}
-          onMouseLeave={() => setIsHovered(false)}
-          onFocus={() => setIsHovered(true)}
+          style={{ width, height: width, touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }}
+          onPointerEnter={(e) => { if (e.pointerType === 'mouse') setIsHovered(true); }}
+          onPointerLeave={(e) => { if (e.pointerType === 'mouse') setIsHovered(false); }}
+          onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) setIsHovered(true); }}
           onBlur={() => setIsHovered(false)}
           className={cn(
             'dock-item relative flex aspect-square cursor-pointer items-center justify-center select-none rounded-full transition-colors',
@@ -180,6 +180,7 @@ export const DockItem = React.forwardRef<HTMLDivElement, DockIconProps>(
           role="button"
           aria-haspopup="true"
           onClick={onClick}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick?.(); } }}
           {...(props as any)}
         >
           {children}

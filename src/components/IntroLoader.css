@@ -21,8 +21,9 @@
   pointer-events: none;
 }
 
-.intro-loader.fade-out .intro-content {
-  transform: scale(1.02);
+.intro-loader.fade-out .intro-content,
+.intro-loader.fade-out .intro-canvas {
+  transform: scale(1.04) translateZ(0);
   transition: transform 0.65s cubic-bezier(0.16, 1, 0.3, 1);
 }
 

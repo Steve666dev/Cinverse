@@ -1383,6 +1383,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     // Unified Drag / Swipe Interaction (Mouse drag + passive Touch swipe without trapping iOS/Android vertical scroll)
     let pointerStartX = 0;
     let pointerStartY = 0;
+    let lastPointerX = 0;
     let pointerStartTime = 0;
     let activePointerId: number | null = null;
     let activePointerType = 'mouse';
@@ -1406,6 +1407,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       isDraggingRef.current = true;
       hasDraggedRef.current = false;
       pointerStartX = e.clientX;
+      lastPointerX = e.clientX;
       pointerStartY = e.clientY;
       pointerStartTime = performance.now();
       pointerDirection = 'none';
@@ -1415,6 +1417,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     const handlePointerMove = (e: PointerEvent) => {
       if (!isDraggingRef.current || (activePointerId !== null && e.pointerId !== activePointerId)) return;
       resetIdle();
+      lastPointerX = e.clientX;
       const dx = e.clientX - pointerStartX;
       const dy = e.clientY - pointerStartY;
       const absDx = Math.abs(dx);
@@ -1428,7 +1431,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
           hasDraggedRef.current = false;
           activePointerId = null;
           return;
-        } else if (absDx > 8 && absDx > absDy) {
+        } else if (absDx > (activePointerType === 'touch' ? 14 : 8) && absDx > absDy) {
           pointerDirection = 'horizontal';
           hasDraggedRef.current = true;
           gsap.killTweensOf(animStateRef.current);
@@ -1488,7 +1491,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
 
     const handlePointerCancel = (e: PointerEvent) => {
       if (activePointerId !== null && e.pointerId !== activePointerId) return;
-      finishDrag();
+      finishDrag(lastPointerX);
     };
 
     heroContainer.addEventListener('pointerdown', handlePointerDown);
