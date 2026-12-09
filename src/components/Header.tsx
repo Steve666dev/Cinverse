@@ -57,13 +57,6 @@ interface HeaderProps {
   onDiscover?: (genreId: number, langCode: string) => void;
 }
 
-function isTouchOrCompact(): boolean {
-  return (
-    typeof window !== 'undefined' &&
-    (window.innerWidth <= 1024 || !!window.matchMedia?.('(pointer: coarse)').matches)
-  );
-}
-
 const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
   const { watchlist } = useWatchlist();
   const [isOpen, setIsOpen] = useState(false);
@@ -76,7 +69,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
   const headerRef = useRef<HTMLElement>(null);
   const isHeaderHiddenRef = useRef(false);
   const navScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [isDockVisible, setIsDockVisible] = useState<boolean>(() => isTouchOrCompact());
+  const [isDockVisible, setIsDockVisible] = useState(false);
 
   useEffect(() => {
     if (isOpen && activeTab === 'search' && inputRef.current) {
@@ -154,7 +147,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
       ? new IntersectionObserver(([entry]) => {
           inFeedback = Boolean(entry?.isIntersecting);
           const y = window.scrollY || document.documentElement.scrollTop;
-          const nextVisible = (isTouchOrCompact() || y > heroThreshold) && !inFeedback;
+          const nextVisible = y > heroThreshold && !inFeedback;
           setIsDockVisible((prev) => (prev === nextVisible ? prev : nextVisible));
         }, { rootMargin: '0px 0px -30% 0px' })
       : null;
@@ -181,7 +174,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
         }
         lastScrollY = currentScrollY;
 
-        const nextVisible = (isTouchOrCompact() || currentScrollY > heroThreshold) && !inFeedback;
+        const nextVisible = currentScrollY > heroThreshold && !inFeedback;
         setIsDockVisible((prev) => (prev === nextVisible ? prev : nextVisible));
       });
     };

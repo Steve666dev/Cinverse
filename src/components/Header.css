@@ -1448,9 +1448,9 @@ header.scrolled {
     background: rgba(10, 10, 10, 0.94);
   }
   .liquidglass {
-    backdrop-filter: blur(8px) !important;
-    -webkit-backdrop-filter: blur(8px) !important;
-    background: rgba(16, 16, 18, 0.72) !important;
+    backdrop-filter: blur(12px) saturate(140%) !important;
+    -webkit-backdrop-filter: blur(12px) saturate(140%) !important;
+    background: rgba(18, 18, 22, 0.22) !important;
   }
 }
 /* header-alignment-polish */
@@ -1563,8 +1563,8 @@ header.scrolled {
     filter: none !important;
     backdrop-filter: blur(12px) saturate(140%) !important;
     -webkit-backdrop-filter: blur(12px) saturate(140%) !important;
-    background: rgba(14, 14, 18, 0.78) !important;
-    border: 1px solid rgba(255, 255, 255, 0.14) !important;
+    background: rgba(18, 18, 22, 0.22) !important;
+    border: 1px solid rgba(255, 255, 255, 0.18) !important;
   }
 }
 
