@@ -234,7 +234,14 @@ function AppInner() {
     if (elapsed < MIN_INTRO_DURATION) {
       if (readinessTimerRef.current !== null) clearTimeout(readinessTimerRef.current);
       readinessTimerRef.current = setTimeout(() => {
-        checkReadiness();
+        if (hasTriggeredFadeRef.current || !reelsReadyRef.current) return;
+        if (heroReadyRef.current) {
+          triggerReveal();
+          return;
+        }
+        readinessTimerRef.current = setTimeout(() => {
+          if (!hasTriggeredFadeRef.current) triggerReveal();
+        }, Math.max(100, MAX_HERO_WAIT - MIN_INTRO_DURATION));
       }, MIN_INTRO_DURATION - elapsed);
       return;
     }
