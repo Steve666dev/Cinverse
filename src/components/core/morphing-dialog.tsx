@@ -14,6 +14,7 @@ import React, {
 import { createPortal } from "react-dom";
 import { motion, MotionConfig, AnimatePresence, type Transition } from "framer-motion";
 import { X } from "lucide-react";
+import { lockBodyScroll, unlockBodyScroll } from "../../utils/scrollLock";
 
 interface MorphingDialogContextType {
   isOpen: boolean;
@@ -177,12 +178,14 @@ export interface MorphingDialogContentProps {
   children: React.ReactNode;
   className?: string;
   style?: React.CSSProperties;
+  "aria-labelledby"?: string;
 }
 
 export function MorphingDialogContent({
   children,
   className = "",
   style,
+  "aria-labelledby": ariaLabelledBy,
 }: MorphingDialogContentProps) {
   const { isOpen, setIsOpen, uniqueId } = useMorphingDialog();
 
@@ -195,6 +198,14 @@ export function MorphingDialogContent({
     }
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, setIsOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    lockBodyScroll();
+    return () => {
+      unlockBodyScroll();
+    };
+  }, [isOpen]);
 
   return (
     <motion.div
@@ -211,6 +222,7 @@ export function MorphingDialogContent({
       }}
       role="dialog"
       aria-modal="true"
+      aria-labelledby={ariaLabelledBy}
     >
       {children}
     </motion.div>

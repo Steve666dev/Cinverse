@@ -9,6 +9,7 @@ import { parseYMD, toDayNumber } from '../utils/releaseStatus';
 import './MovieModal.css';
 import { recordTaste } from '../utils/tasteTracker';
 import { BookmarkIcon } from './BookmarkIcon';
+import { lockBodyScroll, unlockBodyScroll } from '../utils/scrollLock';
 
 interface MovieModalProps {
   movie: Movie | null;
@@ -123,7 +124,8 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
   const [ytSlowFallback, setYtSlowFallback] = useState<boolean>(false);
   const [resolvedState, setResolvedState] = useState<{ key: string; patch: Partial<Movie> } | null>(null);
   const { watchlist, toggleWatch } = useWatchlist();
-    const movieRef = useRef<Movie | null>(movie);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const movieRef = useRef<Movie | null>(movie);
   useEffect(() => {
     movieRef.current = movie;
   });
@@ -177,6 +179,10 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
 
     queueMicrotask(() => {
       if (isCancelled) return;
+      setActiveTab('overview');
+      setTrailerOpen(false);
+      setShowAgeGate(false);
+      if (contentRef.current) contentRef.current.scrollTop = 0;
       setDynamicTrailerId(existingId);
       setActivePlayingTrailerId(null);
       setIsResolvingTrailer(false);
@@ -292,6 +298,8 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
   }, [modalKey, movieId, movieTmdbId, movieTitle, movieYear, movieImdbId]);
 
   const resolveAndPlayTrailer = (target: Movie) => {
+    setYtEmbedFailed(false);
+    setTrailerSource('youtube');
     const existingId = dynamicTrailerId || getYouTubeVideoId(target);
     if (existingId) {
       setActivePlayingTrailerId(existingId);
@@ -351,32 +359,30 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
   };
 
   useEffect(() => {
-    if (movie) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-    }
-    
+    if (!movie) return;
+    lockBodyScroll();
     return () => {
-      document.body.style.overflow = '';
+      unlockBodyScroll();
     };
   }, [movie]);
 
-  // Handle ESC key to close trailer or modal
+  // Handle ESC key to close age gate, trailer, or modal (unless ActorModal is above it)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        if (trailerOpen) {
-          setTrailerOpen(false);
-          setActivePlayingTrailerId(null);
-        } else if (movie) {
-          onClose();
-        }
+      if (e.key !== 'Escape') return;
+      if (document.getElementById('actorBackdrop')) return;
+      if (showAgeGate) {
+        setShowAgeGate(false);
+      } else if (trailerOpen) {
+        setTrailerOpen(false);
+        setActivePlayingTrailerId(null);
+      } else if (movie) {
+        onClose();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [trailerOpen, movie, onClose]);
+  }, [showAgeGate, trailerOpen, movie, onClose]);
 
   // Real-time YouTube IFrame API error detector + 5.5s handshake watchdog for blocked/slow YouTube networks
   useEffect(() => {
@@ -451,13 +457,14 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
             <div
             id="modalPoster"
             className={`motif-${activeMovie.motif}`}
-            style={activeMovie.img ? { backgroundImage: `url('${activeMovie.img}')`, backgroundSize: 'cover', backgroundPosition: 'center' } : {}}
+            style={activeMovie.img ? { backgroundImage: `url("${encodeURI(activeMovie.img).replace(/"/g, '%22')}")`, backgroundSize: 'cover', backgroundPosition: 'center' } : {}}
             onClick={handleOpenTrailer}
             title="Click to play trailer"
           >
             <div className="vignette" />
 
             <button
+              type="button"
               className="poster-play-center-btn"
               onClick={handleOpenTrailer}
               aria-label="Play Trailer"
@@ -472,6 +479,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
           <div id="modalBody">
             <div className="modal-top-actions">
               <button
+                type="button"
                 className={`modal-top-watchlist-btn ${isSaved ? 'saved' : ''}`}
                 onClick={() => toggleWatch(activeMovie.id)}
                 aria-label={isSaved ? "Remove from watchlist" : "Add to watchlist"}
@@ -493,12 +501,14 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
 
             <div className="modal-tabs">
               <button
+                type="button"
                 className={activeTab === 'overview' ? 'active' : ''}
                 onClick={() => setActiveTab('overview')}
               >
                 Overview
               </button>
               <button
+                type="button"
                 className={activeTab === 'trailer' ? 'active' : ''}
                 onClick={() => {
                   setActiveTab('trailer');
@@ -508,6 +518,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                 ▶ Trailer
               </button>
               <button
+                type="button"
                 className={activeTab === 'reviews' ? 'active' : ''}
                 onClick={() => setActiveTab('reviews')}
               >
@@ -515,7 +526,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
               </button>
             </div>
 
-            <div className="modal-content custom-scrollbar" onWheel={e => e.stopPropagation()}>
+            <div ref={contentRef} className="modal-content custom-scrollbar" onWheel={e => e.stopPropagation()}>
               {activeTab === 'overview' && (
                 <div className="tab-pane overview-pane">
                   <div id="modalMeta">
@@ -592,16 +603,19 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                     const { inTheaters, isUpcoming } = isMovieInTheatricalWindow(activeMovie);
                     const hasOtt = !inTheaters && providers.length > 0;
                     const bookingPlatforms = getTicketBookingPlatforms(activeMovie.t);
+                    const justWatchSearchUrl = `https://www.justwatch.com/in/search?q=${encodeURIComponent(activeMovie.t.trim())}`;
 
                     return (
                       <div className="modal-watch-quick-bar" style={{ marginTop: '30px' }}>
                         <div className="watch-quick-header">
                           <div className="watch-quick-title">
-                            <span className="verified-shield">{hasOtt ? '✓' : '🎟'}</span>
+                            <span className="verified-shield">{hasOtt ? '✓' : (inTheaters ? '🎟' : '🔍')}</span>
                             <span>
                               {hasOtt
                                 ? 'Stream on Apps'
-                                : (isUpcoming ? 'Upcoming in Theaters — Book Tickets' : 'In Theaters — Book Tickets')}
+                                : inTheaters
+                                  ? (isUpcoming ? 'Upcoming in Theaters — Book Tickets' : 'In Theaters — Book Tickets')
+                                  : 'Find Where to Watch'}
                             </span>
                           </div>
                         </div>
@@ -626,7 +640,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                                 <span className="quick-provider-arrow">↗</span>
                               </a>
                             ))
-                          ) : (
+                          ) : inTheaters ? (
                             bookingPlatforms.map((platform) => (
                               <a
                                 key={platform.name}
@@ -644,6 +658,21 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                                 <span className="quick-provider-arrow">↗</span>
                               </a>
                             ))
+                          ) : (
+                            <a
+                              href={justWatchSearchUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="quick-provider-pill"
+                              title={`Search streaming options for ${activeMovie.t} on JustWatch`}
+                              onClick={e => e.stopPropagation()}
+                            >
+                              <span className="quick-provider-icon" style={{ fontSize: '0.7rem', fontWeight: 700, letterSpacing: '0.04em' }}>
+                                JW
+                              </span>
+                              <span className="quick-provider-name">Search on JustWatch</span>
+                              <span className="quick-provider-arrow">↗</span>
+                            </a>
                           )}
                         </div>
                       </div>
@@ -662,7 +691,8 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                       <div className="cast-cards-grid">
                         {activeMovie.castMembers && activeMovie.castMembers.length > 0 ? (
                           activeMovie.castMembers.map((member, idx) => (
-                            <div
+                            <button
+                              type="button"
                               key={member.id || idx}
                               className="cast-card"
                               onClick={() => onSelectActor?.(member)}
@@ -695,14 +725,15 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                                   </div>
                                 )}
                               </div>
-                            </div>
+                            </button>
                           ))
                         ) : activeMovie.cast ? (
                           activeMovie.cast.split(',').map((name, idx) => {
                             const trimmedName = name.trim();
                             const castObj: CastMember = { name: trimmedName };
                             return (
-                              <div
+                              <button
+                                type="button"
                                 key={idx}
                                 className="cast-card"
                                 onClick={() => onSelectActor?.(castObj)}
@@ -722,7 +753,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                                     View filmography
                                   </div>
                                 </div>
-                              </div>
+                              </button>
                             );
                           })
                         ) : null}
@@ -907,7 +938,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                   src={ytEmbedSrc}
                   title={activeMovie.t + ' Official Trailer'}
                   referrerPolicy="strict-origin-when-cross-origin"
-                  sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+                  sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox"
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                   allowFullScreen
                   loading="eager"
@@ -987,6 +1018,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
             </p>
             <div style={{ display: 'flex', gap: '16px', justifyContent: 'center' }}>
               <button
+                type="button"
                 style={{ flex: 1, padding: '12px 24px', background: '#ff2e54', color: 'white', border: 'none', borderRadius: '8px', cursor: 'pointer', fontSize: '1.1rem', fontWeight: 'bold' }}
                 onClick={() => {
                   setShowAgeGate(false);
@@ -996,6 +1028,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                 Yes, I am 18+
               </button>
               <button
+                type="button"
                 style={{ flex: 1, padding: '12px 24px', background: 'transparent', color: '#aaa', border: '1px solid rgba(255,255,255,0.2)', borderRadius: '8px', cursor: 'pointer', fontSize: '1.1rem' }}
                 onClick={() => setShowAgeGate(false)}
               >

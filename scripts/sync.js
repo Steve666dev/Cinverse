@@ -2,6 +2,7 @@ import dotenv from 'dotenv';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
+import { getTmdbApiKey, getOmdbApiKey } from '../lib/serverKeys.js';
 import {
   verifyMovie,
   parseYMD,
@@ -22,8 +23,8 @@ if (!fs.existsSync(CACHE_DIR)) {
 dotenv.config({ path: path.join(ROOT_DIR, 'server', '.env') });
 dotenv.config({ path: path.join(ROOT_DIR, '.env') });
 
-const TMDB_KEY = process.env.TMDB_KEY || '';
-const OMDB_KEY = process.env.OMDB_API_KEY || '';
+const TMDB_KEY = getTmdbApiKey();
+const OMDB_KEY = getOmdbApiKey();
 
 function redactUrl(url) {
   return url
@@ -74,10 +75,11 @@ async function asyncPool(limit, array, iteratorFn) {
 const omdbCache = new Map();
 
 async function fetchOmdbDetails(imdbId) {
-  if (!OMDB_KEY || !imdbId) return null;
+  const activeOmdbKey = getOmdbApiKey() || OMDB_KEY;
+  if (!activeOmdbKey || !imdbId) return null;
   if (omdbCache.has(imdbId)) return omdbCache.get(imdbId);
 
-  const url = `https://www.omdbapi.com/?apikey=${OMDB_KEY}&i=${imdbId}&plot=full`;
+  const url = `https://www.omdbapi.com/?apikey=${activeOmdbKey}&i=${imdbId}&plot=full`;
   const redacted = redactUrl(url);
   try {
     const res = await fetchWithRetry(url);
@@ -95,6 +97,10 @@ async function fetchOmdbDetails(imdbId) {
 }
 
 export async function runManualSync(targetDateStr) {
+  const activeTmdbKey = getTmdbApiKey() || TMDB_KEY;
+  if (!activeTmdbKey) {
+    throw new Error('TMDB_KEY (or TMDB_API_KEY) environment variable is missing. Configure it in .env or server/.env before running sync.');
+  }
   let todayStr = targetDateStr;
   if (!todayStr) {
     const arg = process.argv.find(a => a.startsWith('--today='));
@@ -137,7 +143,7 @@ export async function runManualSync(targetDateStr) {
   console.log(`--- [PHASE 1: DISCOVERY (Tier 1: TMDB)] ---`);
   const discoveredMap = new Map();
   for (let page = 1; page <= 5; page++) {
-    const url = `https://api.themoviedb.org/3/discover/movie?api_key=${TMDB_KEY}&region=${region}&with_release_type=2|3&release_date.gte=${fromDateStr}&release_date.lte=${toDateStr}&sort_by=popularity.desc&page=${page}`;
+    const url = `https://api.themoviedb.org/3/discover/movie?api_key=${activeTmdbKey}&region=${region}&with_release_type=2|3&release_date.gte=${fromDateStr}&release_date.lte=${toDateStr}&sort_by=popularity.desc&page=${page}`;
     const redacted = redactUrl(url);
     const res = await fetchWithRetry(url);
     console.log(`[HTTP GET] ${redacted} -> HTTP ${res.status}`);
@@ -168,7 +174,7 @@ export async function runManualSync(targetDateStr) {
 
   await asyncPool(5, candidateList, async (candidate) => {
     try {
-      const detailUrl = `https://api.themoviedb.org/3/movie/${candidate.id}?api_key=${TMDB_KEY}&append_to_response=release_dates,external_ids,credits,videos`;
+      const detailUrl = `https://api.themoviedb.org/3/movie/${candidate.id}?api_key=${activeTmdbKey}&append_to_response=release_dates,external_ids,credits,videos`;
       const redacted = redactUrl(detailUrl);
       const detailRes = await fetchWithRetry(detailUrl);
       console.log(`[HTTP GET] ${redacted} -> HTTP ${detailRes.status} (${candidate.title})`);

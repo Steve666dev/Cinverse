@@ -7,10 +7,12 @@ const Footer: React.FC = () => {
     <footer id="about">
       {/* Brand logo and contact icons */}
       <div className="footer-upside-bar">
-        <div
+        <button
+          type="button"
           className="footer-brand-logo-wrap"
           onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
           title="Back to top"
+          aria-label="Movies Gallery - Back to top"
         >
           <img
             src="/movies-gallery-logo.png"
@@ -18,7 +20,7 @@ const Footer: React.FC = () => {
             className="footer-brand-logo-img"
           />
           <span className="footer-brand-text">MOVIES GALLERY</span>
-        </div>
+        </button>
         <ContactUsButtons size={22} iconOnly showTitle={false} />
       </div>
 

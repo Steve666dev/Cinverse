@@ -21,6 +21,9 @@ footer {
   gap: 14px;
   cursor: pointer;
   user-select: none;
+  background: transparent;
+  border: none;
+  padding: 0;
 }
 
 .footer-brand-logo-img {

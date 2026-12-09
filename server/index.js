@@ -104,12 +104,16 @@ const imdbRatingLimiter = createRateLimiter({
 });
 
 // 5. Hardened CORS & Request Limits (explicit allowlist from ALLOWED_ORIGINS)
-const allowedOrigins = new Set(
-  (process.env.ALLOWED_ORIGINS || '')
+const devAllowedOrigins = process.env.NODE_ENV !== 'production'
+  ? ['http://localhost:5173', 'http://localhost:4173', 'http://localhost:3000', 'http://127.0.0.1:5173']
+  : [];
+const allowedOrigins = new Set([
+  ...devAllowedOrigins,
+  ...(process.env.ALLOWED_ORIGINS || '')
     .split(',')
     .map((o) => o.trim())
     .filter(Boolean)
-);
+]);
 app.use(cors({
   origin(origin, cb) {
     if (!origin) return cb(null, false);
@@ -223,10 +227,18 @@ app.get('/api/movies', moviesLimiter, async (req, res) => {
   const isDebug = req.query.debug === '1';
   const region = 'IN';
 
+  const rawToday = req.query.today;
+  if (rawToday !== undefined) {
+    const trimmed = typeof rawToday === 'string' ? rawToday.trim() : '';
+    if (!trimmed || !parseYMD(trimmed)) {
+      return res.status(400).json({ ok: false, error: 'Invalid today parameter. Expected YYYY-MM-DD.' });
+    }
+  }
+
   // Always resolve relative to Asia/Kolkata calendar date unless explicit valid ?today= passed
   const serverTodayStr = getIndiaToday().iso;
   const serverYMD = parseYMD(serverTodayStr);
-  const requestedRaw = req.query.today ? sanitizeInput(req.query.today, 10) : '';
+  const requestedRaw = rawToday ? sanitizeInput(rawToday, 10) : '';
   const parsedRequested = parseYMD(requestedRaw);
   const todayStr = parsedRequested ? formatYMD(parsedRequested) : serverTodayStr;
 
@@ -328,10 +340,16 @@ app.get('/api/poster-proxy', async (req, res) => {
   if (!targetUrl || typeof targetUrl !== 'string') {
     return res.status(400).send('URL required');
   }
-  // Anti-SSRF: strictly allow HTTPS to image.tmdb.org only
+  // Anti-SSRF: strictly allow HTTPS to image.tmdb.org without embedded credentials
+  let parsedUrl;
   try {
-    const parsed = new URL(targetUrl);
-    if (parsed.protocol !== 'https:' || parsed.hostname !== 'image.tmdb.org') {
+    parsedUrl = new URL(targetUrl);
+    if (
+      parsedUrl.protocol !== 'https:' ||
+      parsedUrl.hostname !== 'image.tmdb.org' ||
+      parsedUrl.username ||
+      parsedUrl.password
+    ) {
       return res.status(403).send('Forbidden: only https://image.tmdb.org is permitted');
     }
   } catch {
@@ -369,10 +387,28 @@ app.get('/api/poster-proxy', async (req, res) => {
       return res.status(413).send('Upstream image exceeds 2 MB limit');
     }
 
-    const arrayBuffer = await upstreamRes.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-    if (buffer.byteLength > maxBytes) {
-      return res.status(413).send('Upstream image exceeds 2 MB limit');
+    let buffer;
+    if (upstreamRes.body && typeof upstreamRes.body.getReader === 'function') {
+      const reader = upstreamRes.body.getReader();
+      const chunks = [];
+      let totalBytes = 0;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        totalBytes += value.byteLength;
+        if (totalBytes > maxBytes) {
+          await reader.cancel().catch(() => {});
+          return res.status(413).send('Upstream image exceeds 2 MB limit');
+        }
+        chunks.push(Buffer.from(value));
+      }
+      buffer = Buffer.concat(chunks, totalBytes);
+    } else {
+      const arrayBuffer = await upstreamRes.arrayBuffer();
+      buffer = Buffer.from(arrayBuffer);
+      if (buffer.byteLength > maxBytes) {
+        return res.status(413).send('Upstream image exceeds 2 MB limit');
+      }
     }
 
     // LRU eviction: maintain maximum 150 items

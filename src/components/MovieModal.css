@@ -360,6 +360,10 @@
   cursor: pointer;
   transition: all 0.2s ease;
   text-align: left;
+  /* cast-card-button-reset */
+  width: 100%;
+  font: inherit;
+  color: inherit;
 }
 .cast-card:hover {
   background: rgba(255, 255, 255, 0.1);

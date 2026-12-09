@@ -28,12 +28,18 @@ function createMockRes() {
 describe('WAF / API Security Firewall (lib/apiSecurity.js)', () => {
   const origAllowed = process.env.ALLOWED_ORIGINS;
   const origProdUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  const origBranchUrl = process.env.VERCEL_BRANCH_URL;
+  const origVercelUrl = process.env.VERCEL_URL;
 
   afterEach(() => {
     if (origAllowed === undefined) delete process.env.ALLOWED_ORIGINS;
     else process.env.ALLOWED_ORIGINS = origAllowed;
     if (origProdUrl === undefined) delete process.env.VERCEL_PROJECT_PRODUCTION_URL;
     else process.env.VERCEL_PROJECT_PRODUCTION_URL = origProdUrl;
+    if (origBranchUrl === undefined) delete process.env.VERCEL_BRANCH_URL;
+    else process.env.VERCEL_BRANCH_URL = origBranchUrl;
+    if (origVercelUrl === undefined) delete process.env.VERCEL_URL;
+    else process.env.VERCEL_URL = origVercelUrl;
   });
 
   it('allows trusted origins, env ALLOWED_ORIGINS, and VERCEL_PROJECT_PRODUCTION_URL with strict headers', () => {
@@ -57,14 +63,34 @@ describe('WAF / API Security Firewall (lib/apiSecurity.js)', () => {
     }
   });
 
-  it('blocks untrusted CORS origins with 403', () => {
-    const res = createMockRes();
-    const ok = applyApiSecurity(
-      { method: 'GET', url: '/api/movies', headers: { origin: 'https://evil-attacker.example' }, query: {} },
-      res
-    );
-    expect(ok).toBe(false);
-    expect(res.statusCode).toBe(403);
+  it('blocks untrusted CORS origins and arbitrary cinverse-*.vercel.app subdomains with 403', () => {
+    delete process.env.VERCEL_URL;
+    delete process.env.VERCEL_BRANCH_URL;
+    delete process.env.VERCEL_PROJECT_PRODUCTION_URL;
+    process.env.VERCEL_BRANCH_URL = 'cinverse-git-feature-owner.vercel.app';
+
+    for (const badOrigin of [
+      'https://evil-attacker.example',
+      'https://cinverse-attacker.vercel.app',
+      'https://cinverse-spoof-123.vercel.app'
+    ]) {
+      const res = createMockRes();
+      const ok = applyApiSecurity(
+        { method: 'GET', url: '/api/movies', headers: { origin: badOrigin }, query: {} },
+        res
+      );
+      expect(ok).toBe(false);
+      expect(res.statusCode).toBe(403);
+    }
+
+    const allowedBranchRes = createMockRes();
+    expect(
+      applyApiSecurity(
+        { method: 'GET', url: '/api/movies', headers: { origin: 'https://cinverse-git-feature-owner.vercel.app' }, query: {} },
+        allowedBranchRes
+      )
+    ).toBe(true);
+    expect(allowedBranchRes.headers['access-control-allow-origin']).toBe('https://cinverse-git-feature-owner.vercel.app');
   });
 
   it('allows legitimate movie titles containing ellipses, punctuation, or SQL-like words in query params', () => {

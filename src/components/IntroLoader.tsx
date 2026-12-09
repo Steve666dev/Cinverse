@@ -1,6 +1,7 @@
 import React, { useRef } from 'react';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
+import { getDeviceToday } from '../utils/deviceDate';
 import './IntroLoader.css';
 
 interface IntroLoaderProps {
@@ -43,6 +44,7 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
 
       gsap.to(titleRef.current, {
         letterSpacing: '0.24em',
+        textIndent: '0.24em',
         duration: 2.0,
         ease: 'sine.out',
       });
@@ -124,8 +126,14 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
       return { sprite: img as HTMLImageElement, aspect };
     };
 
+    const toIntroPosterUrl = (raw: string) =>
+      raw.includes('image.tmdb.org/t/p/')
+        ? raw.replace(/\/t\/p\/(w\d+|original)\//, '/t/p/w342/')
+        : raw;
+
     const enqueuePosterUrls = (urls: string[]) => {
-      urls.slice(0, 16).forEach((u: string) => {
+      urls.slice(0, 16).forEach((rawUrl: string) => {
+        const u = toIntroPosterUrl(rawUrl);
         if (!u || loadedUrls.has(u)) return;
         loadedUrls.add(u);
         const img = new Image();
@@ -234,7 +242,7 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
 
       const loadPosters = async () => {
         try {
-          const cRes = await fetch('/api/movies').catch(() => null);
+          const cRes = await fetch(`/api/movies?today=${encodeURIComponent(getDeviceToday().iso)}`).catch(() => null);
           if (cRes && cRes.ok) {
             const cData = await cRes.json().catch(() => null);
             if (Array.isArray(cData?.movies) && cData.movies.length > 0) {

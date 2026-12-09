@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { formatImdbVotes, lookupImdbDatasetRatings } from './imdbDataset.js';
+import { getOmdbApiKey } from '../lib/serverKeys.js';
 
 export { formatImdbVotes };
 
@@ -57,7 +58,7 @@ export async function fetchLiveImdbRating(imdbId, { forceLive = false } = {}) {
   }
 
   // 1. Live OMDb API lookup (authenticated HTTPS only)
-  const omdbKey = (process.env.OMDB_API_KEY || '').trim();
+  const omdbKey = getOmdbApiKey();
   if (omdbKey) {
     try {
       const omdbRes = await fetch(
@@ -145,7 +146,7 @@ export async function fetchBatchLiveImdbRatings(ids, { forceLive = false } = {})
   const out = {};
   const unresolvedIds = [];
 
-  if (process.env.OMDB_API_KEY) {
+  if (getOmdbApiKey()) {
     await runWithConcurrency(5, cleanIds, async (singleId) => {
       const live = await fetchLiveImdbRating(singleId, { forceLive });
       if (live && live.numericRating > 0 && live.rating) {

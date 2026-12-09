@@ -4,6 +4,7 @@ import { useWatchlist } from '../context/watchlistStore';
 import { Dock, DockIcon, DockItem, DockLabel } from './core/dock';
 import { CineverseDoodleLogo } from './core/CineverseDoodleLogo';
 import gsap from 'gsap';
+import { lockBodyScroll, unlockBodyScroll } from '../utils/scrollLock';
 import './Header.css';
 
 const GENRES = [
@@ -74,6 +75,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const headerRef = useRef<HTMLElement>(null);
   const isHeaderHiddenRef = useRef(false);
+  const navScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isDockVisible, setIsDockVisible] = useState<boolean>(() => isTouchOrCompact());
 
   useEffect(() => {
@@ -81,6 +83,18 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
       inputRef.current.focus();
     }
   }, [isOpen, activeTab]);
+
+  useEffect(() => {
+    return () => {
+      if (navScrollTimerRef.current !== null) clearTimeout(navScrollTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    lockBodyScroll();
+    return () => unlockBodyScroll();
+  }, [isOpen]);
 
   // Close on ESC
   useEffect(() => {
@@ -95,7 +109,8 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
       onSearch(query);
       setIsOpen(false);
       setQuery('');
-      setTimeout(() => document.getElementById('search-results')?.scrollIntoView({ behavior: 'smooth' }), 200);
+      if (navScrollTimerRef.current !== null) clearTimeout(navScrollTimerRef.current);
+      navScrollTimerRef.current = setTimeout(() => document.getElementById('search-results')?.scrollIntoView({ behavior: 'smooth' }), 200);
     }
   };
 
@@ -103,14 +118,16 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
     setActiveGenre(genre);
     if (onDiscover) onDiscover(genre.id, activeLang.code);
     setIsOpen(false);
-    setTimeout(() => document.getElementById('discover')?.scrollIntoView({ behavior: 'smooth' }), 200);
+    if (navScrollTimerRef.current !== null) clearTimeout(navScrollTimerRef.current);
+    navScrollTimerRef.current = setTimeout(() => document.getElementById('discover')?.scrollIntoView({ behavior: 'smooth' }), 200);
   };
 
   const handleLangSelect = (lang: typeof LANGUAGES[0]) => {
     setActiveLang(lang);
     if (onDiscover) onDiscover(activeGenre.id, lang.code);
     setIsOpen(false);
-    setTimeout(() => document.getElementById('discover')?.scrollIntoView({ behavior: 'smooth' }), 200);
+    if (navScrollTimerRef.current !== null) clearTimeout(navScrollTimerRef.current);
+    navScrollTimerRef.current = setTimeout(() => document.getElementById('discover')?.scrollIntoView({ behavior: 'smooth' }), 200);
   };
 
   const handleLogoClick = () => {
@@ -178,7 +195,9 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', handleResize, { passive: true });
+    const headerEl = headerRef.current;
     return () => {
+      if (headerEl) gsap.killTweensOf(headerEl);
       feedbackObserver?.disconnect();
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', handleResize);
@@ -210,7 +229,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
   return (
     <>
       <header ref={headerRef}>
-        <button className="logo" onClick={handleLogoClick} aria-label="Movies Gallery Home">
+        <button type="button" className="logo" onClick={handleLogoClick} aria-label="Movies Gallery Home">
           <img
             src="/movies-gallery-logo.png"
             alt="Movies Gallery Logo"
@@ -225,6 +244,9 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
         <div
           className={`header-motion-search-overlay${isOpen ? ' open' : ''}`}
           onClick={() => setIsOpen(false)}
+          role={isOpen ? 'dialog' : undefined}
+          aria-modal={isOpen ? 'true' : undefined}
+          aria-label="Search and filter movies"
         >
           <div className={`search-ambient-glow ${animState === 'expanded' ? 'glow-expanded' : animState === 'initial' ? 'glow-active' : ''}`} />
 

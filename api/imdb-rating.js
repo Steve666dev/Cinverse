@@ -7,6 +7,7 @@ import { clearProxyCache, fetchUpstreamWithCache } from '../lib/upstreamProxy.js
 import { formatImdbVotes } from '../server/imdbDataset.js';
 
 const RESPONSE_TTL_MS = 60 * 60 * 1000;
+const PARTIAL_RESPONSE_TTL_MS = 120_000;
 const OMDB_TTL_MS = 24 * 60 * 60 * 1000;
 const BATCH_CONCURRENCY = 5;
 const ALLOWED_QUERY_KEYS = new Set(['id', 'ids', 'title', 'year']);
@@ -14,6 +15,7 @@ const CACHE_BUST_KEYS = new Set(['_', 'cb', 't', 'timestamp', 'rand']);
 const IMDB_ID_RE = /^tt\d{7,10}$/;
 
 const SUCCESS_CACHE_CONTROL = 'public, s-maxage=21600, stale-while-revalidate=86400';
+const PARTIAL_CACHE_CONTROL = 'public, s-maxage=120';
 const NOT_FOUND_CACHE_CONTROL = 'public, s-maxage=1800';
 
 const responseCache = new Map();
@@ -190,7 +192,7 @@ export default async function handler(req, res) {
 
   const cachedEntry = responseCache.get(cacheKey);
   if (cachedEntry && Date.now() < cachedEntry.expiresAt) {
-    return sendJson(res, 200, cachedEntry.payload, SUCCESS_CACHE_CONTROL);
+    return sendJson(res, 200, cachedEntry.payload, cachedEntry.cacheControl || SUCCESS_CACHE_CONTROL);
   }
 
   let runPromise = inFlight.get(cacheKey);
@@ -224,11 +226,14 @@ export default async function handler(req, res) {
         }
 
         const payload = { ok: true, ratings };
+        const hasFallback = fallbackIds.length > 0;
+        const batchTtl = hasFallback ? PARTIAL_RESPONSE_TTL_MS : RESPONSE_TTL_MS;
+        const batchCacheControl = hasFallback ? PARTIAL_CACHE_CONTROL : SUCCESS_CACHE_CONTROL;
         if (OMDB_KEY && fallbackIds.length < uniqueIds.length) {
           if (responseCache.size >= 500) { responseCache.delete(responseCache.keys().next().value); }
-          responseCache.set(cacheKey, { payload, expiresAt: Date.now() + RESPONSE_TTL_MS });
+          responseCache.set(cacheKey, { payload, expiresAt: Date.now() + batchTtl, cacheControl: batchCacheControl });
         }
-        return { status: 200, payload, cacheControl: SUCCESS_CACHE_CONTROL };
+        return { status: 200, payload, cacheControl: batchCacheControl };
       }
 
       if (mode === 'single') {

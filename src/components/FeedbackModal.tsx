@@ -1,10 +1,11 @@
 import { fetchWithTimeout } from '../utils/fetchTimeout';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Send, CheckCircle2, Mail, MessageSquare, AlignLeft } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { BorderBeam } from './ui/border-beam';
 import { DiaTextReveal } from '@/registry/magicui/dia-text-reveal';
+import { lockBodyScroll, unlockBodyScroll } from '../utils/scrollLock';
 
 interface FeedbackModalProps {
   isOpen: boolean;
@@ -43,6 +44,16 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
   const [submitted, setSubmitted] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const confettiRafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (confettiRafRef.current !== null) {
+        cancelAnimationFrame(confettiRafRef.current);
+        confettiRafRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (submitted) return;
@@ -84,7 +95,7 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
         zIndex: 100001,
       });
 
-      requestAnimationFrame(frame);
+      confettiRafRef.current = requestAnimationFrame(frame);
     };
 
     frame();
@@ -206,7 +217,7 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
               border: '1px solid #262626',
               borderRadius: '10px',
               padding: '12px 14px',
-              fontSize: '16px',
+              fontSize: '0.84rem',
               color: '#d4d4d4',
               display: 'flex',
               flexDirection: 'column',
@@ -229,7 +240,7 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
                 borderRadius: '8px',
                 background: '#ffffff',
                 padding: '9px 24px',
-                fontSize: '16px',
+                fontSize: '0.85rem',
                 fontWeight: 600,
                 color: '#000000',
                 border: 'none',
@@ -278,7 +289,7 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
 
             {/* 1. Mail Address */}
             <div>
-              <label htmlFor="feedback-email" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '16px', fontWeight: 500, color: '#e5e5e5', marginBottom: '6px', fontFamily: COMMON_FONT }}>
+              <label htmlFor="feedback-email" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', fontWeight: 500, color: '#e5e5e5', marginBottom: '6px', fontFamily: COMMON_FONT }}>
                 <Mail size={13} color="#a3a3a3" />
                 <span>Mail Address</span>
                 <span style={{ color: '#737373' }}>*</span>
@@ -287,6 +298,7 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
                 id="feedback-email"
                 type="email"
                 required
+                maxLength={254}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@example.com"
@@ -310,7 +322,7 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
 
             {/* 2. Subject */}
             <div>
-              <label htmlFor="feedback-subject" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '16px', fontWeight: 500, color: '#e5e5e5', marginBottom: '6px', fontFamily: COMMON_FONT }}>
+              <label htmlFor="feedback-subject" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', fontWeight: 500, color: '#e5e5e5', marginBottom: '6px', fontFamily: COMMON_FONT }}>
                 <MessageSquare size={13} color="#a3a3a3" />
                 <span>Subject</span>
                 <span style={{ color: '#737373' }}>*</span>
@@ -319,6 +331,7 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
                 id="feedback-subject"
                 type="text"
                 required
+                maxLength={120}
                 value={subject}
                 onChange={(e) => setSubject(e.target.value)}
                 placeholder="e.g. Recommendations, Movie request, Bug report"
@@ -342,7 +355,7 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
 
             {/* 3. Description */}
             <div>
-              <label htmlFor="feedback-description" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '16px', fontWeight: 500, color: '#e5e5e5', marginBottom: '6px', fontFamily: COMMON_FONT }}>
+              <label htmlFor="feedback-description" style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', fontWeight: 500, color: '#e5e5e5', marginBottom: '6px', fontFamily: COMMON_FONT }}>
                 <AlignLeft size={13} color="#a3a3a3" />
                 <span>Description</span>
                 <span style={{ color: '#737373' }}>*</span>
@@ -350,6 +363,7 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
               <textarea
                 id="feedback-description"
                 required
+                maxLength={2000}
                 rows={4}
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
@@ -378,7 +392,7 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
               <div
                 role="alert"
                 style={{
-                  fontSize: '16px',
+                  fontSize: '0.82rem',
                   lineHeight: 1.45,
                   color: '#fca5a5',
                   background: 'rgba(127, 29, 29, 0.35)',
@@ -407,7 +421,7 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
                   borderRadius: '8px',
                   background: '#ffffff',
                   padding: '11px 16px',
-                  fontSize: '16px',
+                  fontSize: '0.85rem',
                   fontWeight: 600,
                   color: '#000000',
                   border: '1px solid #ffffff',
@@ -447,11 +461,15 @@ export function FeedbackModal({ isOpen, onClose }: FeedbackModalProps) {
   useEffect(() => {
     if (!isOpen) return;
 
+    lockBodyScroll();
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      unlockBodyScroll();
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;

@@ -363,7 +363,12 @@ export function __OriginkitBase_VenomButton(props: Props) {
     const btnRef = useRef<HTMLButtonElement>(null)
     const glRef = useRef<HTMLCanvasElement>(null)
     const handRef = useRef<HTMLCanvasElement>(null)
-    const [fallback, setFallback] = useState(false)
+    const [fallback, setFallback] = useState(() => {
+        if (typeof window === "undefined") return false
+        const reduced = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+        const coarseTouch = !!window.matchMedia?.('(hover: none) and (pointer: coarse)').matches
+        return reduced || coarseTouch
+    })
 
     const live = useRef({ background, strands, reach, cursor, autoplay, gooColor, adv })
     live.current = { background, strands, reach, cursor, autoplay, gooColor, adv }
@@ -435,12 +440,26 @@ export function __OriginkitBase_VenomButton(props: Props) {
             if (!loc) throw new Error(`VenomButton: uniform ${n} not found`)
             return loc
         }
-        const U = {
-            uRes: uni("uRes"), uDpr: uni("uDpr"), uPill: uni("uPill"), uPts: uni("uPts"), uBox: uni("uBox"), uCount: uni("uCount"),
-            uSpkCount: uni("uSpkCount"), uSpk: uni("uSpk"), uSpkR: uni("uSpkR"),
-            uDropCount: uni("uDropCount"), uDrop: uni("uDrop"), uMound: uni("uMound"), uMoundR: uni("uMoundR"),
-            uLean: uni("uLean"), uBase: uni("uBase"), uShine: uni("uShine"), uRim: uni("uRim"), uGlint: uni("uGlint"),
-            uShadow: uni("uShadow"),
+        let U: {
+            uRes: WebGLUniformLocation; uDpr: WebGLUniformLocation; uPill: WebGLUniformLocation; uPts: WebGLUniformLocation; uBox: WebGLUniformLocation; uCount: WebGLUniformLocation;
+            uSpkCount: WebGLUniformLocation; uSpk: WebGLUniformLocation; uSpkR: WebGLUniformLocation;
+            uDropCount: WebGLUniformLocation; uDrop: WebGLUniformLocation; uMound: WebGLUniformLocation; uMoundR: WebGLUniformLocation;
+            uLean: WebGLUniformLocation; uBase: WebGLUniformLocation; uShine: WebGLUniformLocation; uRim: WebGLUniformLocation; uGlint: WebGLUniformLocation;
+            uShadow: WebGLUniformLocation;
+        }
+        try {
+            U = {
+                uRes: uni("uRes"), uDpr: uni("uDpr"), uPill: uni("uPill"), uPts: uni("uPts"), uBox: uni("uBox"), uCount: uni("uCount"),
+                uSpkCount: uni("uSpkCount"), uSpk: uni("uSpk"), uSpkR: uni("uSpkR"),
+                uDropCount: uni("uDropCount"), uDrop: uni("uDrop"), uMound: uni("uMound"), uMoundR: uni("uMoundR"),
+                uLean: uni("uLean"), uBase: uni("uBase"), uShine: uni("uShine"), uRim: uni("uRim"), uGlint: uni("uGlint"),
+                uShadow: uni("uShadow"),
+            }
+        } catch {
+            glc.removeEventListener("webglcontextlost", onContextLost)
+            disposeGL()
+            setFallback(true)
+            return
         }
         quad = gl.createBuffer()
         gl.bindBuffer(gl.ARRAY_BUFFER, quad)

@@ -155,4 +155,49 @@ describe('lib/upstreamProxy caching, coalescing, headers, and upstream status ma
       expect(res.statusCode).toBe(200);
     }
   });
+  it('re-inserts staleFallback with a 60s grace TTL on upstream 5xx/network error so subsequent calls stay 200', async () => {
+    let calls = 0;
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      calls += 1;
+      if (calls === 1) {
+        return new Response(JSON.stringify({ results: [{ id: 77 }] }), { status: 200 });
+      }
+      return new Response('Upstream error', { status: 503 });
+    }));
+
+    const first = await fetchUpstreamWithCache({
+      kind: 'tmdb',
+      path: 'movie/77',
+      ttlMs: 10,
+      buildUpstreamUrl: () => 'https://api.themoviedb.org/3/movie/77?api_key=server_tmdb_key'
+    });
+    expect(first.status).toBe(200);
+    expect(first.payload.results[0].id).toBe(77);
+
+    await new Promise((r) => setTimeout(r, 25));
+
+    // Expired -> upstream 503 -> serves stale & re-inserts into cache for 60s
+    const second = await fetchUpstreamWithCache({
+      kind: 'tmdb',
+      path: 'movie/77',
+      ttlMs: 10,
+      buildUpstreamUrl: () => 'https://api.themoviedb.org/3/movie/77?api_key=server_tmdb_key'
+    });
+    expect(second.status).toBe(200);
+    expect(second.stale).toBe(true);
+    expect(second.payload.results[0].id).toBe(77);
+    expect(calls).toBe(2);
+
+    // Subsequent request hits re-inserted cache without calling failing upstream again
+    const third = await fetchUpstreamWithCache({
+      kind: 'tmdb',
+      path: 'movie/77',
+      ttlMs: 10,
+      buildUpstreamUrl: () => 'https://api.themoviedb.org/3/movie/77?api_key=server_tmdb_key'
+    });
+    expect(third.status).toBe(200);
+    expect(third.cacheHit).toBe(true);
+    expect(third.payload.results[0].id).toBe(77);
+    expect(calls).toBe(2);
+  });
 });

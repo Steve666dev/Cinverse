@@ -12,7 +12,7 @@ import { ScrollArea } from './components/website/scroll-area';
 import MovieReel from './components/MovieReel';
 import Footer from './components/Footer';
 import MovieCard from './components/MovieCard';
-import { fetchMoviesFromAPI, fetchIndiaTrendingMovies, fetchTrendingMovies, fetchScifiMovies, fetchRomanceDramaMovies, fetchByGenreAndLanguage, fetchForYouMovies, MOVIE_METADATA_UPDATED_EVENT, type MovieMetadataPatch } from './data/api';
+import { fetchMoviesFromAPI, fetchIndiaTrendingMovies, fetchTrendingMovies, fetchScifiMovies, fetchRomanceDramaMovies, fetchByGenreAndLanguage, fetchForYouMovies, fetchTMDBMovieById, MOVIE_METADATA_UPDATED_EVENT, type MovieMetadataPatch } from './data/api';
 import { useWatchlist } from './context/watchlistStore';
 import { GlowEffectButton } from './components/GlowEffectButton';
 import IntroLoader from './components/IntroLoader';
@@ -45,17 +45,20 @@ function AppInner() {
   const [scifiMovies, setScifiMovies] = useState<Movie[]>([]);
   const [romanceMovies, setRomanceMovies] = useState<Movie[]>([]);
   const [exploredMovies, setExploredMovies] = useState<Movie[]>([]);
+  const [hydratedWatchlistMovies, setHydratedWatchlistMovies] = useState<Movie[]>([]);
   const [isExploring, setIsExploring] = useState(false);
   const [hasExplored, setHasExplored] = useState(false);
   const [isIntroMounted, setIsIntroMounted] = useState(true);
   const [isIntroFadingOut, setIsIntroFadingOut] = useState(false);
-  const heroReadyRef = useRef(false);
   const reelsReadyRef = useRef(false);
   const introStartTimeRef = useRef<number>(0);
   const hasTriggeredFadeRef = useRef(false);
   const revealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const readinessTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const discoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchReqIdRef = useRef(0);
+  const discoverReqIdRef = useRef(0);
+  const hydratedWatchlistAttemptedRef = useRef<Set<number>>(new Set());
   const [selectedMovie, setSelectedMovie] = useState<Movie | null>(null);
   const [selectedActor, setSelectedActor] = useState<CastMember | null>(null);
   const [isFeedbackModalOpen, setIsFeedbackModalOpen] = useState(false);
@@ -174,6 +177,7 @@ function AppInner() {
       setRomanceMovies(patchList);
       setSearchResults(patchList);
       setExploredMovies(patchList);
+      setHydratedWatchlistMovies(patchList);
       setSelectedMovie((prev) => (prev ? applyMetadataPatchToMovie(prev, detail) : prev));
     };
 
@@ -238,7 +242,6 @@ function AppInner() {
   }, [triggerReveal]);
 
   const handleHeroReady = useCallback(() => {
-    heroReadyRef.current = true;
     checkReadiness();
   }, [checkReadiness]);
 
@@ -295,32 +298,67 @@ function AppInner() {
   }, [checkReadiness, triggerReveal]);
 
   const handleSearch = async (query: string) => {
+    const reqId = ++searchReqIdRef.current;
     setSearchQuery(query);
     if (!query) {
       setHasSearched(false);
       setSearchResults([]);
+      setIsSearching(false);
       return;
     }
     setIsSearching(true);
     setHasSearched(true);
     try {
       const results = await fetchMoviesFromAPI(query);
+      if (reqId !== searchReqIdRef.current) return;
       setSearchResults(results);
     } catch (error) {
+      if (reqId !== searchReqIdRef.current) return;
       console.error(error);
     } finally {
-      setIsSearching(false);
+      if (reqId === searchReqIdRef.current) {
+        setIsSearching(false);
+      }
     }
   };
 
   const uniqueMoviesMap = useMemo(() => {
     const map = new Map<number, Movie>();
     [
-      ...forYouMovies, ...indiaTrendingMovies, ...trendingMovies, ...scifiMovies,
-      ...romanceMovies, ...searchResults, ...exploredMovies
+      ...hydratedWatchlistMovies, ...forYouMovies, ...indiaTrendingMovies, ...trendingMovies,
+      ...scifiMovies, ...romanceMovies, ...searchResults, ...exploredMovies
     ].forEach(m => map.set(m.id, m));
     return map;
-  }, [forYouMovies, indiaTrendingMovies, trendingMovies, scifiMovies, romanceMovies, searchResults, exploredMovies]);
+  }, [hydratedWatchlistMovies, forYouMovies, indiaTrendingMovies, trendingMovies, scifiMovies, romanceMovies, searchResults, exploredMovies]);
+
+  useEffect(() => {
+    const missingIds = Array.from(watchlist).filter(
+      (id) => !uniqueMoviesMap.has(id) && !hydratedWatchlistAttemptedRef.current.has(id)
+    );
+    if (missingIds.length === 0) return;
+
+    missingIds.forEach((id) => hydratedWatchlistAttemptedRef.current.add(id));
+    let cancelled = false;
+
+    Promise.allSettled(missingIds.map((id) => fetchTMDBMovieById(id, 0)))
+      .then((results) => {
+        if (cancelled) return;
+        const fetched = results
+          .filter((r): r is PromiseFulfilledResult<Movie | null> => r.status === 'fulfilled' && Boolean(r.value))
+          .map((r) => r.value as Movie);
+        if (fetched.length === 0) return;
+        setHydratedWatchlistMovies((prev) => {
+          const existingIds = new Set(prev.map((m) => m.id));
+          const additions = fetched.filter((m) => !existingIds.has(m.id));
+          return additions.length > 0 ? [...prev, ...additions] : prev;
+        });
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [watchlist, uniqueMoviesMap]);
 
   const watchlistMovies = Array.from(watchlist)
     .map(id => uniqueMoviesMap.get(id))
@@ -334,6 +372,7 @@ function AppInner() {
   };
 
   const handleDiscover = async (genreId: number, langCode: string) => {
+    const reqId = ++discoverReqIdRef.current;
     setIsExploring(true);
     setHasExplored(true);
     try {
@@ -344,6 +383,7 @@ function AppInner() {
       setDiscoverDesc(`Popular films${langLabel} — sorted by audience score.`);
 
       const results = await fetchByGenreAndLanguage(genreId, langCode, 1);
+      if (reqId !== discoverReqIdRef.current) return;
       setExploredMovies(results);
 
       if (discoverTimerRef.current !== null) clearTimeout(discoverTimerRef.current);
@@ -351,9 +391,12 @@ function AppInner() {
         scrollTo('#discover');
       }, 300);
     } catch (error) {
+      if (reqId !== discoverReqIdRef.current) return;
       console.error(error);
     } finally {
-      setIsExploring(false);
+      if (reqId === discoverReqIdRef.current) {
+        setIsExploring(false);
+      }
     }
   };
 
@@ -392,6 +435,7 @@ function AppInner() {
         handleOpenModal({
           ...existing,
           tmdbId: existing.tmdbId ?? filmObj.tmdbId,
+          releaseDate: existing.releaseDate || filmObj.releaseDate,
           imdbId: existing.imdbId || filmObj.imdbId || (/^tt\d+$/.test(String(filmObj.id)) ? String(filmObj.id) : undefined),
           imdbRating: (filmObj.imdbRating && filmObj.imdbRating !== 'N/A') ? filmObj.imdbRating : existing.imdbRating,
           imdbVotes: filmObj.imdbVotes || existing.imdbVotes,
@@ -418,6 +462,7 @@ function AppInner() {
         imdbVotes: filmObj.imdbVotes,
         t: filmObj.title,
         y: filmObj.year || 0,
+        releaseDate: filmObj.releaseDate,
         g: filmObj.genre || filmObj.industry || 'Theatrical',
         r: typeof filmObj.rating === 'number' && filmObj.rating > 0
           ? filmObj.rating
@@ -680,6 +725,7 @@ function AppInner() {
 
               <MorphingDialogContainer>
                 <MorphingDialogContent
+                  aria-labelledby="feedback-title"
                   style={{
                     position: 'relative',
                     width: '100%',

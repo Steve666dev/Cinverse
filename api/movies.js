@@ -5,7 +5,8 @@ import { parseYMD } from '../lib/releaseWindow.js';
 import {
   resolveTodayStr,
   fetchLiveMoviesFromTmdbAndOmdb,
-  loadLatestSnapshotMovies
+  loadLatestSnapshotMovies,
+  getIndiaToday
 } from '../lib/moviesPipeline.js';
 
 const CACHE_TTL_MS = 120 * 1000;
@@ -106,6 +107,7 @@ export default async function handler(req, res) {
       const OMDB_KEY = getOmdbApiKey();
 
       let liveError = null;
+      let shouldTripCooldown = false;
 
       if (TMDB_KEY) {
         try {
@@ -133,15 +135,24 @@ export default async function handler(req, res) {
             return { statusCode: 200, cacheControl: LIVE_CACHE_CONTROL, payload };
           }
           liveError = 'TMDB returned zero movies in active release window';
+          if (todayStr === getIndiaToday().iso) {
+            shouldTripCooldown = true;
+          }
         } catch (err) {
           liveError = err?.message || 'Live TMDB fetch failed';
+          shouldTripCooldown = true;
         }
       } else {
         liveError = 'TMDB_KEY environment variable not configured';
+        shouldTripCooldown = true;
       }
 
-      liveFailureUntil = Date.now() + FAILURE_COOLDOWN_MS;
-      console.warn('[api/movies] Live pipeline failed, activating 45s cooldown:', liveError);
+      if (shouldTripCooldown) {
+        liveFailureUntil = Date.now() + FAILURE_COOLDOWN_MS;
+        console.warn('[api/movies] Live pipeline failed, activating 45s cooldown:', liveError);
+      } else {
+        console.warn('[api/movies] Zero live movies for non-current date, skipping global cooldown:', todayStr);
+      }
       return buildSnapshotOutcome(todayStr, region);
     })().finally(() => {
       inFlightByDay.delete(todayStr);

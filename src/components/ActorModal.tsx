@@ -4,6 +4,7 @@ import type { CastMember, ActorDetails, Movie } from '../types';
 import { fetchActorFilmography, MOVIE_METADATA_UPDATED_EVENT, type MovieMetadataPatch } from '../data/api';
 import { formatDisplayRating } from '../utils/imdb';
 import { ScrollProgress } from '@/components/core/scroll-progress';
+import { lockBodyScroll, unlockBodyScroll } from '../utils/scrollLock';
 import './ActorModal.css';
 
 interface ActorModalProps {
@@ -45,6 +46,12 @@ const ActorModal: React.FC<ActorModalProps> = ({ actor, onClose, onSelectMovie }
       isMounted = false;
     };
   }, [actor, actorKey]);
+
+  useEffect(() => {
+    if (!actor) return;
+    lockBodyScroll();
+    return () => unlockBodyScroll();
+  }, [actor]);
 
   // Handle ESC key to close
   useEffect(() => {
@@ -94,7 +101,7 @@ const ActorModal: React.FC<ActorModalProps> = ({ actor, onClose, onSelectMovie }
   if (!actor) return null;
 
   return createPortal(
-    <div id="actorBackdrop" onClick={onClose}>
+    <div id="actorBackdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label={actor.name}>
       <div id="actorCard" onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div className="actor-header">
@@ -133,6 +140,7 @@ const ActorModal: React.FC<ActorModalProps> = ({ actor, onClose, onSelectMovie }
           </div>
 
           <button
+            type="button"
             id="actorClose"
             onClick={onClose}
             aria-label="Close actor filmography"
@@ -177,7 +185,15 @@ const ActorModal: React.FC<ActorModalProps> = ({ actor, onClose, onSelectMovie }
                 <div
                   key={m.id}
                   className="filmo-card"
+                  role="button"
+                  tabIndex={0}
                   onClick={() => onSelectMovie(m)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      onSelectMovie(m);
+                    }
+                  }}
                   title={`View ${m.t} (${m.y})`}
                 >
                   <div className="filmo-poster">

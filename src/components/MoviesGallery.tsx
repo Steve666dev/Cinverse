@@ -372,6 +372,8 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         if (nextSig !== filmsSignatureRef.current) {
           filmsSignatureRef.current = nextSig;
           setFilms(sorted);
+          const nextMaxIdx = Math.max(0, sorted.length - 1);
+          setActiveIndex((prev) => (prev > nextMaxIdx ? nextMaxIdx : prev));
         }
         setApiError(null);
         try {
@@ -422,6 +424,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
 
         if (!isCancelled && filmsRef.current.length === 0) {
           setFilms([]);
+          setActiveIndex(0);
           setApiError("Couldn't load verified releases");
           onHeroReadyRef.current?.();
           setIsApiLoading(false);
@@ -522,7 +525,25 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
   const targetTiltRef = useRef({ x: -0.15, y: 0 });
   const currentTiltRef = useRef({ x: -0.15, y: 0 });
 
-  const activeFilm = films[activeIndex] || films[0] || null;
+  const clampedActiveIndex = Math.max(0, Math.min(activeIndex, Math.max(0, films.length - 1)));
+  const activeFilm = films[clampedActiveIndex] || films[0] || null;
+
+  useEffect(() => {
+    const maxIdx = Math.max(0, films.length - 1);
+    if (activeIndexRef.current > maxIdx) activeIndexRef.current = maxIdx;
+    if (targetIndexRef.current > maxIdx) targetIndexRef.current = maxIdx;
+    if (targetProgressRef.current > maxIdx) targetProgressRef.current = maxIdx;
+    if (animStateRef.current.progress > maxIdx) animStateRef.current.progress = maxIdx;
+  }, [films.length]);
+
+  useEffect(() => {
+    if (!isIndexOpen) return;
+    const handleIndexKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsIndexOpen(false);
+    };
+    window.addEventListener('keydown', handleIndexKeyDown);
+    return () => window.removeEventListener('keydown', handleIndexKeyDown);
+  }, [isIndexOpen]);
 
   // Rebuild 3D discs ONLY when film list IDs/posters change (never tear down textures on rating ticks)
   const filmStructureKey = films.map(f => `${f.id}:${f.posterUrl}`).join('|');
@@ -932,9 +953,16 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     const centerHoleGeo = new THREE.CircleGeometry(0.088, 24);
     const centerHoleMat = new THREE.MeshBasicMaterial({ color: 0x050608, side: THREE.FrontSide });
 
+    const disposeDiscMaterials = () => {
+      discsRef.current.forEach((dg) => {
+        (dg.userData?.frontMat as THREE.Material | undefined)?.dispose();
+        (dg.userData?.backMat as THREE.Material | undefined)?.dispose();
+      });
+    };
+
     const buildDiscs = (filmList: A24Film[]) => {
-      console.log('[buildDiscs] Building discs for films:', filmList.length);
       if (!galleryGroupRef.current) return;
+      disposeDiscMaterials();
       // Remove any existing disc meshes
       while (galleryGroupRef.current.children.length > 0) {
         galleryGroupRef.current.remove(galleryGroupRef.current.children[0]);
@@ -979,6 +1007,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         backMat.needsUpdate = true;
 
         discGroup.userData.frontMat = frontMat;
+        discGroup.userData.backMat = backMat;
         const frontLabel = new THREE.Mesh(labelGeo, frontMat);
         frontLabel.position.z = 0.012;
         discGroup.add(frontLabel);
@@ -1440,8 +1469,6 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       }
 
       if (pointerDirection === 'horizontal') {
-        // Never preventDefault on touch gestures so native compositor scroll momentum is never trapped on mobile/tablet
-        if (activePointerType === 'mouse' && e.cancelable) e.preventDefault();
         const screenFactor = Math.max(340, Math.min(window.innerWidth, 560));
         const rawScrub = -dx / (screenFactor * 0.75);
         const clampedScrub = Math.max(-1.0, Math.min(1.0, rawScrub));
@@ -1605,6 +1632,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       if (mount.contains(domEl)) {
         mount.removeChild(domEl);
       }
+      disposeDiscMaterials();
       localTextureCache.forEach(({ frontTexture, backTexture }) => { frontTexture.dispose(); backTexture.dispose(); });
       localTextureCache.clear();
       renderer.dispose();
@@ -1635,6 +1663,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         {/* Top Header Row */}
         <div className="a24-hero-top">
           <button
+            type="button"
             className="a24-index-toggle"
             onClick={() => setIsIndexOpen(!isIndexOpen)}
           >
@@ -1663,7 +1692,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
           ) : activeFilm ? (
             <div className="a24-experience-info">
               <div className="a24-film-count">
-                {String(activeIndex + 1).padStart(2, '0')} / {String(films.length).padStart(2, '0')}
+                {String(clampedActiveIndex + 1).padStart(2, '0')} / {String(films.length).padStart(2, '0')}
               </div>
 
               <div className="a24-film-title">
@@ -1723,7 +1752,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
                         display: 'inline-block'
                       }}
                     />
-                    {computeReleaseStatus(activeFilm.releaseDate, getDeviceToday())}
+                    {computeReleaseStatus(activeFilm.releaseDate, theatricalDate.isoDate)}
                   </p>
                 </div>
 
@@ -1751,6 +1780,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
 
               <div className="a24-actions">
                 <button
+                  type="button"
                   className="a24-btn-trailer"
                   onClick={() => {
                     setSelectedFilmForTrailer(activeFilm);
@@ -1774,6 +1804,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
                 </a>
 
                 <button
+                  type="button"
                   className="a24-btn-details"
                   onClick={() => onOpenMovieModal?.(activeFilm)}
                   title="View full film details"
@@ -1798,18 +1829,20 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
             </div>
 
             <button
+              type="button"
               className="a24-nav-btn"
               onClick={handlePrev}
-              disabled={activeIndex === 0}
+              disabled={clampedActiveIndex === 0}
               title="Previous Disc (Arrow Left)"
             >
               <ChevronLeft size={18} />
             </button>
 
             <button
+              type="button"
               className="a24-nav-btn"
               onClick={handleNext}
-              disabled={activeIndex === films.length - 1}
+              disabled={clampedActiveIndex >= films.length - 1}
               title="Next Disc (Arrow Right)"
             >
               <ChevronRight size={18} />
@@ -1822,7 +1855,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       <div className={`a24-index-drawer ${isIndexOpen ? 'is-open' : ''}`}>
         <div className="a24-index-header">
           <h3 className="a24-index-title">UPCOMING IN THEATERS • {theatricalDate.formattedBadge} (IMDB RELEASE CALENDAR)</h3>
-          <button className="a24-index-close" onClick={() => setIsIndexOpen(false)}>
+          <button type="button" className="a24-index-close" onClick={() => setIsIndexOpen(false)}>
             [ CLOSE ]
           </button>
         </div>
@@ -1830,8 +1863,9 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         <div className="a24-index-list">
           {films.map((film, idx) => (
             <button
+              type="button"
               key={film.id}
-              className={`a24-index-item ${idx === activeIndex ? 'is-active' : ''}`}
+              className={`a24-index-item ${idx === clampedActiveIndex ? 'is-active' : ''}`}
               onClick={() => {
                 glideToIndex(idx);
                 setIsIndexOpen(false);

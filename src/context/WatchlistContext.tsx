@@ -20,11 +20,29 @@ export const WatchlistProvider: React.FC<{ children: ReactNode }> = ({ children 
 
   useEffect(() => {
     try {
-      localStorage.setItem(WATCHLIST_STORAGE_KEY, serializeWatchlistStorage(watchlist));
+      const serialized = serializeWatchlistStorage(watchlist);
+      if (localStorage.getItem(WATCHLIST_STORAGE_KEY) !== serialized) {
+        localStorage.setItem(WATCHLIST_STORAGE_KEY, serialized);
+      }
     } catch (err) {
       console.warn('[Watchlist] Could not persist watchlist to localStorage:', err instanceof Error ? err.message : 'storage unavailable');
     }
   }, [watchlist]);
+
+  useEffect(() => {
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key !== WATCHLIST_STORAGE_KEY) return;
+      const incoming = parseWatchlistStorage(e.newValue);
+      setWatchlist((prev) => {
+        if (prev.size === incoming.size && Array.from(prev).every((id) => incoming.has(id))) {
+          return prev;
+        }
+        return incoming;
+      });
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
 
   const toggleWatch = useCallback((id: number) => {
     if (!isValidMovieId(id)) return;

@@ -38,6 +38,7 @@ export interface Movie {
   tmdbId?: number;
   t: string;       // Title
   y: number;       // Year
+  releaseDate?: string;
   g: string;       // Genre
   genre_ids?: number[];
   r: number;       // Rating

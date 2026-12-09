@@ -3,6 +3,7 @@ import gsap from 'gsap';
 import './A24TrailerLightbox.css';
 import type { A24Film } from '../data/a24Films';
 import { fetchTrailerVideoId } from '../data/api';
+import { lockBodyScroll, unlockBodyScroll } from '../utils/scrollLock';
 
 interface A24TrailerLightboxProps {
   film: A24Film | null;
@@ -22,6 +23,7 @@ const extractYoutubeId = (raw?: string): string => {
 export const A24TrailerLightbox: React.FC<A24TrailerLightboxProps> = ({ film, isOpen, onClose }) => {
   const backdropRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+  const isClosingRef = useRef(false);
   const [resolvedFor, setResolvedFor] = React.useState<{ key: string; videoId: string | null }>({ key: '', videoId: null });
 
   const filmKey = film ? `${film.id}:${film.trailerYoutubeId || film.trailerUrl || ''}` : '';
@@ -31,11 +33,14 @@ export const A24TrailerLightbox: React.FC<A24TrailerLightboxProps> = ({ film, is
   const isLoadingDynamic = Boolean(isOpen && film && !directId && resolvedFor.key !== filmKey);
 
   const handleClose = useCallback(() => {
+    if (isClosingRef.current) return;
+    isClosingRef.current = true;
     if (!backdropRef.current || !cardRef.current) {
       onClose();
       return;
     }
 
+    gsap.killTweensOf([cardRef.current, backdropRef.current]);
     gsap.to(cardRef.current, {
       opacity: 0,
       scale: 0.95,
@@ -67,6 +72,10 @@ export const A24TrailerLightbox: React.FC<A24TrailerLightboxProps> = ({ film, is
       if (!isCancelled) {
         setResolvedFor({ key: filmKey, videoId: videoId || null });
       }
+    }).catch(() => {
+      if (!isCancelled) {
+        setResolvedFor({ key: filmKey, videoId: null });
+      }
     });
     return () => {
       isCancelled = true;
@@ -76,7 +85,8 @@ export const A24TrailerLightbox: React.FC<A24TrailerLightboxProps> = ({ film, is
   useEffect(() => {
     if (!isOpen) return;
 
-    document.body.style.overflow = 'hidden';
+    isClosingRef.current = false;
+    lockBodyScroll();
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -85,22 +95,25 @@ export const A24TrailerLightbox: React.FC<A24TrailerLightboxProps> = ({ film, is
     };
     window.addEventListener('keydown', handleKeyDown);
 
-    // Smooth modal entrance
-    if (backdropRef.current && cardRef.current) {
+    const backdropEl = backdropRef.current;
+    const cardEl = cardRef.current;
+    if (backdropEl && cardEl) {
       gsap.fromTo(
-        backdropRef.current,
+        backdropEl,
         { opacity: 0 },
         { opacity: 1, duration: 0.25, ease: 'power2.out' }
       );
       gsap.fromTo(
-        cardRef.current,
+        cardEl,
         { opacity: 0, scale: 0.95, y: 16 },
         { opacity: 1, scale: 1, y: 0, duration: 0.35, ease: 'power3.out' }
       );
     }
 
     return () => {
-      document.body.style.overflow = '';
+      if (backdropEl) gsap.killTweensOf(backdropEl);
+      if (cardEl) gsap.killTweensOf(cardEl);
+      unlockBodyScroll();
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isOpen, handleClose]);
@@ -167,6 +180,7 @@ export const A24TrailerLightbox: React.FC<A24TrailerLightboxProps> = ({ film, is
                 </svg>
               </a>
               <button
+                type="button"
                 className="a24-trailer-close-btn"
                 onClick={handleClose}
                 aria-label="Close trailer"

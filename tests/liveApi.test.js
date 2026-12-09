@@ -1,3 +1,4 @@
+import { clearProxyCache } from '../lib/upstreamProxy.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -616,5 +617,57 @@ describe('Live TMDB / OMDb Serverless Endpoints & Hardening', () => {
     expect(spaRe.test('/assets/x.css')).toBe(false);
     expect(spaRe.test('/src/index.css')).toBe(false);
     expect(spaRe.test('/api/tmdb/discover/movie')).toBe(false);
+  });
+  it('api/movies does not poison global cooldown when a non-current historical date returns zero movies', async () => {
+    _resetMoviesCacheForTests();
+    clearProxyCache();
+    process.env.TMDB_KEY = 'server_tmdb_key';
+    delete process.env.OMDB_API_KEY;
+
+    let discoverCalls = 0;
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      const u = String(url);
+      if (u.includes('discover/movie')) {
+        discoverCalls += 1;
+        if (u.includes('1998-') || u.includes('1999-')) {
+          return new Response(JSON.stringify({ results: [], total_pages: 1 }), { status: 200 });
+        }
+        return new Response(JSON.stringify({
+          results: [{ id: 555, title: 'Live Release', popularity: 90, poster_path: '/live.jpg', release_date: '2026-12-08' }],
+          total_pages: 1
+        }), { status: 200 });
+      }
+      if (u.includes('/movie/555')) {
+        return new Response(JSON.stringify({
+          id: 555,
+          title: 'Live Release',
+          poster_path: '/live.jpg',
+          overview: 'Verified theatrical release.',
+          release_date: '2026-12-08',
+          original_language: 'en',
+          popularity: 90,
+          genres: [{ id: 18, name: 'Drama' }],
+          external_ids: { imdb_id: 'tt1234567' },
+          credits: { crew: [{ job: 'Director', name: 'Test Dir' }], cast: [{ name: 'Lead Actor' }] },
+          videos: { results: [] },
+          release_dates: {
+            results: [{ iso_3166_1: 'IN', release_dates: [{ type: 3, release_date: '2026-12-08T00:00:00.000Z' }] }]
+          }
+        }), { status: 200 });
+      }
+      return new Response(JSON.stringify({}), { status: 404 });
+    }));
+
+    // Historical date with 0 movies must NOT trip global 45s cooldown
+    await invokeHandler(moviesHandler, { method: 'GET', query: { today: '1999-01-01' } });
+    const callsAfterHistorical = discoverCalls;
+    expect(callsAfterHistorical).toBeGreaterThan(0);
+
+    // Subsequent request for an active date must still hit TMDB live (not blocked by cooldown)
+    const activeRes = await invokeHandler(moviesHandler, { method: 'GET', query: { today: '2026-12-09' } });
+    expect(discoverCalls).toBeGreaterThan(callsAfterHistorical);
+    expect(activeRes.statusCode).toBe(200);
+    expect(activeRes.body.fallback).toBe(false);
+    expect(activeRes.body.movies.length).toBe(1);
   });
 });

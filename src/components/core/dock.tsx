@@ -69,7 +69,7 @@ interface DockItemContextType {
   isHovered: boolean;
 }
 
-const DockItemContext = createContext<DockItemContextType>({ isHovered: false });
+const DockItemContext = createContext<DockItemContextType | null>(null);
 
 function useDockItem() {
   return useContext(DockItemContext);
@@ -221,7 +221,8 @@ DockIcon.displayName = 'DockIcon';
  * DockLabel: Tooltip label reliably centered above the icon on hover.
  */
 export function DockLabel({ children, className }: DockLabelProps) {
-  const { isHovered } = useDockItem();
+  const itemContext = useDockItem();
+  const isHovered = Boolean(itemContext?.isHovered);
 
   return (
     <AnimatePresence>

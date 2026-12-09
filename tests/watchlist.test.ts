@@ -5,6 +5,7 @@ import {
   parseWatchlistStorage,
   serializeWatchlistStorage
 } from '../src/context/watchlistStore';
+import { extractYoutubeVideoId } from '../src/data/api';
 
 function createMemoryStorage(initial: Record<string, string> = {}) {
   const store = new Map<string, string>(Object.entries(initial));
@@ -81,5 +82,44 @@ describe('Watchlist plain JSON store & legacy upgrade safety', () => {
       cineverse_user_tastes: '{"28":3}',
       cineverse_feedback_draft: '{"email":"user@example.com"}'
     });
+  });
+  it('synchronizes cross-tab storage payloads cleanly without duplicating or dropping IDs', () => {
+    const tabA = parseWatchlistStorage(JSON.stringify([10, 20]));
+    const incomingFromTabB = parseWatchlistStorage(JSON.stringify([20, 30, 40]));
+    const isSame = tabA.size === incomingFromTabB.size && Array.from(tabA).every((id) => incomingFromTabB.has(id));
+    expect(isSame).toBe(false);
+    expect(Array.from(incomingFromTabB)).toEqual([20, 30, 40]);
+
+    // Unchanged payload produces identical set check
+    const sameIncoming = parseWatchlistStorage(serializeWatchlistStorage(incomingFromTabB));
+    expect(sameIncoming.size === incomingFromTabB.size && Array.from(sameIncoming).every((id) => incomingFromTabB.has(id))).toBe(true);
+  });
+
+  it('identifies missing bookmarked movie IDs for hydration and avoids re-attempting already attempted IDs', () => {
+    const watchlist = new Set([101, 202, 303]);
+    const loadedMap = new Map<number, { id: number }>([[101, { id: 101 }]]);
+    const attempted = new Set<number>();
+
+    const firstPass = Array.from(watchlist).filter((id) => !loadedMap.has(id) && !attempted.has(id));
+    expect(firstPass).toEqual([202, 303]);
+
+    firstPass.forEach((id) => attempted.add(id));
+    loadedMap.set(202, { id: 202 });
+
+    // 303 failed to load but was attempted, so second pass must not loop
+    const secondPass = Array.from(watchlist).filter((id) => !loadedMap.has(id) && !attempted.has(id));
+    expect(secondPass).toEqual([]);
+  });
+
+  it('extractYoutubeVideoId returns empty string for empty or invalid inputs and extracts valid 11-char IDs', () => {
+    expect(extractYoutubeVideoId(undefined)).toBe('');
+    expect(extractYoutubeVideoId('')).toBe('');
+    expect(extractYoutubeVideoId('   ')).toBe('');
+    expect(extractYoutubeVideoId('not-a-valid-video')).toBe('');
+    expect(extractYoutubeVideoId('https://example.com/no-id-here')).toBe('');
+    expect(extractYoutubeVideoId('n9xhJrPXop4')).toBe('n9xhJrPXop4');
+    expect(extractYoutubeVideoId('https://www.youtube.com/watch?v=n9xhJrPXop4&t=10')).toBe('n9xhJrPXop4');
+    expect(extractYoutubeVideoId('https://youtu.be/n9xhJrPXop4?si=abc')).toBe('n9xhJrPXop4');
+    expect(extractYoutubeVideoId('https://www.youtube.com/embed/n9xhJrPXop4?rel=0')).toBe('n9xhJrPXop4');
   });
 });

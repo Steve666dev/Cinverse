@@ -159,8 +159,17 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
       <div
         className={`poster-inner ${isClicked ? 'clicked' : ''}`}
         ref={cardRef}
+        role="button"
+        tabIndex={0}
+        aria-label={`View details for ${movie.t}`}
         onMouseMove={handleMouseMove}
         onClick={handleClick}
+        onKeyDown={(e) => {
+          if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+            e.preventDefault();
+            handleClick();
+          }
+        }}
       >
         {isClicked && <div className="click-ripple"></div>}
 

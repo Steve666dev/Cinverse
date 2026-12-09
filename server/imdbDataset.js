@@ -134,24 +134,29 @@ function streamDatasetForIds(scanIds, { useEtag = true } = {}) {
         }
       });
 
+      let hadError = false;
       const handleErr = () => {
+        hadError = true;
         rl.close();
         done();
       };
 
+      res.on('aborted', handleErr);
       res.on('error', handleErr);
       gunzip.on('error', handleErr);
       rl.on('close', () => {
-        for (const id of scanIds) {
-          state.loadedIds.add(id);
-          if (found.has(id)) {
-            state.ratings.set(id, found.get(id));
+        if (!hadError) {
+          for (const id of scanIds) {
+            state.loadedIds.add(id);
+            if (found.has(id)) {
+              state.ratings.set(id, found.get(id));
+            }
           }
+          state.etag = newEtag;
+          state.datasetTimestamp = datasetTimestamp;
+          state.fetchedAt = Date.now();
+          saveToTmp();
         }
-        state.etag = newEtag;
-        state.datasetTimestamp = datasetTimestamp;
-        state.fetchedAt = Date.now();
-        saveToTmp();
         done();
       });
     });
