@@ -77,7 +77,7 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
       return clean;
     }
     const normalized = clean.startsWith('/') ? clean : `/${clean}`;
-    return `https://image.tmdb.org/t/p/w342${normalized}`;
+    return `https://image.tmdb.org/t/p/w500${normalized}`;
   };
 
   const initialUrl = resolvePosterUrl(movie.img);
@@ -129,7 +129,7 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
 
   const handleImgError = () => {
     if (currentSrc.includes('image.tmdb.org') && !currentSrc.includes('wsrv.nl') && !currentSrc.includes('/api/poster-proxy')) {
-      setCurrentSrc(`https://wsrv.nl/?url=${encodeURIComponent(currentSrc)}&w=342&output=webp&q=82`);
+      setCurrentSrc(`https://wsrv.nl/?url=${encodeURIComponent(currentSrc)}&w=500&output=webp&q=88`);
       return;
     }
     if (currentSrc.includes('wsrv.nl')) {

@@ -628,7 +628,7 @@ const parseTMDb = (data: TmdbMovieDetail | null | undefined, index: number): Mov
     id: c.id,
     name: c.name,
     character: c.character || undefined,
-    photo: c.profile_path ? `https://image.tmdb.org/t/p/w185${c.profile_path}` : undefined,
+    photo: c.profile_path ? `https://image.tmdb.org/t/p/w342${c.profile_path}` : undefined,
   })) || [];
   const cast = castMembers.length > 0 ? castMembers.map(c => c.name).join(', ') : undefined;
 
@@ -780,14 +780,14 @@ export const fetchMovieById = async (imdbId: string, index: number): Promise<Mov
               if (detailData.runtime) movie.runtime = detailData.runtime;
               if (detailData.tagline) movie.tagline = detailData.tagline;
               if (detailData.poster_path) {
-                movie.img = formatPosterUrl(detailData.poster_path, 'w500');
+                movie.img = formatPosterUrl(detailData.poster_path, 'w780');
               }
               if (detailData.credits?.cast?.length) {
                 const members: CastMember[] = detailData.credits.cast.slice(0, 12).map((c: TmdbCastItem) => ({
                   id: c.id,
                   name: c.name,
                   character: c.character || undefined,
-                  photo: c.profile_path ? `https://image.tmdb.org/t/p/w185${c.profile_path}` : undefined,
+                  photo: c.profile_path ? `https://image.tmdb.org/t/p/w342${c.profile_path}` : undefined,
                 }));
                 movie.castMembers = members;
                 movie.cast = members.map(c => c.name).join(', ');

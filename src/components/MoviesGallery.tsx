@@ -83,7 +83,7 @@ function loadPosterDiscTextures(
   const rawOriginal = (film.posterUrl || film.discArtUrl || '').trim();
   const artUrl = resolvePosterUrl(film);
   const wsrvFallbackUrl = rawOriginal.includes('image.tmdb.org')
-    ? `https://wsrv.nl/?url=${encodeURIComponent(rawOriginal)}&w=500&output=webp&q=85`
+    ? `https://wsrv.nl/?url=${encodeURIComponent(rawOriginal)}&w=780&output=webp&q=90`
     : '';
   const proxyFallbackUrl = rawOriginal.includes('image.tmdb.org')
     ? `/api/poster-proxy?url=${encodeURIComponent(rawOriginal)}`
