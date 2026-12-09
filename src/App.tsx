@@ -50,7 +50,9 @@ function AppInner() {
   const [hasExplored, setHasExplored] = useState(false);
   const [isIntroMounted, setIsIntroMounted] = useState(true);
   const [isIntroFadingOut, setIsIntroFadingOut] = useState(false);
+  const [shouldMountHero, setShouldMountHero] = useState(false);
   const reelsReadyRef = useRef(false);
+  const heroReadyRef = useRef(false);
   const introStartTimeRef = useRef<number>(0);
   const hasTriggeredFadeRef = useRef(false);
   const revealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -89,10 +91,11 @@ function AppInner() {
   }, []);
 
   useEffect(() => {
-    // Prefetch 3D Hero JS chunk quietly while intro plays (zero WebGL init yet)
+    // Mount 3D Hero quietly behind the intro so /api/movies and disc textures decode before reveal
     const prefetchTimer = setTimeout(() => {
       void import('./components/MoviesGallery');
-    }, 1200);
+      setShouldMountHero(true);
+    }, 650);
     return () => clearTimeout(prefetchTimer);
   }, []);
 
@@ -227,21 +230,28 @@ function AppInner() {
     const startedAt = introStartTimeRef.current || Date.now();
     const elapsed = Date.now() - startedAt;
     const MIN_INTRO_DURATION = 2800;
+    const MAX_HERO_WAIT = 4800;
     if (elapsed < MIN_INTRO_DURATION) {
       if (readinessTimerRef.current !== null) clearTimeout(readinessTimerRef.current);
       readinessTimerRef.current = setTimeout(() => {
-        if (!hasTriggeredFadeRef.current && reelsReadyRef.current) {
-          triggerReveal();
-        }
+        checkReadiness();
       }, MIN_INTRO_DURATION - elapsed);
       return;
     }
-    if (reelsReadyRef.current) {
+    if (reelsReadyRef.current && (heroReadyRef.current || elapsed >= MAX_HERO_WAIT)) {
       triggerReveal();
+      return;
+    }
+    if (reelsReadyRef.current && !heroReadyRef.current) {
+      if (readinessTimerRef.current !== null) clearTimeout(readinessTimerRef.current);
+      readinessTimerRef.current = setTimeout(() => {
+        if (!hasTriggeredFadeRef.current) triggerReveal();
+      }, Math.max(100, MAX_HERO_WAIT - elapsed));
     }
   }, [triggerReveal]);
 
   const handleHeroReady = useCallback(() => {
+    heroReadyRef.current = true;
     checkReadiness();
   }, [checkReadiness]);
 
@@ -503,7 +513,7 @@ function AppInner() {
       />
       <main id="top">
         <ErrorBoundary name="MoviesGallery" fallback={<section id="upcoming-theaters" style={{ minHeight: '120px' }} />}>
-          {(isIntroFadingOut || !isIntroMounted) ? (
+          {(shouldMountHero || isIntroFadingOut || !isIntroMounted) ? (
             <Suspense fallback={<section id="upcoming-theaters" className="a24-disc-hero" style={{ minHeight: '100dvh' }} />}>
               <MoviesGallery
                 onOpenMovieModal={handleOpenA24Details}

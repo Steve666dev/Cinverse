@@ -67,7 +67,7 @@ function resolvePosterUrl(film: A24Film): string {
   const raw = (film.posterUrl || film.discArtUrl || '').trim();
   if (!raw) return '';
   if (raw.includes('image.tmdb.org/t/p/')) {
-    return raw.replace(/\/t\/p\/(w\d+|original)\//, '/t/p/w500/');
+    return raw.replace(/\/t\/p\/(w\d+|original)\//, '/t/p/w780/');
   }
   return raw;
 }
