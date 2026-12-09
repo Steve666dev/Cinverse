@@ -541,6 +541,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
   const targetIndexRef = useRef(0);
   const prevProgressRef = useRef(0);
   const wakeRef = useRef<() => void>(() => {});
+  const layoutAndRenderRef = useRef<() => void>(() => {});
 
   const startProgressRef = useRef(0);
   const mousePosRef = useRef({ x: 0, y: 0 });
@@ -1016,6 +1017,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         const { frontTexture, backTexture } = loadPosterDiscTextures(textureLoader, localTextureCache, film, () => {
           frontMat.needsUpdate = true;
           backMat.needsUpdate = true;
+          layoutAndRenderRef.current();
           wakeRef.current();
           if (index === 0) {
             onHeroReadyRef.current?.();
@@ -1059,6 +1061,8 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         galleryGroupRef.current?.add(discGroup);
         discsRef.current.push(discGroup);
       });
+      layoutAndRenderRef.current();
+      wakeRef.current();
     };
 
     buildDiscsRef.current = buildDiscs;
@@ -1132,6 +1136,54 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     let lastFrameTime = performance.now();
     let hoverLift = 0;
 
+    const layoutDiscsAt = (progress: number, velocity: number, currentHoverLift: number) => {
+      discsRef.current.forEach((dg, idx) => {
+        const diff = idx - progress;
+        const absDiff = Math.abs(diff);
+
+        dg.position.x = diff * hGap;
+
+        const isThisSpinning = spinningDiscIdxRef.current === idx;
+        if (!isThisSpinning) {
+          const activeBoost = Math.max(0, 1 - absDiff) * currentHoverLift;
+          dg.position.z = -Math.pow(absDiff, 1.12) * depthGap + activeBoost;
+          dg.rotation.y = diff * flowBank - velocity * 0.65;
+          dg.rotation.x = -0.10 + Math.max(0, 1 - absDiff) * 0.04;
+          dg.rotation.z = -velocity * 0.18;
+        }
+        dg.position.y = Math.max(0, 1 - absDiff) * activeDiscY - Math.min(absDiff, 2) * 0.06;
+
+        const frontMat = dg.userData?.frontMat as THREE.MeshBasicMaterial | undefined;
+        if (frontMat) {
+          const shade = Math.max(0.38, 1.0 - absDiff * 0.42);
+          frontMat.color.setRGB(shade, shade, shade);
+        }
+
+        const baseScale = Math.max(0.64, 1.0 - absDiff * 0.15) + Math.max(0, 1 - absDiff) * (currentHoverLift * 0.2);
+        dg.scale.set(baseScale, baseScale, baseScale);
+
+        dg.visible = absDiff < 3.6;
+      });
+    };
+
+    const layoutAndRenderNow = () => {
+      if (discsRef.current.length > 0) {
+        layoutDiscsAt(animStateRef.current.progress, 0, hoverLift);
+      }
+      renderer.render(scene, camera);
+    };
+    layoutAndRenderRef.current = layoutAndRenderNow;
+
+    const bodyObserver = typeof MutationObserver !== 'undefined'
+      ? new MutationObserver(() => {
+          if (document.body.style.overflow !== 'hidden') {
+            layoutAndRenderNow();
+            wake();
+          }
+        })
+      : null;
+    bodyObserver?.observe(document.body, { attributes: true, attributeFilter: ['style'] });
+
     const animate = () => {
       reqId = 0;
 
@@ -1193,36 +1245,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         idleFrames = 0;
       }
 
-      discsRef.current.forEach((dg, idx) => {
-        const diff = idx - progress;
-        const absDiff = Math.abs(diff);
-
-        // 3D Arc Positioning with subtle vertical curve
-        dg.position.x = diff * hGap;
-
-        const isThisSpinning = spinningDiscIdxRef.current === idx;
-        if (!isThisSpinning) {
-          const activeBoost = Math.max(0, 1 - absDiff) * hoverLift;
-          dg.position.z = -Math.pow(absDiff, 1.12) * depthGap + activeBoost;
-          dg.rotation.y = diff * flowBank - velocity * 0.65;
-          dg.rotation.x = -0.10 + Math.max(0, 1 - absDiff) * 0.04;
-          dg.rotation.z = -velocity * 0.18;
-        }
-        dg.position.y = Math.max(0, 1 - absDiff) * activeDiscY - Math.min(absDiff, 2) * 0.06;
-
-        // Spotlight brightness: center CD pops, side CDs dim so left metadata stays crisp
-        const frontMat = dg.userData?.frontMat as THREE.MeshBasicMaterial | undefined;
-        if (frontMat) {
-          const shade = Math.max(0.38, 1.0 - absDiff * 0.42);
-          frontMat.color.setRGB(shade, shade, shade);
-        }
-
-        // Smooth scale dropoff
-        const baseScale = Math.max(0.64, 1.0 - absDiff * 0.15) + Math.max(0, 1 - absDiff) * (hoverLift * 0.2);
-        dg.scale.set(baseScale, baseScale, baseScale);
-
-        dg.visible = absDiff < 3.6;
-      });
+      layoutDiscsAt(progress, velocity, hoverLift);
 
       renderer.render(scene, camera);
       reqId = requestAnimationFrame(animate);
@@ -1633,6 +1656,8 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     return () => {
       galleryObserver?.disconnect();
       document.removeEventListener('visibilitychange', onVisibilityChange);
+      galleryObserver?.disconnect();
+      bodyObserver?.disconnect();
       if (reqId) cancelAnimationFrame(reqId);
       if (resizeRafId !== null) cancelAnimationFrame(resizeRafId);
       if (mouseRafId !== null) cancelAnimationFrame(mouseRafId);
