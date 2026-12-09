@@ -1,3 +1,4 @@
+import { extractImdbJsonLdFromHtml, parseIsoDurationMinutes } from '../lib/imdbLiveFallback.js';
 import { clearProxyCache } from '../lib/upstreamProxy.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
@@ -669,5 +670,40 @@ describe('Live TMDB / OMDb Serverless Endpoints & Hardening', () => {
     expect(activeRes.statusCode).toBe(200);
     expect(activeRes.body.fallback).toBe(false);
     expect(activeRes.body.movies.length).toBe(1);
+  });
+  it('api/imdb-rating falls back to live IMDb JSON-LD when OMDb returns N/A and extracts rating, votes, runtime, and plot', async () => {
+    _resetImdbRatingCacheForTests();
+    process.env.OMDB_API_KEY = 'test_omdb_key';
+
+    expect(parseIsoDurationMinutes('PT2H50M')).toBe(170);
+    expect(parseIsoDurationMinutes('PT45M')).toBe(45);
+    expect(parseIsoDurationMinutes('invalid')).toBe(0);
+
+    const sampleHtml = `<html><head><script type="application/ld+json">{"@type":"Movie","name":"Vrushakarma","aggregateRating":{"ratingValue":6.4,"ratingCount":434},"duration":"PT2H50M","description":"An ancient prophecy &amp; treasure quest.","genre":["Action","Adventure"],"director":[{"name":"Karthik Varma Dandu"}]}</script></head></html>`;
+    const parsed = extractImdbJsonLdFromHtml(sampleHtml, 'tt28666886');
+    expect(parsed?.rating).toBe('6.4');
+    expect(parsed?.votes).toBe('434 votes');
+    expect(parsed?.runtime).toBe(170);
+    expect(parsed?.plot).toBe('An ancient prophecy & treasure quest.');
+    expect(parsed?.director).toBe('Karthik Varma Dandu');
+
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      const u = String(url);
+      if (u.includes('omdbapi.com')) {
+        return new Response(JSON.stringify({ Response: 'True', imdbID: 'tt28666886', imdbRating: 'N/A', imdbVotes: 'N/A' }), { status: 200 });
+      }
+      if (u.includes('www.imdb.com/title/tt28666886/')) {
+        return new Response(sampleHtml, { status: 200, headers: { 'content-type': 'text/html' } });
+      }
+      return new Response('Not found', { status: 404 });
+    }));
+
+    const res = await invokeHandler(imdbRatingHandler, { id: 'tt28666886' });
+    expect(res.statusCode).toBe(200);
+    expect(res.body.ok).toBe(true);
+    expect(res.body.rating).toBe('6.4');
+    expect(res.body.votes).toBe('434 votes');
+    expect(res.body.runtime).toBe(170);
+    expect(res.body.source).toBe('imdb-live');
   });
 });

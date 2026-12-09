@@ -461,7 +461,7 @@ export const hasFreshLiveImdb = (imdbId?: string): boolean => {
 export const fetchLiveImdbRatingForMovie = async (
   imdbId: string,
   forceFresh = false
-): Promise<{ rating?: string; votes?: string; numericRating?: number } | null> => {
+): Promise<{ rating?: string; votes?: string; numericRating?: number; runtime?: number; plot?: string; director?: string } | null> => {
   if (!imdbId || !/^tt\d{7,10}$/.test(imdbId)) return null;
 
   if (!forceFresh) {
@@ -469,7 +469,7 @@ export const fetchLiveImdbRatingForMovie = async (
     if (pending) return pending;
   }
 
-  const run = (async (): Promise<{ rating?: string; votes?: string; numericRating?: number } | null> => {
+  const run = (async (): Promise<{ rating?: string; votes?: string; numericRating?: number; runtime?: number; plot?: string; director?: string } | null> => {
     // 1. Live /api/imdb-rating (OMDb-first on server) always runs before static fallback
     try {
       const res = await fetchWithTimeout(
@@ -481,15 +481,23 @@ export const fetchLiveImdbRatingForMovie = async (
         const data = await res.json().catch(() => null);
         const formatted = formatImdbRatingValue(data?.numericRating ?? data?.rating);
         if (data && data.ok && formatted) {
+          const runtimeVal = typeof data.runtime === 'number' && data.runtime > 0 ? data.runtime : undefined;
+          const dirVal = typeof data.director === 'string' && data.director.trim() ? data.director.trim() : undefined;
+          const plotVal = typeof data.plot === 'string' && data.plot.trim() ? data.plot.trim() : undefined;
           const result = {
             rating: formatted.rating,
             votes: data.votes as string | undefined,
-            numericRating: formatted.numericRating
+            numericRating: formatted.numericRating,
+            runtime: runtimeVal,
+            plot: plotVal,
+            director: dirVal
           };
           syncImdbEntryInMemory({
-            ...result,
             rating: formatted.rating,
+            votes: data.votes as string | undefined,
             numericRating: formatted.numericRating,
+            runtime: runtimeVal,
+            dir: dirVal,
             imdbId,
             updatedAt: Date.now(),
             isFallback: Boolean(data.fallback)
@@ -1237,13 +1245,16 @@ async function fetchBatchImdbRatings(imdbIds: string[]): Promise<void> {
       for (const [id, rawVal] of Object.entries(ratings as Record<string, Partial<LiveImdbEntry & { fallback?: boolean }>>)) {
         const formatted = formatImdbRatingValue(rawVal?.numericRating ?? rawVal?.rating);
         if (rawVal && formatted) {
+          const rawObj = rawVal as Partial<LiveImdbEntry & { fallback?: boolean; director?: string }>;
           syncImdbEntryInMemory({
             rating: formatted.rating,
-            votes: rawVal.votes,
+            votes: rawObj.votes,
             numericRating: formatted.numericRating,
+            runtime: typeof rawObj.runtime === 'number' && rawObj.runtime > 0 ? rawObj.runtime : undefined,
+            dir: typeof rawObj.director === 'string' && rawObj.director.trim() ? rawObj.director.trim() : undefined,
             imdbId: id,
             updatedAt: now,
-            isFallback: Boolean(rawVal.fallback)
+            isFallback: Boolean(rawObj.fallback)
           }, undefined, undefined, false);
         }
       }

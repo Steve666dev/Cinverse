@@ -5,6 +5,7 @@ import { applyRateLimit } from '../lib/rateLimit.js';
 import { getOmdbApiKey } from '../lib/serverKeys.js';
 import { clearProxyCache, fetchUpstreamWithCache } from '../lib/upstreamProxy.js';
 import { formatImdbVotes } from '../server/imdbDataset.js';
+import { fetchImdbLiveDetails, clearImdbLiveFallbackCache } from '../lib/imdbLiveFallback.js';
 
 const RESPONSE_TTL_MS = 60 * 60 * 1000;
 const PARTIAL_RESPONSE_TTL_MS = 120_000;
@@ -27,6 +28,7 @@ export function _resetImdbRatingCacheForTests() {
   inFlight.clear();
   staticRatingsMemo = null;
   clearProxyCache();
+  clearImdbLiveFallbackCache();
 }
 
 function loadStaticRatingsMap() {
@@ -85,12 +87,18 @@ async function fetchOmdbCached(params, omdbKey) {
       const numVotes = oData.imdbVotes && oData.imdbVotes !== 'N/A'
         ? parseInt(String(oData.imdbVotes).replace(/,/g, ''), 10)
         : 0;
+      const runtimeMatch = oData.Runtime && oData.Runtime !== 'N/A' ? String(oData.Runtime).match(/\d+/) : null;
+      const runtimeMins = runtimeMatch ? parseInt(runtimeMatch[0], 10) : 0;
       return {
         imdbId: oData.imdbID,
         rating: numRating.toFixed(1),
         votes: numVotes > 0 ? formatImdbVotes(numVotes) : undefined,
         numericRating: numRating,
         numericVotes: numVotes,
+        runtime: runtimeMins > 0 ? runtimeMins : undefined,
+        plot: oData.Plot && oData.Plot !== 'N/A' ? oData.Plot : undefined,
+        genre: oData.Genre && oData.Genre !== 'N/A' ? oData.Genre : undefined,
+        director: oData.Director && oData.Director !== 'N/A' ? oData.Director : undefined,
         source: 'omdb-live',
         updatedAt: Date.now()
       };
@@ -202,18 +210,19 @@ export default async function handler(req, res) {
         const ratings = {};
         const fallbackIds = [];
 
-        if (OMDB_KEY) {
-          await mapWithConcurrency(uniqueIds, BATCH_CONCURRENCY, async (singleId) => {
-            const live = await fetchOmdbCached({ i: singleId }, OMDB_KEY);
-            if (live) {
-              ratings[singleId] = live;
-            } else {
-              fallbackIds.push(singleId);
-            }
-          });
-        } else {
-          fallbackIds.push(...uniqueIds);
-        }
+        await mapWithConcurrency(uniqueIds, BATCH_CONCURRENCY, async (singleId) => {
+          const omdbLive = OMDB_KEY ? await fetchOmdbCached({ i: singleId }, OMDB_KEY) : null;
+          if (omdbLive) {
+            ratings[singleId] = omdbLive;
+            return;
+          }
+          const imdbLive = await fetchImdbLiveDetails(singleId, { timeoutMs: 2500 });
+          if (imdbLive && imdbLive.numericRating > 0 && imdbLive.rating) {
+            ratings[singleId] = imdbLive;
+            return;
+          }
+          fallbackIds.push(singleId);
+        });
 
         if (fallbackIds.length > 0) {
           const ratingsMap = loadStaticRatingsMap();
@@ -229,7 +238,7 @@ export default async function handler(req, res) {
         const hasFallback = fallbackIds.length > 0;
         const batchTtl = hasFallback ? PARTIAL_RESPONSE_TTL_MS : RESPONSE_TTL_MS;
         const batchCacheControl = hasFallback ? PARTIAL_CACHE_CONTROL : SUCCESS_CACHE_CONTROL;
-        if (OMDB_KEY && fallbackIds.length < uniqueIds.length) {
+        if (fallbackIds.length < uniqueIds.length) {
           if (responseCache.size >= 500) { responseCache.delete(responseCache.keys().next().value); }
           responseCache.set(cacheKey, { payload, expiresAt: Date.now() + batchTtl, cacheControl: batchCacheControl });
         }
@@ -245,6 +254,14 @@ export default async function handler(req, res) {
             responseCache.set(cacheKey, { payload, expiresAt: Date.now() + RESPONSE_TTL_MS });
             return { status: 200, payload, cacheControl: SUCCESS_CACHE_CONTROL };
           }
+        }
+
+        const imdbLive = await fetchImdbLiveDetails(cleanId, { timeoutMs: 2500 });
+        if (imdbLive && imdbLive.numericRating > 0 && imdbLive.rating) {
+          const payload = { ok: true, ...imdbLive };
+          if (responseCache.size >= 500) { responseCache.delete(responseCache.keys().next().value); }
+          responseCache.set(cacheKey, { payload, expiresAt: Date.now() + RESPONSE_TTL_MS });
+          return { status: 200, payload, cacheControl: SUCCESS_CACHE_CONTROL };
         }
 
         const ratingsMap = loadStaticRatingsMap();
