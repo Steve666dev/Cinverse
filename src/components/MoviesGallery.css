@@ -532,8 +532,14 @@
     font-size: clamp(1.5rem, 6.8vw, 2.2rem);
   }
 
-  .a24-info-panel:nth-child(n+4) {
-    display: none; /* Keep clean and uncluttered on small phone viewports */
+  .a24-info-panel {
+    padding: 4px 0;
+  }
+  .a24-subheading-xs {
+    font-size: 0.56rem;
+  }
+  .a24-paragraph-m {
+    font-size: 0.72rem;
   }
 
   .a24-actions {

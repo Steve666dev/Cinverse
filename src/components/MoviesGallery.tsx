@@ -64,9 +64,10 @@ function createVinylTexture(): THREE.CanvasTexture {
 }
 
 function resolvePosterUrl(film: A24Film): string {
-  const raw = film.posterUrl || film.discArtUrl || '';
-  if (raw && raw.includes('image.tmdb.org') && !raw.includes('wsrv.nl')) {
-    return `https://wsrv.nl/?url=${encodeURIComponent(raw)}&output=webp&q=85`;
+  const raw = (film.posterUrl || film.discArtUrl || '').trim();
+  if (!raw) return '';
+  if (raw.includes('image.tmdb.org/t/p/')) {
+    return raw.replace(/\/t\/p\/(w\d+|original)\//, '/t/p/w500/');
   }
   return raw;
 }
@@ -79,11 +80,14 @@ function loadPosterDiscTextures(
   film: A24Film,
   onLoaded?: () => void
 ): { frontTexture: THREE.Texture; backTexture: THREE.Texture } {
-  const rawOriginal = film.posterUrl || film.discArtUrl || '';
+  const rawOriginal = (film.posterUrl || film.discArtUrl || '').trim();
   const artUrl = resolvePosterUrl(film);
-  const fallbackUrl = rawOriginal.includes('image.tmdb.org')
+  const wsrvFallbackUrl = rawOriginal.includes('image.tmdb.org')
+    ? `https://wsrv.nl/?url=${encodeURIComponent(rawOriginal)}&w=500&output=webp&q=85`
+    : '';
+  const proxyFallbackUrl = rawOriginal.includes('image.tmdb.org')
     ? `/api/poster-proxy?url=${encodeURIComponent(rawOriginal)}`
-    : rawOriginal;
+    : '';
 
   if (textureCache.has(artUrl)) {
     const cached = textureCache.get(artUrl)!;
@@ -155,25 +159,43 @@ function loadPosterDiscTextures(
       applySharedImageToBack(tex.image as HTMLImageElement | undefined);
     },
     undefined,
-    (err) => {
-      console.warn('[Disc Texture Fallback]', film.title, err);
-      if (fallbackUrl && artUrl !== fallbackUrl) {
+    () => {
+      const tryProxyFallback = () => {
+        if (proxyFallbackUrl && artUrl !== proxyFallbackUrl) {
+          textureLoader.load(
+            proxyFallbackUrl,
+            (fb2) => {
+              configureTexture(fb2, false);
+              frontTexture.image = fb2.image;
+              frontTexture.needsUpdate = true;
+              applySharedImageToBack(fb2.image as HTMLImageElement | undefined);
+              if (onLoaded) onLoaded();
+            },
+            undefined,
+            () => {
+              if (onLoaded) onLoaded();
+            }
+          );
+        } else if (onLoaded) {
+          onLoaded();
+        }
+      };
+
+      if (wsrvFallbackUrl && artUrl !== wsrvFallbackUrl) {
         textureLoader.load(
-          fallbackUrl,
-          (fallback) => {
-            configureTexture(fallback, false);
-            frontTexture.image = fallback.image;
+          wsrvFallbackUrl,
+          (fb1) => {
+            configureTexture(fb1, false);
+            frontTexture.image = fb1.image;
             frontTexture.needsUpdate = true;
-            applySharedImageToBack(fallback.image as HTMLImageElement | undefined);
+            applySharedImageToBack(fb1.image as HTMLImageElement | undefined);
             if (onLoaded) onLoaded();
           },
           undefined,
-          () => {
-            if (onLoaded) onLoaded();
-          }
+          tryProxyFallback
         );
-      } else if (onLoaded) {
-        onLoaded();
+      } else {
+        tryProxyFallback();
       }
     }
   );
@@ -970,7 +992,6 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       discsRef.current = [];
 
       if (filmList.length === 0) {
-        onHeroReadyRef.current?.();
         return;
       }
 
