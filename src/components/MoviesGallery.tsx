@@ -84,7 +84,7 @@ function loadPosterDiscTextures(
   const rawOriginal = (film.posterUrl || film.discArtUrl || '').trim();
   const artUrl = resolvePosterUrl(film);
   const wsrvFallbackUrl = rawOriginal.includes('image.tmdb.org')
-    ? `https://wsrv.nl/?url=${encodeURIComponent(rawOriginal)}&w=780&output=webp&q=90`
+    ? `https://wsrv.nl/?url=${encodeURIComponent(rawOriginal)}&w=1400&output=webp&q=92`
     : '';
   const proxyFallbackUrl = rawOriginal.includes('image.tmdb.org')
     ? `/api/poster-proxy?url=${encodeURIComponent(rawOriginal)}`
@@ -153,11 +153,31 @@ function loadPosterDiscTextures(
     backTexture.needsUpdate = true;
   };
 
+  // Progressive sharpness: render w780 immediately, then swap in native TMDB /original/ artwork
+  const upgradeToOriginal = (tex: THREE.Texture) => {
+    if (!rawOriginal.includes('image.tmdb.org/t/p/')) return;
+    const origUrl = rawOriginal.replace(/\/t\/p\/(w\d+|original)\//, '/t/p/original/');
+    if (!origUrl || origUrl === artUrl) return;
+    const hiRes = new Image();
+    hiRes.crossOrigin = 'anonymous';
+    hiRes.decoding = 'async';
+    hiRes.onload = () => {
+      const curW = (tex.image as HTMLImageElement | undefined)?.naturalWidth || 0;
+      if (hiRes.naturalWidth > curW) {
+        tex.image = hiRes;
+        configureTexture(tex, false);
+        applySharedImageToBack(hiRes);
+      }
+    };
+    hiRes.src = origUrl;
+  };
+
   const frontTexture = textureLoader.load(
     artUrl,
     (tex) => {
       configureTexture(tex, false);
       applySharedImageToBack(tex.image as HTMLImageElement | undefined);
+      upgradeToOriginal(tex);
     },
     undefined,
     () => {
@@ -210,17 +230,20 @@ function loadPosterDiscTextures(
 function getResponsiveCameraConfig(w: number, h: number) {
   const aspect = w / h;
   if (aspect < 0.6) {
-    // Tall narrow phone (e.g. mobile mode) — camera positioned lower so CD disc projects cleanly into upper viewport
-    return { z: 8.6, y: -0.65, fov: 42 };
+    // Tall narrow phone: center CD cleanly between INDEX (16) and 2-line titles
+    return { x: 0, z: 9.9, y: -1.24, fov: 42 };
   } else if (aspect < 0.85) {
-    // Standard phone portrait
-    return { z: 7.6, y: -0.25, fov: 40 };
+    // Standard phone / iPad portrait: clear gap above 01/16 & title
+    return { x: 0, z: 8.2, y: -0.76, fov: 40 };
+  } else if (h <= 520 && aspect >= 1.2) {
+    // Short mobile landscape: shift CD into right half beside compact info column
+    return { x: -1.35, z: 6.2, y: 0.18, fov: 40 };
   } else if (aspect < 1.2) {
-    // Tablet portrait / Foldable / Square window
-    return { z: 6.2, y: 0.26, fov: 40 };
+    // Square / Foldable window
+    return { x: 0, z: 6.5, y: -0.2, fov: 40 };
   } else {
-    // Desktop / Laptop / Mobile in Desktop Mode (aspect >= 1.2)
-    return { z: 5.0, y: 0.18, fov: 40 };
+    // Desktop / Laptop: nudge CD slightly right of left-column film title
+    return { x: -0.36, z: 5.15, y: 0.18, fov: 40 };
   }
 }
 
@@ -899,7 +922,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
 
     const camConfig = getResponsiveCameraConfig(width, height);
     const camera = new THREE.PerspectiveCamera(camConfig.fov, width / height, 0.1, 100);
-    camera.position.set(0, camConfig.y, camConfig.z);
+    camera.position.set(camConfig.x, camConfig.y, camConfig.z);
     cameraRef.current = camera;
 
     // 2. Renderer with tone mapping for photorealism (capped pixel ratio for high FPS on mobile/tablets/laptops)
