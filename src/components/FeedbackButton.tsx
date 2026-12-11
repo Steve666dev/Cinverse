@@ -1260,11 +1260,13 @@ export function __OriginkitBase_VenomButton(props: Props) {
             if (document.body.style.overflow !== 'hidden') draw(now)
             raf = requestAnimationFrame(frame)
         }
+        stage.dataset.active = 'false'
         const io = typeof IntersectionObserver !== 'undefined' ? new IntersectionObserver(([entry]) => {
             isInView = Boolean(entry?.isIntersecting)
+            stage.dataset.active = String(isInView)
             if (isInView) { updateStageRect(); startLoop() } else { stopLoop() }
-        }, { rootMargin: '120px' }) : null
-        if (io) io.observe(stage); else { isInView = true; startLoop() }
+        }, { rootMargin: '200px' }) : null
+        if (io) io.observe(stage); else { isInView = true; stage.dataset.active = 'true'; startLoop() }
         const onVis = () => (document.hidden ? stopLoop() : startLoop())
         document.addEventListener('visibilitychange', onVis)
         let roRaf: number | null = null

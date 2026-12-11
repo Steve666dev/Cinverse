@@ -3,6 +3,7 @@ import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import { getDeviceToday } from '../utils/deviceDate';
 import './IntroLoader.css';
+import { configureCanvas as applyCanvasSize, currentCanvasDpr, toThumbnailUrl } from '../utils/canvasSetup';
 
 interface IntroLoaderProps {
   loadProgress?: string;
@@ -60,16 +61,13 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
     let ch = window.innerHeight;
     let radius = Math.hypot(cw * 0.5, ch * 0.5) * 1.15;
 
+    const coarsePointer = !!window.matchMedia?.('(pointer: coarse)').matches;
     const configureCanvas = () => {
-      cw = window.innerWidth;
-      ch = window.innerHeight;
-      const isCompact = Math.min(cw, ch) < 768;
-      dpr = Math.min(window.devicePixelRatio || 1, isCompact ? 1.5 : 2);
+      dpr = coarsePointer ? 1 : currentCanvasDpr();
+      const sized = applyCanvasSize(c, window.innerWidth, window.innerHeight, dpr, ctx);
+      cw = sized.cssWidth;
+      ch = sized.cssHeight;
       radius = Math.hypot(cw * 0.5, ch * 0.5) * 1.15;
-      c.width = Math.max(1, Math.round(cw * dpr));
-      c.height = Math.max(1, Math.round(ch * dpr));
-      c.style.width = `${cw}px`;
-      c.style.height = `${ch}px`;
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'medium';
     };
@@ -90,6 +88,28 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
     const indices = Array.from({ length: particleCount }, (_, i) => i);
     let tl: gsap.core.Timeline | null = null;
     let isActive = true;
+
+    // Dense from frame 1: pre-rendered placeholder tiles fill the vortex until real posters arrive
+    const placeholders: { sprite: HTMLCanvasElement; aspect: number }[] = Array.from({ length: 8 }, (_, i) => {
+      const pc = document.createElement('canvas');
+      pc.width = 60;
+      pc.height = 90;
+      const px = pc.getContext('2d');
+      if (px) {
+        const g = px.createLinearGradient(0, 0, 60, 90);
+        const l = 14 + (i % 4) * 4;
+        g.addColorStop(0, `hsl(${(i * 47) % 360} 18% ${l + 10}%)`);
+        g.addColorStop(1, `hsl(${(i * 47 + 30) % 360} 22% ${l}%)`);
+        px.fillStyle = g;
+        px.fillRect(0, 0, 60, 90);
+      }
+      return { sprite: pc, aspect: 1.5 };
+    });
+    for (let i = 0; i < particleCount; i++) {
+      const ph = placeholders[i % placeholders.length];
+      particles[i].sprite = ph.sprite;
+      particles[i].aspect = ph.aspect;
+    }
 
     const spritePool: { sprite: HTMLCanvasElement | HTMLImageElement; aspect: number }[] = [];
     const loadedUrls = new Set<string>();
@@ -126,10 +146,7 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
       return { sprite: img as HTMLImageElement, aspect };
     };
 
-    const toIntroPosterUrl = (raw: string) =>
-      raw.includes('image.tmdb.org/t/p/')
-        ? raw.replace(/\/t\/p\/(w\d+|original)\//, '/t/p/w342/')
-        : raw;
+    const toIntroPosterUrl = (raw: string) => toThumbnailUrl(raw, 185);
 
     const enqueuePosterUrls = (urls: string[]) => {
       urls.slice(0, 16).forEach((rawUrl: string) => {
@@ -148,7 +165,7 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
     };
 
     function draw() {
-      if (!ctx || !isActive) return;
+      if (!ctx || !isActive || document.hidden) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, cw, ch);
 

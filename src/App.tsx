@@ -669,6 +669,7 @@ function AppInner() {
           }}
         >
           <div
+            data-active={isFeedbackNear ? undefined : 'false'}
             style={{
               width: '100%',
               height: 'clamp(280px, 45vh, 380px)',

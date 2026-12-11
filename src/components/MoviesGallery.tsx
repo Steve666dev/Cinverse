@@ -16,6 +16,7 @@ import { fetchLiveImdbRatingForMovie, fetchTrailerVideoId, MOVIE_METADATA_UPDATE
 import { formatDisplayRating, getImdbUrl } from '../utils/imdb';
 import { A24TrailerLightbox } from './A24TrailerLightbox';
 import { ChevronLeft, ChevronRight, Play, Info, List, ExternalLink } from 'lucide-react';
+import { classifySwipe } from '../utils/swipeIntent';
 
 export interface MoviesGalleryProps {
   onOpenMovieModal?: (filmOrTitle: A24Film | string) => void;
@@ -1493,18 +1494,16 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       lastPointerX = e.clientX;
       const dx = e.clientX - pointerStartX;
       const dy = e.clientY - pointerStartY;
-      const absDx = Math.abs(dx);
-      const absDy = Math.abs(dy);
-
       if (pointerDirection === 'none') {
-        if (absDy > 10 && absDy > absDx) {
+        const intent = classifySwipe(dx, dy, activePointerType);
+        if (intent === 'vertical') {
           // Release immediately so browser compositor handles vertical page scroll natively
           pointerDirection = 'vertical';
           isDraggingRef.current = false;
           hasDraggedRef.current = false;
           activePointerId = null;
           return;
-        } else if (activePointerType === 'touch' ? (absDx > 20 && absDx > absDy * 1.5) : (absDx > 8 && absDx > absDy)) {
+        } else if (intent === 'horizontal') {
           pointerDirection = 'horizontal';
           hasDraggedRef.current = true;
           gsap.killTweensOf(animStateRef.current);
