@@ -1,49 +1,98 @@
-export type TrailerSource = 'youtube' | 'imdb';
-export type TrailerAutoSwitchReason = 'network' | 'restricted' | null;
+export type TrailerPlatform = 'youtube' | 'youtube-nocookie' | 'vimeo' | 'dailymotion' | 'imdb';
 
 const NETWORK_CACHE_TTL_MS = 5 * 60 * 1000;
-let cachedStatus: 'unknown' | 'reachable' | 'blocked' = 'unknown';
-let cachedAt = 0;
+const platformStatus = new Map<TrailerPlatform, { status: 'reachable' | 'blocked'; at: number }>();
 
-function isCacheFresh(): boolean {
-  return cachedStatus !== 'unknown' && (Date.now() - cachedAt) < NETWORK_CACHE_TTL_MS;
+function getFreshStatus(platform: TrailerPlatform): 'reachable' | 'blocked' | 'unknown' {
+  const entry = platformStatus.get(platform);
+  if (!entry) return 'unknown';
+  if ((Date.now() - entry.at) >= NETWORK_CACHE_TTL_MS) {
+    platformStatus.delete(platform);
+    return 'unknown';
+  }
+  return entry.status;
+}
+
+export function isPlatformBlocked(platform: TrailerPlatform): boolean {
+  return getFreshStatus(platform) === 'blocked';
 }
 
 export function isYouTubeNetworkBlocked(): boolean {
-  return isCacheFresh() && cachedStatus === 'blocked';
+  return isPlatformBlocked('youtube') && isPlatformBlocked('youtube-nocookie');
 }
 
-export function getPreferredTrailerSource(): TrailerSource {
-  return isYouTubeNetworkBlocked() ? 'imdb' : 'youtube';
+export function markPlatformBlocked(platform: TrailerPlatform): void {
+  platformStatus.set(platform, { status: 'blocked', at: Date.now() });
+}
+
+export function markPlatformReachable(platform: TrailerPlatform): void {
+  platformStatus.set(platform, { status: 'reachable', at: Date.now() });
 }
 
 export function markYouTubeNetworkBlocked(): void {
-  cachedStatus = 'blocked';
-  cachedAt = Date.now();
+  markPlatformBlocked('youtube');
+  markPlatformBlocked('youtube-nocookie');
 }
 
 export function markYouTubeReachable(): void {
-  cachedStatus = 'reachable';
-  cachedAt = Date.now();
+  markPlatformReachable('youtube');
 }
 
-export function resetYouTubeNetworkStatus(): void {
-  cachedStatus = 'unknown';
-  cachedAt = 0;
+export function resetTrailerNetworkStatus(): void {
+  platformStatus.clear();
+}
+
+export function pickAutoTrailerPlatform({
+  youtubeId,
+  vimeoId,
+  dailymotionId,
+  videoRestricted = false,
+  failedPlatforms,
+}: {
+  youtubeId?: string | null;
+  vimeoId?: string | null;
+  dailymotionId?: string | null;
+  videoRestricted?: boolean;
+  failedPlatforms?: ReadonlySet<TrailerPlatform>;
+}): TrailerPlatform {
+  const isBlockedOrFailed = (p: TrailerPlatform) =>
+    isPlatformBlocked(p) || Boolean(failedPlatforms?.has(p));
+
+  if (youtubeId && !videoRestricted) {
+    if (!isBlockedOrFailed('youtube')) return 'youtube';
+    if (!isBlockedOrFailed('youtube-nocookie')) return 'youtube-nocookie';
+  }
+  if (vimeoId && !isBlockedOrFailed('vimeo')) return 'vimeo';
+  if (dailymotionId && !isBlockedOrFailed('dailymotion')) return 'dailymotion';
+  return 'imdb';
 }
 
 export function isYouTubeEmbedOrigin(origin: string): boolean {
   return origin === 'https://www.youtube.com' || origin === 'https://www.youtube-nocookie.com';
 }
 
-export function buildYouTubeEmbedUrl(videoId: string): string {
+export function buildYouTubeEmbedUrl(videoId: string, nocookie = false): string {
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const host = nocookie ? 'https://www.youtube-nocookie.com' : 'https://www.youtube.com';
   return (
-    'https://www.youtube.com/embed/' +
+    host +
+    '/embed/' +
     encodeURIComponent(videoId) +
     '?autoplay=1&playsinline=1&rel=0&modestbranding=1&enablejsapi=1' +
     (origin ? '&origin=' + encodeURIComponent(origin) : '')
   );
+}
+
+export function buildVimeoEmbedUrl(vimeoId: string): string {
+  return (
+    'https://player.vimeo.com/video/' +
+    encodeURIComponent(vimeoId) +
+    '?autoplay=1&title=0&byline=0&portrait=0&dnt=1'
+  );
+}
+
+export function buildDailymotionEmbedUrl(dailymotionId: string): string {
+  return 'https://geo.dailymotion.com/player.html?video=' + encodeURIComponent(dailymotionId);
 }
 
 export function buildImdbTrailerUrl(title: string, year?: string | number, imdbId?: string): string {
@@ -79,26 +128,29 @@ export function parseYouTubePostMessage(rawData: unknown): 'connected' | 'error'
   }
 }
 
-export function sendYouTubeListeningHandshake(iframe: HTMLIFrameElement | null): void {
+export function sendYouTubeListeningHandshake(
+  iframe: HTMLIFrameElement | null,
+  nocookie = false
+): void {
   if (!iframe?.contentWindow) return;
   try {
     iframe.contentWindow.postMessage(
       JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }),
-      'https://www.youtube.com'
+      nocookie ? 'https://www.youtube-nocookie.com' : 'https://www.youtube.com'
     );
   } catch {
     // Ignore cross-origin handshake errors
   }
 }
 
-// CSP-safe reachability check using img-src allowed i.ytimg.com thumbnail
-export function probeYouTubeReachable(videoId?: string | null, timeoutMs = 2400): Promise<boolean> {
+// Fast CSP-safe reachability probe using img-src allowed i.ytimg.com thumbnail
+export function probeYouTubeReachable(videoId?: string | null, timeoutMs = 1800): Promise<boolean> {
   if (typeof window === 'undefined' || typeof Image === 'undefined') {
     return Promise.resolve(true);
   }
-  if (isCacheFresh()) {
-    return Promise.resolve(cachedStatus === 'reachable');
-  }
+  const ytStatus = getFreshStatus('youtube');
+  if (ytStatus === 'reachable') return Promise.resolve(true);
+  if (isYouTubeNetworkBlocked()) return Promise.resolve(false);
 
   const probeId = (videoId || '').trim() || 'aqz-KE-bpKQ';
   const probeUrl = `https://i.ytimg.com/vi/${encodeURIComponent(probeId)}/mqdefault.jpg`;

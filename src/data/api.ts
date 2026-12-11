@@ -686,6 +686,13 @@ const sessionCache = new Map<string, Movie | null>();
 const listSessionCache = new Map<string, Movie[]>();
 const inFlightMovieCache = new Map<string, Promise<Movie | null>>();
 const trailerMemoryCache = new Map<string, string | null>();
+export interface TrailerFallbackSources {
+  videoId: string | null;
+  vimeoId: string | null;
+  dailymotionId: string | null;
+}
+const trailerFallbackCache = new Map<string, TrailerFallbackSources>();
+const inFlightTrailerFallbackCache = new Map<string, Promise<TrailerFallbackSources>>();
 const inFlightTrailerCache = new Map<string, Promise<string | null>>();
 
 export const fetchTrailerVideoId = async ({
@@ -739,6 +746,64 @@ export const fetchTrailerVideoId = async ({
     });
 
   inFlightTrailerCache.set(key, run);
+  return run;
+};
+
+export const fetchTrailerFallbackSources = async ({
+  title,
+  year,
+  tmdbId,
+  imdbId
+}: {
+  title?: string;
+  year?: string | number;
+  tmdbId?: number | string;
+  imdbId?: string;
+}): Promise<TrailerFallbackSources> => {
+  const empty: TrailerFallbackSources = { videoId: null, vimeoId: null, dailymotionId: null };
+  const cleanTmdb = tmdbId !== undefined && /^\d{1,10}$/.test(String(tmdbId).trim()) ? String(tmdbId).trim() : '';
+  const rawImdb = imdbId || (!cleanTmdb && typeof tmdbId === 'string' && /^tt\d{5,12}$/.test(tmdbId.trim()) ? tmdbId.trim() : '');
+  const cleanImdb = /^tt\d{5,12}$/.test(rawImdb) ? rawImdb : '';
+  const cleanTitle = (title || '').trim();
+  const cleanYear = year ? String(year).replace(/\D/g, '').slice(0, 4) : '';
+  if (!cleanTmdb && !cleanImdb && !cleanTitle) return empty;
+
+  const key = `fb:${cleanTmdb || cleanImdb || `${cleanTitle.toLowerCase()}:${cleanYear}`}`;
+  if (trailerFallbackCache.has(key)) {
+    return trailerFallbackCache.get(key) || empty;
+  }
+  const pending = inFlightTrailerFallbackCache.get(key);
+  if (pending) return pending;
+
+  const params = new URLSearchParams();
+  if (cleanTitle) params.set('title', cleanTitle);
+  if (cleanYear) params.set('year', cleanYear);
+  if (cleanTmdb) params.set('tmdbId', cleanTmdb);
+  if (cleanImdb) params.set('imdbId', cleanImdb);
+  params.set('fallback', '1');
+
+  const run = fetchWithTimeout(`/api/trailer?${params.toString()}`, {}, 7000)
+    .then(async (res) => {
+      if (!res.ok) return empty;
+      const data = await res.json().catch(() => null);
+      const result: TrailerFallbackSources = {
+        videoId: typeof data?.videoId === 'string' && data.videoId ? data.videoId : null,
+        vimeoId: typeof data?.vimeoId === 'string' && data.vimeoId ? data.vimeoId : null,
+        dailymotionId: typeof data?.dailymotionId === 'string' && data.dailymotionId ? data.dailymotionId : null
+      };
+      if (result.videoId) {
+        const ytKey = cleanTmdb ? `tmdb:${cleanTmdb}` : (cleanImdb ? `imdb:${cleanImdb}` : `title:${cleanTitle.toLowerCase()}:${cleanYear}`);
+        trailerMemoryCache.set(ytKey, result.videoId);
+      }
+      trailerFallbackCache.set(key, result);
+      return result;
+    })
+    .catch(() => empty)
+    .finally(() => {
+      inFlightTrailerFallbackCache.delete(key);
+    });
+
+  inFlightTrailerFallbackCache.set(key, run);
   return run;
 };
 

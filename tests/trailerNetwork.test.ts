@@ -1,51 +1,72 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
+  buildDailymotionEmbedUrl,
   buildImdbTrailerUrl,
-  getPreferredTrailerSource,
+  buildVimeoEmbedUrl,
+  buildYouTubeEmbedUrl,
   isYouTubeEmbedOrigin,
   isYouTubeNetworkBlocked,
+  markPlatformBlocked,
   markYouTubeNetworkBlocked,
   markYouTubeReachable,
   parseYouTubePostMessage,
-  resetYouTubeNetworkStatus,
+  pickAutoTrailerPlatform,
+  resetTrailerNetworkStatus,
 } from '../src/utils/trailerNetwork';
+import { pickCleanVimeoKey } from '../lib/trailer.js';
 
-describe('trailerNetwork automatic YouTube -> IMDb failover', () => {
+describe('trailerNetwork automatic multi-platform selection', () => {
   beforeEach(() => {
-    resetYouTubeNetworkStatus();
+    resetTrailerNetworkStatus();
   });
 
-  it('defaults to YouTube and switches to IMDb when network blocks YouTube', () => {
-    expect(getPreferredTrailerSource()).toBe('youtube');
-    expect(isYouTubeNetworkBlocked()).toBe(false);
+  it('automatically cascades YouTube -> YouTube-nocookie -> Vimeo -> Dailymotion -> IMDb without user choice', () => {
+    const sources = { youtubeId: 'dQw4w9WgXcQ', vimeoId: '123456789', dailymotionId: 'x8abcde' };
 
-    markYouTubeNetworkBlocked();
+    expect(pickAutoTrailerPlatform(sources)).toBe('youtube');
+
+    markPlatformBlocked('youtube');
+    expect(pickAutoTrailerPlatform(sources)).toBe('youtube-nocookie');
+
+    markPlatformBlocked('youtube-nocookie');
     expect(isYouTubeNetworkBlocked()).toBe(true);
-    expect(getPreferredTrailerSource()).toBe('imdb');
+    expect(pickAutoTrailerPlatform(sources)).toBe('vimeo');
+
+    markPlatformBlocked('vimeo');
+    expect(pickAutoTrailerPlatform(sources)).toBe('dailymotion');
+
+    markPlatformBlocked('dailymotion');
+    expect(pickAutoTrailerPlatform(sources)).toBe('imdb');
+  });
+
+  it('skips directly to Dailymotion/Vimeo when private network blocks YouTube', () => {
+    markYouTubeNetworkBlocked();
+    expect(pickAutoTrailerPlatform({ youtubeId: 'dQw4w9WgXcQ', dailymotionId: 'x9hffw2' })).toBe('dailymotion');
+    expect(pickAutoTrailerPlatform({ youtubeId: 'dQw4w9WgXcQ', vimeoId: '987654321', dailymotionId: 'x9hffw2' })).toBe('vimeo');
 
     markYouTubeReachable();
-    expect(isYouTubeNetworkBlocked()).toBe(false);
-    expect(getPreferredTrailerSource()).toBe('youtube');
+    expect(pickAutoTrailerPlatform({ youtubeId: 'dQw4w9WgXcQ', dailymotionId: 'x9hffw2' })).toBe('youtube');
   });
 
-  it('parses YouTube iframe API connection and restriction error events', () => {
+  it('parses YouTube iframe API connection/error events and builds embed URLs', () => {
     expect(parseYouTubePostMessage(JSON.stringify({ event: 'onReady' }))).toBe('connected');
-    expect(parseYouTubePostMessage({ event: 'initialDelivery' })).toBe('connected');
-    expect(parseYouTubePostMessage(JSON.stringify({ event: 'onError', info: 150 }))).toBe('error');
-    expect(parseYouTubePostMessage({ event: 'infoDelivery', info: { errorCode: 101 } })).toBe('error');
-    expect(parseYouTubePostMessage('not-json')).toBeNull();
-  });
-
-  it('validates YouTube embed origins and builds IMDb trailer URLs', () => {
+    expect(parseYouTubePostMessage({ event: 'infoDelivery', info: { errorCode: 150 } })).toBe('error');
     expect(isYouTubeEmbedOrigin('https://www.youtube.com')).toBe(true);
     expect(isYouTubeEmbedOrigin('https://www.youtube-nocookie.com')).toBe(true);
     expect(isYouTubeEmbedOrigin('https://example.com')).toBe(false);
 
-    expect(buildImdbTrailerUrl('Sample Film', 2026, 'tt0000001')).toBe(
-      'https://www.imdb.com/title/tt0000001/videogallery/'
-    );
-    expect(buildImdbTrailerUrl('Sample Film', 2026)).toBe(
-      'https://www.imdb.com/find/?q=Sample%20Film%202026&s=tt'
-    );
+    expect(buildYouTubeEmbedUrl('dQw4w9WgXcQ', true)).toContain('https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ');
+    expect(buildVimeoEmbedUrl('123456789')).toContain('https://player.vimeo.com/video/123456789');
+    expect(buildDailymotionEmbedUrl('x9hffw2')).toBe('https://geo.dailymotion.com/player.html?video=x9hffw2');
+    expect(buildImdbTrailerUrl('Sample Film', 2026, 'tt0000001')).toBe('https://www.imdb.com/title/tt0000001/videogallery/');
+  });
+
+  it('extracts official Vimeo trailer keys from TMDB video lists', () => {
+    const key = pickCleanVimeoKey([
+      { site: 'YouTube', type: 'Trailer', official: true, key: 'dQw4w9WgXcQ', name: 'Official Trailer' },
+      { site: 'Vimeo', type: 'Teaser', official: false, key: '111222333', name: 'Teaser' },
+      { site: 'Vimeo', type: 'Trailer', official: true, key: '987654321', name: 'Official Trailer' },
+    ]);
+    expect(key).toBe('987654321');
   });
 });

@@ -2,22 +2,23 @@ import React, { useEffect, useRef, useCallback } from 'react';
 import gsap from 'gsap';
 import './A24TrailerLightbox.css';
 import type { A24Film } from '../data/a24Films';
-import { fetchTrailerVideoId } from '../data/api';
+import { fetchTrailerVideoId, fetchTrailerFallbackSources, type TrailerFallbackSources } from '../data/api';
 import { lockBodyScroll, unlockBodyScroll } from '../utils/scrollLock';
 import {
+  buildDailymotionEmbedUrl,
   buildImdbTrailerUrl,
+  buildVimeoEmbedUrl,
   buildYouTubeEmbedUrl,
-  getPreferredTrailerSource,
   isYouTubeEmbedOrigin,
   isYouTubeNetworkBlocked,
+  markPlatformBlocked,
+  markPlatformReachable,
   markYouTubeNetworkBlocked,
-  markYouTubeReachable,
   parseYouTubePostMessage,
+  pickAutoTrailerPlatform,
   probeYouTubeReachable,
-  resetYouTubeNetworkStatus,
   sendYouTubeListeningHandshake,
-  type TrailerAutoSwitchReason,
-  type TrailerSource,
+  type TrailerPlatform,
 } from '../utils/trailerNetwork';
 
 interface A24TrailerLightboxProps {
@@ -41,11 +42,14 @@ export const A24TrailerLightbox: React.FC<A24TrailerLightboxProps> = ({ film, is
   const isClosingRef = useRef(false);
   const ytIframeRef = useRef<HTMLIFrameElement>(null);
   const [resolvedFor, setResolvedFor] = React.useState<{ key: string; videoId: string | null }>({ key: '', videoId: null });
-  const [trailerSource, setTrailerSource] = React.useState<TrailerSource>(() => getPreferredTrailerSource());
-  const [ytEmbedFailed, setYtEmbedFailed] = React.useState<boolean>(false);
-  const [autoSwitchReason, setAutoSwitchReason] = React.useState<TrailerAutoSwitchReason>(() =>
-    isYouTubeNetworkBlocked() ? 'network' : null
-  );
+  const [fallbackFor, setFallbackFor] = React.useState<{ key: string; sources: TrailerFallbackSources; queried: boolean }>({
+    key: '',
+    sources: { videoId: null, vimeoId: null, dailymotionId: null },
+    queried: false,
+  });
+  const [isLoadingFallback, setIsLoadingFallback] = React.useState<boolean>(false);
+  const [ytVideoRestricted, setYtVideoRestricted] = React.useState<boolean>(false);
+  const [failedPlatforms, setFailedPlatforms] = React.useState<TrailerPlatform[]>([]);
 
   const filmKey = film ? `${film.id}:${film.trailerYoutubeId || film.trailerUrl || ''}` : '';
   const directId = film ? extractYoutubeId(film.trailerYoutubeId || film.trailerUrl) : '';
@@ -139,60 +143,101 @@ export const A24TrailerLightbox: React.FC<A24TrailerLightboxProps> = ({ film, is
     };
   }, [isOpen, handleClose]);
 
-  // Reset source preference when opening a film
+  const fallbackSources = fallbackFor.key === filmKey
+    ? fallbackFor.sources
+    : { videoId: null, vimeoId: null, dailymotionId: null };
+  const fallbackQueried = fallbackFor.key === filmKey && fallbackFor.queried;
+  const resolvedYtId = activePlayingId || fallbackSources.videoId;
+  const failedPlatformSet = React.useMemo(() => new Set<TrailerPlatform>(failedPlatforms), [failedPlatforms]);
+  const autoPlatform: TrailerPlatform = pickAutoTrailerPlatform({
+    youtubeId: resolvedYtId,
+    vimeoId: fallbackSources.vimeoId,
+    dailymotionId: fallbackSources.dailymotionId,
+    videoRestricted: ytVideoRestricted,
+    failedPlatforms: failedPlatformSet,
+  });
+
+  // Reset per-film restrictions when switching films
   useEffect(() => {
     if (!isOpen || !film || !filmKey) return;
     queueMicrotask(() => {
-      const preferred = getPreferredTrailerSource();
-      setYtEmbedFailed(false);
-      setTrailerSource(preferred);
-      setAutoSwitchReason(preferred === 'imdb' ? 'network' : null);
+      setYtVideoRestricted(false);
+      setFailedPlatforms([]);
     });
   }, [isOpen, film, filmKey]);
 
-  // Automatic YouTube -> IMDb failover on blocked/restricted networks
+  // Fetch non-YouTube embeddable sources (Vimeo / Dailymotion) automatically whenever YouTube is blocked, unavailable, or restricted
   useEffect(() => {
-    if (!isOpen || !film || trailerSource !== 'youtube' || ytEmbedFailed || !activePlayingId) return;
-    let cancelled = false;
-    let ytConnected = false;
+    if (!isOpen || !film || !filmKey || fallbackQueried || isLoadingFallback) return;
+    const needsFallback =
+      autoPlatform === 'imdb' ||
+      isYouTubeNetworkBlocked() ||
+      ytVideoRestricted ||
+      (!resolvedYtId && !isLoadingDynamic);
+    if (!needsFallback) return;
 
-    const switchToImdbForNetwork = () => {
-      if (cancelled || ytConnected) return;
-      ytConnected = true;
-      markYouTubeNetworkBlocked();
-      setAutoSwitchReason('network');
-      setTrailerSource('imdb');
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) setIsLoadingFallback(true);
+    });
+    const cleanImdbId = film.imdbId || (/^tt\d{5,12}$/.test(String(film.id || '').trim()) ? String(film.id).trim() : undefined);
+    fetchTrailerFallbackSources({
+      title: film.title,
+      year: film.year,
+      tmdbId: film.tmdbId,
+      imdbId: cleanImdbId,
+    }).then((sources) => {
+      if (cancelled) return;
+      setFallbackFor({ key: filmKey, sources, queried: true });
+      setIsLoadingFallback(false);
+    });
+    return () => { cancelled = true; };
+  }, [isOpen, film, filmKey, autoPlatform, ytVideoRestricted, resolvedYtId, isLoadingDynamic, fallbackQueried, isLoadingFallback]);
+
+  // Silent network probe + iframe handshake watchdog: YouTube -> YouTube-nocookie -> Vimeo -> Dailymotion
+  useEffect(() => {
+    if (!isOpen || !film || !resolvedYtId) return;
+    if (autoPlatform !== 'youtube' && autoPlatform !== 'youtube-nocookie') return;
+
+    const isNoCookie = autoPlatform === 'youtube-nocookie';
+    let cancelled = false;
+    let connected = false;
+
+    const failCurrentPlatform = (blockAllYouTube: boolean) => {
+      if (cancelled || connected) return;
+      connected = true;
+      if (blockAllYouTube) {
+        markYouTubeNetworkBlocked();
+        setFailedPlatforms((prev) => Array.from(new Set([...prev, 'youtube', 'youtube-nocookie'])));
+      } else {
+        markPlatformBlocked(autoPlatform);
+        setFailedPlatforms((prev) => (prev.includes(autoPlatform) ? prev : [...prev, autoPlatform]));
+      }
     };
 
-    if (isYouTubeNetworkBlocked()) {
-      queueMicrotask(switchToImdbForNetwork);
-      return () => { cancelled = true; };
+    if (autoPlatform === 'youtube') {
+      probeYouTubeReachable(resolvedYtId, 1800).then((ok) => {
+        if (!ok) failCurrentPlatform(true);
+      });
     }
 
-    probeYouTubeReachable(activePlayingId, 2400).then((ok) => {
-      if (!ok) switchToImdbForNetwork();
-    });
-
-    const nudge1 = window.setTimeout(() => sendYouTubeListeningHandshake(ytIframeRef.current), 600);
-    const nudge2 = window.setTimeout(() => sendYouTubeListeningHandshake(ytIframeRef.current), 1400);
-    const failTimer = window.setTimeout(switchToImdbForNetwork, 4500);
+    const nudge1 = window.setTimeout(() => sendYouTubeListeningHandshake(ytIframeRef.current, isNoCookie), 500);
+    const nudge2 = window.setTimeout(() => sendYouTubeListeningHandshake(ytIframeRef.current, isNoCookie), 1300);
+    const failTimer = window.setTimeout(() => failCurrentPlatform(false), 3500);
 
     const handleYouTubeMessage = (event: MessageEvent) => {
       if (!isYouTubeEmbedOrigin(event.origin)) return;
       const status = parseYouTubePostMessage(event.data);
       if (status === 'error') {
-        ytConnected = true;
+        connected = true;
         window.clearTimeout(failTimer);
-        setYtEmbedFailed(true);
-        setAutoSwitchReason('restricted');
-        setTrailerSource('imdb');
+        setYtVideoRestricted(true);
         return;
       }
       if (status === 'connected') {
-        ytConnected = true;
+        connected = true;
         window.clearTimeout(failTimer);
-        markYouTubeReachable();
-        setAutoSwitchReason(null);
+        markPlatformReachable(autoPlatform);
       }
     };
     window.addEventListener('message', handleYouTubeMessage);
@@ -203,21 +248,22 @@ export const A24TrailerLightbox: React.FC<A24TrailerLightboxProps> = ({ film, is
       window.clearTimeout(failTimer);
       window.removeEventListener('message', handleYouTubeMessage);
     };
-  }, [isOpen, film, trailerSource, ytEmbedFailed, activePlayingId]);
+  }, [isOpen, film, autoPlatform, resolvedYtId]);
 
   if (!isOpen || !film) return null;
 
-  // Real API trailer or YouTube search playback
-  const resolvedId = activePlayingId || dynamicVideoId || extractYoutubeId(film.trailerYoutubeId || film.trailerUrl);
   const cleanImdbId = film.imdbId || (/^tt\d{5,12}$/.test(String(film.id || '').trim()) ? String(film.id).trim() : undefined);
   const imdbTrailerUrl = buildImdbTrailerUrl(film.title, film.year, cleanImdbId);
-  const effectiveSource: TrailerSource = (!resolvedId || ytEmbedFailed) ? 'imdb' : trailerSource;
-  const directYouTubeUrl = resolvedId
-    ? `https://www.youtube.com/watch?v=${resolvedId}`
-    : `https://www.youtube.com/results?search_query=${encodeURIComponent(`${film.title} ${film.year || ''} official trailer`.trim())}`;
-
-  // Official YouTube embed with JS API handshake enabled for automatic failover
-  const embedUrl = resolvedId ? buildYouTubeEmbedUrl(resolvedId) : '';
+  const activeEmbedSrc =
+    autoPlatform === 'youtube' && resolvedYtId
+      ? buildYouTubeEmbedUrl(resolvedYtId, false)
+      : autoPlatform === 'youtube-nocookie' && resolvedYtId
+        ? buildYouTubeEmbedUrl(resolvedYtId, true)
+        : autoPlatform === 'vimeo' && fallbackSources.vimeoId
+          ? buildVimeoEmbedUrl(fallbackSources.vimeoId)
+          : autoPlatform === 'dailymotion' && fallbackSources.dailymotionId
+            ? buildDailymotionEmbedUrl(fallbackSources.dailymotionId)
+            : '';
 
   return (
     <div
@@ -253,65 +299,6 @@ export const A24TrailerLightbox: React.FC<A24TrailerLightboxProps> = ({ film, is
             )}
 
             <div className="a24-trailer-modal-right">
-              <div style={{ display: 'inline-flex', gap: '4px', background: 'rgba(255,255,255,0.06)', padding: '3px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.12)' }}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    resetYouTubeNetworkStatus();
-                    setYtEmbedFailed(false);
-                    setAutoSwitchReason(null);
-                    setTrailerSource('youtube');
-                  }}
-                  disabled={!resolvedId}
-                  style={{
-                    padding: '4px 10px',
-                    borderRadius: '6px',
-                    border: 'none',
-                    cursor: resolvedId ? 'pointer' : 'not-allowed',
-                    fontSize: '0.72rem',
-                    fontWeight: 700,
-                    letterSpacing: '0.04em',
-                    background: effectiveSource === 'youtube' ? '#ff2e54' : 'transparent',
-                    color: effectiveSource === 'youtube' ? '#fff' : (resolvedId ? '#bbb' : '#555')
-                  }}
-                >
-                  YouTube
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAutoSwitchReason(null);
-                    setTrailerSource('imdb');
-                  }}
-                  style={{
-                    padding: '4px 10px',
-                    borderRadius: '6px',
-                    border: 'none',
-                    cursor: 'pointer',
-                    fontSize: '0.72rem',
-                    fontWeight: 700,
-                    letterSpacing: '0.04em',
-                    background: effectiveSource === 'imdb' ? '#f5c518' : 'transparent',
-                    color: effectiveSource === 'imdb' ? '#000' : '#bbb'
-                  }}
-                >
-                  IMDb
-                </button>
-              </div>
-              <a
-                href={directYouTubeUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="a24-trailer-yt-btn yt-badge-btn"
-                onClick={(e) => e.stopPropagation()}
-                title="Watch on YouTube"
-                aria-label="Watch on YouTube"
-              >
-                <svg viewBox="0 0 28 20" width="26" height="18" fill="none" xmlns="http://www.w3.org/2000/svg" className="yt-icon-logo">
-                  <path d="M27.4 3.08a3.5 3.5 0 0 0-2.46-2.48C22.77 0 14 0 14 0S5.23 0 3.06.6A3.5 3.5 0 0 0 .6 3.08 36.8 36.8 0 0 0 0 10a36.8 36.8 0 0 0 .6 6.92 3.5 3.5 0 0 0 2.46 2.48c2.17.6 10.94.6 10.94.6s8.77 0 10.94-.6a3.5 3.5 0 0 0 2.46-2.48 36.8 36.8 0 0 0 .6-6.92 36.8 36.8 0 0 0-.6-6.92z" fill="#FF0000"/>
-                  <path d="M11.2 14.28L18.48 10 11.2 5.72v8.56z" fill="#FFFFFF"/>
-                </svg>
-              </a>
               <button
                 type="button"
                 className="a24-trailer-close-btn"
@@ -324,34 +311,35 @@ export const A24TrailerLightbox: React.FC<A24TrailerLightboxProps> = ({ film, is
 
           {/* 16:9 Video Player Frame with smooth loading backdrop */}
           <div className="a24-trailer-video-frame">
-            {isLoadingDynamic && !resolvedId && (
+            {(isLoadingDynamic || isLoadingFallback) && !activeEmbedSrc ? (
               <div className="a24-trailer-loader">
                 <div className="a24-trailer-spinner" />
                 <span className="a24-trailer-loader-text">
-                  Resolving Authentic Theatrical Trailer...
+                  Loading Official Trailer...
                 </span>
               </div>
-            )}
-
-            {resolvedId && effectiveSource === 'youtube' ? (
+            ) : activeEmbedSrc ? (
               <iframe
-                ref={ytIframeRef}
-                key={resolvedId}
-                src={embedUrl}
+                ref={autoPlatform === 'youtube' || autoPlatform === 'youtube-nocookie' ? ytIframeRef : undefined}
+                key={`${autoPlatform}:${activeEmbedSrc}`}
+                src={activeEmbedSrc}
                 title={`${film.title} Official Trailer`}
                 referrerPolicy="strict-origin-when-cross-origin"
                 sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox"
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
                 allowFullScreen
                 loading="eager"
-                onLoad={(e) => sendYouTubeListeningHandshake(e.currentTarget)}
+                onLoad={(e) => {
+                  if (autoPlatform === 'youtube' || autoPlatform === 'youtube-nocookie') {
+                    sendYouTubeListeningHandshake(e.currentTarget, autoPlatform === 'youtube-nocookie');
+                  }
+                }}
                 onError={() => {
-                  markYouTubeNetworkBlocked();
-                  setAutoSwitchReason('network');
-                  setTrailerSource('imdb');
+                  markPlatformBlocked(autoPlatform);
+                  setFailedPlatforms((prev) => (prev.includes(autoPlatform) ? prev : [...prev, autoPlatform]));
                 }}
               />
-            ) : !isLoadingDynamic ? (
+            ) : (
               <div
                 className="a24-trailer-loader"
                 style={{
@@ -359,77 +347,29 @@ export const A24TrailerLightbox: React.FC<A24TrailerLightboxProps> = ({ film, is
                   gap: '16px',
                   textAlign: 'center',
                   padding: '24px',
-                  background: 'radial-gradient(circle at center, rgba(245,197,24,0.12), rgba(8,8,10,0.96))'
+                  background: 'radial-gradient(circle at center, rgba(245,197,24,0.10), rgba(8,8,10,0.96))'
                 }}
               >
                 <span style={{ background: '#f5c518', color: '#000', fontWeight: 800, fontSize: '0.78rem', padding: '4px 10px', borderRadius: '4px', letterSpacing: '0.06em' }}>
                   IMDb OFFICIAL TRAILERS
                 </span>
-                <span className="a24-trailer-loader-text" style={{ fontSize: '0.95rem', color: '#e2e8f0', maxWidth: '44ch', textTransform: 'none', letterSpacing: 'normal' }}>
-                  {autoSwitchReason === 'network'
-                    ? `YouTube appears blocked on this network — automatically switched to IMDb for ${film.title}.`
-                    : (ytEmbedFailed || autoSwitchReason === 'restricted')
-                      ? `YouTube playback is restricted for ${film.title}. Automatically switched to IMDb.`
-                      : `Watch the official trailer and clips for ${film.title} directly on IMDb.`}
+                <span className="a24-trailer-loader-text" style={{ fontSize: '0.95rem', color: '#e2e8f0', maxWidth: '42ch', textTransform: 'none', letterSpacing: 'normal' }}>
+                  Embedded video playback is restricted on this network. Continue directly to the official trailer on IMDb.
                 </span>
-                <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', justifyContent: 'center' }}>
-                  <a
-                    href={imdbTrailerUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style={{ padding: '11px 24px', background: '#f5c518', color: '#000', borderRadius: '8px', fontWeight: 800, textDecoration: 'none' }}
-                  >
-                    Play Trailer on IMDb ↗
-                  </a>
-                  {resolvedId && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        resetYouTubeNetworkStatus();
-                        setYtEmbedFailed(false);
-                        setAutoSwitchReason(null);
-                        setTrailerSource('youtube');
-                      }}
-                      style={{ padding: '11px 20px', background: 'rgba(255,46,84,0.18)', color: '#fff', border: '1px solid rgba(255,46,84,0.45)', borderRadius: '8px', fontWeight: 600, cursor: 'pointer' }}
-                    >
-                      Retry YouTube
-                    </button>
-                  )}
-                  <a
-                    href={directYouTubeUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style={{ padding: '11px 22px', background: 'rgba(255,255,255,0.08)', color: '#fff', border: '1px solid rgba(255,255,255,0.18)', borderRadius: '8px', fontWeight: 600, textDecoration: 'none' }}
-                  >
-                    Open on YouTube ↗
-                  </a>
-                </div>
+                <a
+                  href={imdbTrailerUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ padding: '11px 24px', background: '#f5c518', color: '#000', borderRadius: '8px', fontWeight: 800, textDecoration: 'none' }}
+                >
+                  Play Official Trailer on IMDb ↗
+                </a>
               </div>
-            ) : null}
+            )}
           </div>
 
-          {/* Footer Bar with direct YouTube launch option */}
           <div className="a24-trailer-modal-footer">
             <span>Press <kbd>ESC</kbd> or click outside to exit</span>
-            <a
-              href={directYouTubeUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="yt-badge-btn"
-              style={{
-                marginLeft: '16px',
-                padding: '3px 8px',
-                display: 'inline-flex',
-                alignItems: 'center'
-              }}
-              title="Watch on YouTube"
-              aria-label="Watch on YouTube"
-            >
-              <svg viewBox="0 0 28 20" width="22" height="15" fill="none" xmlns="http://www.w3.org/2000/svg" className="yt-icon-logo">
-                <path d="M27.4 3.08a3.5 3.5 0 0 0-2.46-2.48C22.77 0 14 0 14 0S5.23 0 3.06.6A3.5 3.5 0 0 0 .6 3.08 36.8 36.8 0 0 0 0 10a36.8 36.8 0 0 0 .6 6.92 3.5 3.5 0 0 0 2.46 2.48c2.17.6 10.94.6 10.94.6s8.77 0 10.94-.6a3.5 3.5 0 0 0 2.46-2.48 36.8 36.8 0 0 0 .6-6.92 36.8 36.8 0 0 0-.6-6.92z" fill="#FF0000"/>
-                <path d="M11.2 14.28L18.48 10 11.2 5.72v8.56z" fill="#FFFFFF"/>
-              </svg>
-            </a>
           </div>
         </div>
       </div>
