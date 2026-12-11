@@ -1583,27 +1583,32 @@
 @media (max-width: 560px) {
   .trailer-lightbox-header {
     flex-wrap: wrap;
+    align-items: center;
     padding-right: 0;
-    gap: 8px 10px;
+    gap: 10px;
   }
   .trailer-lightbox-title {
     flex: 1 1 100%;
-    padding-right: 44px;
+    min-height: 38px;
+    padding-right: 48px;
   }
   .trailer-lightbox-actions {
     width: 100%;
-    justify-content: space-between;
+    justify-content: flex-start;
+    gap: 10px;
     padding-right: 0;
     margin-left: 0;
   }
   .trailer-lightbox-close {
     position: absolute;
-    top: 10px;
-    right: 10px;
+    top: 0;
+    right: 0;
     margin-right: 0;
+    z-index: 2;
   }
   .trailer-lightbox-inner {
     position: relative;
+    gap: 12px;
   }
 }
 @media (max-height: 540px) {
@@ -1618,5 +1623,16 @@
     flex: 0 0 34%;
     height: 100%;
     min-height: 100%;
+  }
+  .trailer-lightbox {
+    padding: 10px 16px;
+  }
+  .trailer-lightbox-inner {
+    gap: 8px;
+  }
+  .trailer-lightbox-video {
+    max-height: calc(100dvh - 110px);
+    width: min(100%, calc((100dvh - 110px) * 16 / 9));
+    margin-inline: auto;
   }
 }

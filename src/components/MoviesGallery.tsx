@@ -103,7 +103,7 @@ function loadPosterDiscTextures(
     tex.generateMipmaps = true;
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
-    tex.anisotropy = 4;
+    tex.anisotropy = 16;
     tex.wrapS = THREE.ClampToEdgeWrapping;
     tex.wrapT = THREE.ClampToEdgeWrapping;
 
@@ -903,16 +903,16 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     cameraRef.current = camera;
 
     // 2. Renderer with tone mapping for photorealism (capped pixel ratio for high FPS on mobile/tablets/laptops)
-    const cores = typeof navigator !== 'undefined' ? (navigator.hardwareConcurrency || 4) : 4;
-    const mem = typeof navigator !== 'undefined' ? ((navigator as Navigator & { deviceMemory?: number }).deviceMemory || 4) : 4;
-    const isLowEnd = cores <= 4 || mem <= 4;
-    const isMobileOrTablet = width <= 1024 || (typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches);
+    const cores = typeof navigator !== 'undefined' ? (navigator.hardwareConcurrency || 6) : 6;
+    const rawMem = typeof navigator !== 'undefined' ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory : undefined;
+    const isLowEnd = cores <= 2 || (typeof rawMem === 'number' && rawMem <= 2);
+    const maxPixelRatio = isLowEnd ? 1.5 : 2.5;
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: !isMobileOrTablet && !isLowEnd,
+        antialias: !isLowEnd,
         alpha: true,
-        powerPreference: isMobileOrTablet || isLowEnd ? 'default' : 'high-performance',
+        powerPreference: isLowEnd ? 'default' : 'high-performance',
       });
     } catch {
       queueMicrotask(() => setWebglFallback(true));
@@ -920,7 +920,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       return;
     }
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileOrTablet || isLowEnd ? 1.25 : 1.5));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPixelRatio));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
     rendererRef.current = renderer;
@@ -953,7 +953,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
 
     // 4. Shared Geometries & Textures (Optimized geometry complexity & StandardMaterial for smooth GPU performance)
     const vinylTexture = createVinylTexture();
-    const vinylGeo = new THREE.CylinderGeometry(1.18, 1.18, 0.014, 48);
+    const vinylGeo = new THREE.CylinderGeometry(1.18, 1.18, 0.014, 72);
     const vinylMat = new THREE.MeshStandardMaterial({
       color: 0x0c0e11,
       roughness: 0.35,
@@ -962,8 +962,8 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       side: THREE.FrontSide
     });
 
-    const labelGeo = new THREE.CircleGeometry(1.15, 48);
-    const spindleGeo = new THREE.RingGeometry(0.09, 0.18, 32);
+    const labelGeo = new THREE.CircleGeometry(1.15, 72);
+    const spindleGeo = new THREE.RingGeometry(0.09, 0.18, 48);
     const spindleMat = new THREE.MeshStandardMaterial({
       color: 0xe0e6ed,
       metalness: 0.92,
@@ -974,7 +974,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     // 5. Build 3D Discs
     const textureLoader = new THREE.TextureLoader();
     const localTextureCache = new Map<string, { frontTexture: THREE.Texture; backTexture: THREE.Texture }>();
-    const centerHoleGeo = new THREE.CircleGeometry(0.088, 24);
+    const centerHoleGeo = new THREE.CircleGeometry(0.088, 36);
     const centerHoleMat = new THREE.MeshBasicMaterial({ color: 0x050608, side: THREE.FrontSide });
 
     const disposeDiscMaterials = () => {
