@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeSmartPosterCropRect } from '../src/utils/posterCrop';
+import { computeCircleSafePlacement, computeSmartPosterCropRect } from '../src/utils/posterCrop';
 
 function makePosterGrid(
   w: number,
@@ -12,10 +12,9 @@ function makePosterGrid(
       const idx = (y * w + x) * 4;
       let val = 18;
       for (const band of brightBands) {
-        const xs = band.xStart ?? 10;
-        const xe = band.xEnd ?? (w - 10);
+        const xs = band.xStart ?? 8;
+        const xe = band.xEnd ?? (w - 8);
         if (y >= band.yStart && y <= band.yEnd && x >= xs && x <= xe) {
-          // Alternating high-contrast stripes simulating crisp title lettering
           val = (x + y) % 2 === 0 ? 245 : 20;
         }
       }
@@ -28,40 +27,49 @@ function makePosterGrid(
   return data;
 }
 
-describe('computeSmartPosterCropRect', () => {
-  it('anchors near the top when title typography and key art sit in the upper third', () => {
-    const grid = makePosterGrid(64, 96, [{ yStart: 8, yEnd: 24 }]);
+describe('computeSmartPosterCropRect & computeCircleSafePlacement', () => {
+  it('never cuts left or right on portrait posters and anchors upper title logos', () => {
+    const grid = makePosterGrid(64, 96, [{ yStart: 6, yEnd: 22 }]);
     const rect = computeSmartPosterCropRect(2000, 3000, grid, 64, 96);
 
+    expect(rect.sx).toBe(0);
     expect(rect.sWidth).toBe(2000);
-    expect(rect.frameSize).toBe(2240);
-    expect(rect.sy).toBeLessThan(260);
-    // Title band (y=250..750 in 3000px space) is fully inside [sy, sy + sHeight]
-    expect(rect.sy).toBeLessThanOrEqual(250);
-    expect(rect.sy + rect.sHeight).toBeGreaterThanOrEqual(750);
+    expect(rect.sHeight).toBe(2460);
+    expect(rect.sy).toBeLessThanOrEqual(187);
+    expect(rect.sy + rect.sHeight).toBeGreaterThanOrEqual(687);
   });
 
   it('shifts downward when the movie title logo sits in the lower third', () => {
-    const grid = makePosterGrid(64, 96, [{ yStart: 70, yEnd: 86 }]);
+    const grid = makePosterGrid(64, 96, [{ yStart: 74, yEnd: 90 }]);
     const rect = computeSmartPosterCropRect(2000, 3000, grid, 64, 96);
 
-    expect(rect.sy).toBeGreaterThan(450);
-    // Lower title band (y=2187..2687 in 3000px space) is fully preserved inside the CD crop
-    expect(rect.sy + rect.sHeight).toBeGreaterThanOrEqual(2687);
+    expect(rect.sx).toBe(0);
+    expect(rect.sWidth).toBe(2000);
+    expect(rect.sy).toBeGreaterThan(260);
+    expect(rect.sy + rect.sHeight).toBeGreaterThanOrEqual(2812);
   });
 
-  it('uses an upper-biased fallback when pixel data is unavailable', () => {
-    const rect = computeSmartPosterCropRect(2000, 3000, null);
-    expect(rect.frameSize).toBe(2240);
-    // Upper-biased (around ~258px) rather than dead-center (380px)
-    expect(rect.sy).toBeLessThan(300);
+  it('never cuts left or right on landscape or square posters', () => {
+    const landscape = computeSmartPosterCropRect(3000, 2000, null);
+    expect(landscape).toEqual({ sx: 0, sy: 0, sWidth: 3000, sHeight: 2000 });
+
+    const square = computeSmartPosterCropRect(1500, 1500, null);
+    expect(square).toEqual({ sx: 0, sy: 0, sWidth: 1500, sHeight: 1500 });
   });
 
-  it('centers on high-saliency horizontal subject for landscape banners', () => {
-    const grid = makePosterGrid(64, 96, [{ yStart: 20, yEnd: 75, xStart: 42, xEnd: 60 }]);
-    const rect = computeSmartPosterCropRect(3000, 2000, grid, 64, 96);
+  it('places posters cleanly inside the circular safe zone without stretching', () => {
+    const p = computeCircleSafePlacement(2000, 2460, 1024);
+    // Centered horizontally with safe margin inside the circle chord
+    expect(p.destW).toBeLessThanOrEqual(Math.round(1024 * 0.76));
+    expect(p.destX).toBeGreaterThanOrEqual(120);
+    expect(p.destH).toBeLessThanOrEqual(Math.round(1024 * 0.92));
+    // Strict 1:1 aspect preservation (no stretching)
+    const srcAspect = 2000 / 2460;
+    const dstAspect = p.destW / p.destH;
+    expect(Math.abs(srcAspect - dstAspect)).toBeLessThan(0.01);
 
-    expect(rect.sHeight).toBe(2000);
-    expect(rect.sx).toBeGreaterThan(600);
+    const l = computeCircleSafePlacement(3000, 2000, 1024);
+    expect(l.destW).toBeLessThanOrEqual(Math.round(1024 * 0.88));
+    expect(Math.abs((3000 / 2000) - (l.destW / l.destH))).toBeLessThan(0.01);
   });
 });
