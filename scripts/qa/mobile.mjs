@@ -39,14 +39,17 @@ await test('1. intro canvas: CSS box == viewport, bitmap capped (no 2x box / ove
   ok(m.sw === m.vw + 'px' && m.sh === m.vh + 'px', 'CSS size not locked explicitly: ' + m.sw + ' ' + m.sh);
   return `bitmap ${m.bw}x${m.bh} for a ${m.vw}x${m.vh} screen at DPR ${m.dpr} (${(m.bw * m.bh / 1e6).toFixed(2)} Mpx)`;
 });
-await test('2. dock is visible and usable at scrollY=0 on touch (no hidden navigation)', async () => {
+await test('2. dock stays clear of hero at scrollY=0, reveals on scroll, and opens search by tap', async () => {
   const ctx = await newPhone(); const p = await ctx.newPage(); await p.goto(BASE + '/', { waitUntil: 'networkidle' }); await afterIntro(p);
-  const m = await p.evaluate(() => { const d = document.querySelector('.apple-glass-dock').getBoundingClientRect(); const w = document.querySelector('.apple-dock-wrapper'); return { cls: w.className, l: Math.round(d.left), r: Math.round(d.right), b: Math.round(d.bottom), vw: innerWidth, vh: innerHeight, y: scrollY }; });
-  ok(/dock-visible/.test(m.cls) && m.y === 0, 'dock hidden at top: ' + m.cls);
+  const topCls = await p.evaluate(() => document.querySelector('.apple-dock-wrapper')?.className || '');
+  ok(/dock-hidden/.test(topCls), 'expected dock hidden on 3D hero at scrollY=0: ' + topCls);
+  await p.evaluate(() => document.getElementById('india-trending')?.scrollIntoView()); await p.waitForTimeout(600);
+  const m = await p.evaluate(() => { const d = document.querySelector('.apple-glass-dock').getBoundingClientRect(); const w = document.querySelector('.apple-dock-wrapper'); return { cls: w.className, l: Math.round(d.left), r: Math.round(d.right), b: Math.round(d.bottom), vw: innerWidth, vh: innerHeight, y: Math.round(scrollY) }; });
+  ok(/dock-visible/.test(m.cls) && m.y > 0, 'dock did not reveal after scrolling past hero: ' + JSON.stringify(m));
   ok(m.l >= 0 && m.r <= m.vw && m.b <= m.vh, `dock outside the viewport: ${JSON.stringify(m)}`);
   await p.locator('img.dock-logo-search').first().tap(); await p.waitForSelector('.header-motion-search-overlay.open input', { timeout: 6000 });
   if (process.env.SHOTS) { fs.mkdirSync(process.env.SHOTS, { recursive: true }); await p.screenshot({ path: path.join(process.env.SHOTS, 'phone-dock.png') }); }
-  await ctx.close(); return `dock ${m.l}-${m.r}px wide, bottom ${m.b}/${m.vh}; search opens by tap`;
+  await ctx.close(); return `scrollY=${m.y}, dock ${m.l}-${m.r}px wide, bottom ${m.b}/${m.vh}; search opens by tap`;
 });
 await test('3. dock does not cover the hero buttons or the drag hint', async () => {
   const ctx = await newPhone(); const p = await ctx.newPage(); await p.goto(BASE + '/', { waitUntil: 'networkidle' }); await afterIntro(p);
@@ -74,12 +77,27 @@ await test('6. WebGL unavailable: no crash, intro still finishes, page usable', 
   const fb = await p.locator('.a24-webgl-fallback').count(); await ctx.close();
   ok(errs.length === 0, 'page error: ' + errs[0]); ok(fb === 1, 'fallback notice not shown'); return 'fallback notice shown, reels render';
 });
-await test('7. feedback button WebGL loop sleeps off-screen and wakes when near', async () => {
+await test('7. feedback button avoids WebGL on touch and sleeps/wakes cleanly on desktop', async () => {
   const ctx = await newPhone(); const p = await ctx.newPage(); await p.goto(BASE + '/', { waitUntil: 'networkidle' }); await afterIntro(p);
-  const far = await p.evaluate(() => document.querySelector('[data-active]')?.getAttribute('data-active'));
+  const farTouch = await p.evaluate(() => document.querySelector('[data-active]')?.getAttribute('data-active'));
   await p.evaluate(() => document.getElementById('feedback')?.scrollIntoView()); await p.waitForTimeout(700);
-  const near = await p.evaluate(() => document.querySelector('[data-active]')?.getAttribute('data-active')); await ctx.close();
-  ok(far === 'false', 'loop still active far away: ' + far); ok(near === 'true', 'loop did not wake near the viewport: ' + near); return `far=${far}, near=${near}`;
+  const nearTouch = await p.evaluate(() => {
+    const el = document.querySelector('#feedback [data-active]');
+    return { active: el?.getAttribute('data-active'), fallback: el?.getAttribute('data-fallback') };
+  });
+  await ctx.close();
+  ok(farTouch === 'false', 'touch loop active far away: ' + farTouch);
+  ok(nearTouch.active === 'false' && nearTouch.fallback === 'true', 'expected touch to use lightweight CSS fallback: ' + JSON.stringify(nearTouch));
+
+  const dCtx = await b.newContext({ viewport: { width: 1280, height: 800 }, hasTouch: false }); await stub(dCtx);
+  const dp = await dCtx.newPage(); await dp.goto(BASE + '/', { waitUntil: 'networkidle' }); await afterIntro(dp);
+  const farDesk = await dp.evaluate(() => document.querySelector('[data-active]')?.getAttribute('data-active'));
+  await dp.evaluate(() => document.getElementById('feedback')?.scrollIntoView()); await dp.waitForTimeout(700);
+  const nearDesk = await dp.evaluate(() => document.querySelector('#feedback [data-active]')?.getAttribute('data-active'));
+  await dCtx.close();
+  ok(farDesk === 'false', 'desktop loop active far away: ' + farDesk);
+  ok(nearDesk === 'true', 'desktop loop did not wake near viewport: ' + nearDesk);
+  return `touch: zero-WebGL fallback | desktop: far=${farDesk}, near=${nearDesk}`;
 });
 await test('8. no console errors / CSP violations on the touch profile', async () => {
   const ctx = await newPhone(); const p = await ctx.newPage(); const errs = []; p.on('pageerror', (e) => errs.push(e.message)); p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errs.push(m.text()); });

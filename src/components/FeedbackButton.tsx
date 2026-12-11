@@ -382,7 +382,7 @@ export function __OriginkitBase_VenomButton(props: Props) {
         const reduced = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
         const onCanvas = RenderTarget.current() === RenderTarget.canvas
         const coarseTouch = !!window.matchMedia?.('(hover: none) and (pointer: coarse)').matches
-        if (reduced || coarseTouch) { setFallback(true); return }
+        if (reduced || coarseTouch) { stage.dataset.active = 'false'; stage.dataset.fallback = 'true'; setFallback(true); return }
 
         const gl = glc.getContext("webgl", {
             premultipliedAlpha: true,
@@ -425,6 +425,8 @@ export function __OriginkitBase_VenomButton(props: Props) {
         }
         if (!gl || !prog) {
             disposeGL()
+            stage.dataset.active = 'false'
+            stage.dataset.fallback = 'true'
             setFallback(true)
             return
         }
