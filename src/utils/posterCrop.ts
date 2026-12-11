@@ -5,129 +5,382 @@ export interface SmartPosterCropRect {
   sHeight: number;
 }
 
+export interface PosterAnalysisResult {
+  rect: SmartPosterCropRect;
+  subjectCenterX: number;
+  subjectCenterY: number;
+  hasCharacterSignal: boolean;
+}
+
 const ANALYSIS_W = 64;
 const ANALYSIS_H = 96;
 
+interface SaliencyMaps {
+  objectMap: Float32Array;
+  faceMap: Float32Array;
+  hasCharacterSignal: boolean;
+  subjectCenterX: number;
+  subjectCenterY: number;
+  subjectTopRow: number;
+  subjectBottomRow: number;
+  subjectLeftCol: number;
+  subjectRightCol: number;
+}
+
+function buildPosterSaliencyMaps(
+  rgba: Uint8ClampedArray | Uint8Array,
+  gridW: number,
+  gridH: number
+): SaliencyMaps {
+  const n = gridW * gridH;
+  const Y = new Float32Array(n);
+  const Cb = new Float32Array(n);
+  const Cr = new Float32Array(n);
+
+  for (let i = 0; i < n; i++) {
+    const p = i * 4;
+    const r = rgba[p];
+    const g = rgba[p + 1];
+    const b = rgba[p + 2];
+    Y[i] = 0.299 * r + 0.587 * g + 0.114 * b;
+    Cb[i] = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+    Cr[i] = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+  }
+
+  // Global border background model (outermost 2px frame)
+  let gY = 0;
+  let gCb = 0;
+  let gCr = 0;
+  let gCount = 0;
+  for (let y = 0; y < gridH; y++) {
+    for (let x = 0; x < gridW; x++) {
+      if (y < 2 || y >= gridH - 2 || x < 2 || x >= gridW - 2) {
+        const idx = y * gridW + x;
+        gY += Y[idx];
+        gCb += Cb[idx];
+        gCr += Cr[idx];
+        gCount++;
+      }
+    }
+  }
+  if (gCount > 0) {
+    gY /= gCount;
+    gCb /= gCount;
+    gCr /= gCount;
+  }
+
+  // Row-aware border background (handles sky-to-ground vertical gradients cleanly)
+  const rowBgY = new Float32Array(gridH);
+  const rowBgCb = new Float32Array(gridH);
+  const rowBgCr = new Float32Array(gridH);
+  const edgeCols = Math.min(3, Math.floor(gridW / 8) || 1);
+  for (let y = 0; y < gridH; y++) {
+    let sy = 0;
+    let scb = 0;
+    let scr = 0;
+    let cnt = 0;
+    for (let k = 0; k < edgeCols; k++) {
+      const li = y * gridW + k;
+      const ri = y * gridW + (gridW - 1 - k);
+      sy += Y[li] + Y[ri];
+      scb += Cb[li] + Cb[ri];
+      scr += Cr[li] + Cr[ri];
+      cnt += 2;
+    }
+    rowBgY[y] = (sy / cnt) * 0.6 + gY * 0.4;
+    rowBgCb[y] = (scb / cnt) * 0.6 + gCb * 0.4;
+    rowBgCr[y] = (scr / cnt) * 0.6 + gCr * 0.4;
+  }
+
+  // Compute local structural gradient + foreground color separation + inclusive YCbCr skin map
+  const rawObject = new Float32Array(n);
+  const rawSkin = new Float32Array(n);
+
+  for (let y = 1; y < gridH - 1; y++) {
+    const yNorm = y / gridH;
+    // Suppress tiny billing credits at very bottom (> 91%) and 1px frame margin
+    const billingSuppress = yNorm > 0.91 ? 0.08 : (yNorm > 0.85 ? 0.55 : 1.0);
+    const bgY = rowBgY[y];
+    const bgCb = rowBgCb[y];
+    const bgCr = rowBgCr[y];
+
+    for (let x = 1; x < gridW - 1; x++) {
+      const idx = y * gridW + x;
+      const gx = Math.abs(Y[idx + 1] - Y[idx - 1]);
+      const gy = Math.abs(Y[idx + gridW] - Y[idx - gridW]);
+      const grad = gx + gy;
+
+      // Foreground object distance from background backdrop
+      const dY = Math.abs(Y[idx] - bgY);
+      const dCb = Math.abs(Cb[idx] - bgCb);
+      const dCr = Math.abs(Cr[idx] - bgCr);
+      const bgDist = dY * 0.55 + dCb * 1.45 + dCr * 1.45;
+
+      // Color saturation / chroma energy helps separate foreground subjects from flat gray/dark skies
+      const chroma = Math.hypot(Cb[idx] - 128, Cr[idx] - 128);
+
+      // Gentle interior focus prior (main characters/objects rarely sit strictly in the 4% edge strip)
+      const xNorm = x / gridW;
+      const edgeFade = (xNorm < 0.05 || xNorm > 0.95) ? 0.5 : 1.0;
+
+      // Combine foreground object separation + sharp focal detail (bokeh backgrounds have low grad)
+      const objectSignal = (bgDist * 1.25 + Math.min(grad, 180) * 0.9 + chroma * 0.35) * billingSuppress * edgeFade;
+      rawObject[idx] = objectSignal;
+
+      // Inclusive YCbCr skin-tone cue gated by foreground separation or facial detail
+      // (prevents flat orange sunset/fire backgrounds from triggering false face detections)
+      const yVal = Y[idx];
+      const cbVal = Cb[idx];
+      const crVal = Cr[idx];
+      const inSkinGamut =
+        yVal >= 42 && yVal <= 238 &&
+        cbVal >= 76 && cbVal <= 128 &&
+        crVal >= 132 && crVal <= 176;
+      if (inSkinGamut && yNorm >= 0.04 && yNorm <= 0.84 && (bgDist > 12 || grad > 14)) {
+        // Confidence peaks near canonical human skin chrominance center (Cb~104, Cr~150)
+        const cbScore = Math.max(0, 1 - Math.abs(cbVal - 104) / 28);
+        const crScore = Math.max(0, 1 - Math.abs(crVal - 150) / 26);
+        const facialDetailBoost = grad > 16 ? 1.45 : 1.0;
+        rawSkin[idx] = (0.4 + 0.6 * cbScore * crScore) * facialDetailBoost * edgeFade;
+      }
+    }
+  }
+
+  // 3x3 box smoothing turns pixel hits into coherent object & face regions (suppresses 1px noise)
+  const objectMap = new Float32Array(n);
+  const faceMap = new Float32Array(n);
+  let skinPixelMass = 0;
+
+  for (let y = 1; y < gridH - 1; y++) {
+    for (let x = 1; x < gridW - 1; x++) {
+      let oSum = 0;
+      let sSum = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        const rowOff = (y + dy) * gridW + x;
+        oSum += rawObject[rowOff - 1] + rawObject[rowOff] + rawObject[rowOff + 1];
+        sSum += rawSkin[rowOff - 1] + rawSkin[rowOff] + rawSkin[rowOff + 1];
+      }
+      const idx = y * gridW + x;
+      objectMap[idx] = oSum / 9;
+
+      // Require coherent skin neighborhood (filters isolated warm flecks)
+      const skinAvg = sSum / 9;
+      if (skinAvg > 0.24) {
+        faceMap[idx] = skinAvg * 85;
+        skinPixelMass += skinAvg;
+      }
+    }
+  }
+
+  // If >42% of the entire poster is warm skin-like hue (e.g. sepia/monochrome gold poster),
+  // dampen faceMap so it relies on foreground object structure instead of treating the whole poster as a face
+  const skinCoverage = skinPixelMass / n;
+  const hasCharacterSignal = skinPixelMass >= 10 && skinCoverage <= 0.42;
+  if (!hasCharacterSignal) {
+    faceMap.fill(0);
+  }
+
+  // Locate primary character/object centroid and bounding extent (for headroom & clipping protection)
+  let totalWeight = 0;
+  let weightedX = 0;
+  let weightedY = 0;
+  let maxCombined = 0;
+  const combined = new Float32Array(n);
+
+  for (let i = 0; i < n; i++) {
+    const val = objectMap[i] + faceMap[i] * 2.4;
+    combined[i] = val;
+    if (val > maxCombined) maxCombined = val;
+  }
+
+  const threshold = maxCombined * 0.42;
+  let topRow = gridH - 1;
+  let bottomRow = 0;
+  let leftCol = gridW - 1;
+  let rightCol = 0;
+  let hasHotRegion = false;
+
+  for (let y = 1; y < gridH - 1; y++) {
+    for (let x = 1; x < gridW - 1; x++) {
+      const val = combined[y * gridW + x];
+      if (val >= threshold && val > 8) {
+        const w = val - threshold * 0.5;
+        totalWeight += w;
+        weightedX += x * w;
+        weightedY += y * w;
+        if (y < topRow) topRow = y;
+        if (y > bottomRow) bottomRow = y;
+        if (x < leftCol) leftCol = x;
+        if (x > rightCol) rightCol = x;
+        hasHotRegion = true;
+      }
+    }
+  }
+
+  const subjectCenterX = totalWeight > 0 ? (weightedX / totalWeight) / gridW : 0.5;
+  const subjectCenterY = totalWeight > 0 ? (weightedY / totalWeight) / gridH : 0.36;
+
+  return {
+    objectMap,
+    faceMap,
+    hasCharacterSignal,
+    subjectCenterX,
+    subjectCenterY,
+    subjectTopRow: hasHotRegion ? topRow : Math.round(gridH * 0.12),
+    subjectBottomRow: hasHotRegion ? bottomRow : Math.round(gridH * 0.72),
+    subjectLeftCol: hasHotRegion ? leftCol : Math.round(gridW * 0.15),
+    subjectRightCol: hasHotRegion ? rightCol : Math.round(gridW * 0.85),
+  };
+}
+
 /**
- * Computes a pure 1:1 full-bleed square crop for a circular CD with zero blurring,
- * zero side padding, and zero aspect distortion.
- * - Portrait posters: preserves 100% original left-to-right width (sx = 0, sWidth = sw, sHeight = sw)
- *   and anchors vertically on the movie title logo and lead character faces.
- * - Landscape posters: takes a 1:1 square (sWidth = sh, sHeight = sh) centered on the main subject.
+ * Automatically analyzes a movie poster to detect characters (faces/heads) and main foreground
+ * objects, returning a pure 1:1 full-bleed circular crop with zero blur or side padding.
  */
-export function computeSmartPosterCropRect(
+export function analyzePosterSubject(
   sw: number,
   sh: number,
   rgba?: Uint8ClampedArray | Uint8Array | null,
   gridW = ANALYSIS_W,
   gridH = ANALYSIS_H
-): SmartPosterCropRect {
+): PosterAnalysisResult {
   if (sw <= 0 || sh <= 0) {
-    return { sx: 0, sy: 0, sWidth: Math.max(1, sw), sHeight: Math.max(1, sh) };
+    return {
+      rect: { sx: 0, sy: 0, sWidth: Math.max(1, sw), sHeight: Math.max(1, sh) },
+      subjectCenterX: 0.5,
+      subjectCenterY: 0.5,
+      hasCharacterSignal: false,
+    };
   }
 
-  // Portrait movie poster (standard 2:3 theatrical aspect): full width x full width (1:1 square)
+  // Already square
+  if (sw === sh) {
+    return {
+      rect: { sx: 0, sy: 0, sWidth: sw, sHeight: sh },
+      subjectCenterX: 0.5,
+      subjectCenterY: 0.5,
+      hasCharacterSignal: false,
+    };
+  }
+
+  // Portrait movie poster (2:3): full width x full width (1:1 square), sliding vertically
   if (sh > sw) {
     const cropSize = sw;
     const maxSy = Math.max(0, sh - cropSize);
     if (maxSy === 0) {
-      return { sx: 0, sy: 0, sWidth: sw, sHeight: sh };
-    }
-
-    // Upper-biased fallback (~26% down) keeps faces & upper/mid titles intact when pixels cannot be read
-    if (!rgba || rgba.length < gridW * gridH * 4) {
       return {
-        sx: 0,
-        sy: Math.round(maxSy * 0.26),
-        sWidth: cropSize,
-        sHeight: cropSize,
+        rect: { sx: 0, sy: 0, sWidth: sw, sHeight: sh },
+        subjectCenterX: 0.5,
+        subjectCenterY: 0.5,
+        hasCharacterSignal: false,
       };
     }
 
-    const rowEnergy = new Float64Array(gridH);
-    const luma = new Float64Array(gridW * gridH);
-
-    for (let y = 0; y < gridH; y++) {
-      for (let x = 0; x < gridW; x++) {
-        const idx = (y * gridW + x) * 4;
-        luma[y * gridW + x] = 0.299 * rgba[idx] + 0.587 * rgba[idx + 1] + 0.114 * rgba[idx + 2];
-      }
+    // Upper-biased fallback (~20% down) protects character heads when CORS prevents pixel readback
+    if (!rgba || rgba.length < gridW * gridH * 4) {
+      return {
+        rect: { sx: 0, sy: Math.round(maxSy * 0.2), sWidth: cropSize, sHeight: cropSize },
+        subjectCenterX: 0.5,
+        subjectCenterY: 0.34,
+        hasCharacterSignal: false,
+      };
     }
 
-    for (let y = 1; y < gridH - 1; y++) {
-      const yNorm = y / gridH;
-      // Ignore bottom billing credits (> 93%) and extreme top edge (< 2%)
-      if (yNorm < 0.02 || yNorm > 0.93) {
-        rowEnergy[y] = 0.05;
-        continue;
-      }
-
-      let edgeSum = 0;
-      let skinSum = 0;
-      let peakContrast = 0;
-
-      for (let x = 2; x < gridW - 2; x++) {
-        const idx = y * gridW + x;
-        const gx = Math.abs(luma[idx + 1] - luma[idx - 1]);
-        const gy = Math.abs(luma[idx + gridW] - luma[idx - gridW]);
-        const grad = gx + gy;
-
-        const xNorm = x / gridW;
-        const horizWeight = xNorm >= 0.10 && xNorm <= 0.90 ? 1.22 : 0.70;
-        edgeSum += grad * horizWeight;
-        if (grad > peakContrast) peakContrast = grad;
-
-        // Warm portrait skin-tone cue in the upper/mid character region
-        if (yNorm >= 0.08 && yNorm <= 0.65 && xNorm >= 0.14 && xNorm <= 0.86) {
-          const p = idx * 4;
-          const r = rgba[p];
-          const g = rgba[p + 1];
-          const b = rgba[p + 2];
-          if (r > 75 && g > 40 && b > 25 && r > g && g > b && (r - g) > 10 && (r - b) > 22) {
-            skinSum += 18;
-          }
-        }
-      }
-
-      // Movie title logos sit primarily in upper (4%-32%) or lower (62%-92%) zones
-      const isTitleZone = (yNorm >= 0.04 && yNorm <= 0.32) || (yNorm >= 0.62 && yNorm <= 0.92);
-      const titleBoost = isTitleZone ? 1.5 : 1.0;
-      rowEnergy[y] = (edgeSum * titleBoost) + skinSum + (peakContrast > 92 ? peakContrast * 1.4 : 0);
-    }
-
+    const maps = buildPosterSaliencyMaps(rgba, gridW, gridH);
     const winRows = Math.max(1, Math.min(gridH, Math.round((cropSize / sh) * gridH)));
     const maxStartRow = Math.max(0, gridH - winRows);
 
-    let bestStartRow = Math.round(maxStartRow * 0.26);
+    // Precompute circular disc & center-spindle weight masks for the winRows x gridW candidate window
+    const objMask = new Float32Array(winRows * gridW);
+    const faceMask = new Float32Array(winRows * gridW);
+
+    for (let oy = 0; oy < winRows; oy++) {
+      const ny = ((oy + 0.5) / winRows) * 2 - 1;
+      for (let x = 0; x < gridW; x++) {
+        const nx = ((x + 0.5) / gridW) * 2 - 1;
+        const r2 = nx * nx + ny * ny;
+        const mi = oy * gridW + x;
+
+        if (r2 > 0.96) {
+          // Outside the visible CD circle
+          objMask[mi] = 0;
+          faceMask[mi] = 0;
+          continue;
+        }
+
+        // Smooth inner-rim breathing room so characters/objects aren't jammed against the disc edge
+        const rimWeight = r2 > 0.78 ? Math.max(0.25, (0.96 - r2) / 0.18) : 1.0;
+
+        // Avoid piercing the character's face/eyes with the physical CD center spindle hole (r <= 0.17)
+        const inSpindle = r2 <= 0.032;
+        const objSpindle = inSpindle ? 0.55 : 1.0;
+        const faceSpindle = inSpindle ? 0.08 : 1.0;
+
+        // Golden portrait zone inside a circular disc: upper-middle where faces look most balanced
+        const portraitComfort = ny >= -0.62 && ny <= 0.42 ? 1.12 : 1.0;
+
+        objMask[mi] = rimWeight * objSpindle;
+        faceMask[mi] = rimWeight * faceSpindle * portraitComfort;
+      }
+    }
+
+    // Reserve ~4% headroom above the top-most detected character/object row so heads aren't sliced
+    const safeHeadTop = Math.max(0, maps.subjectTopRow - Math.round(gridH * 0.04));
+
+    let bestStartRow = Math.round(maxStartRow * 0.2);
     let bestScore = -Infinity;
 
     for (let start = 0; start <= maxStartRow; start++) {
       let score = 0;
-      for (let offset = 0; offset < winRows; offset++) {
-        const y = start + offset;
-        const relPos = offset / winRows;
+      let capturedFace = 0;
+      let cutTopEnergy = 0;
+      let cutBottomEnergy = 0;
 
-        // Keep high-contrast title typography clear of the central CD spindle hole (43%-57%)
-        const spindleFactor = relPos >= 0.43 && relPos <= 0.57 ? 0.76 : 1.0;
-
-        // Account for circular chord narrowing at the very top/bottom 6% of the disc
-        const edgeDist = Math.min(relPos, 1 - relPos);
-        const rimFactor = edgeDist < 0.06 ? 0.84 : 1.0;
-
-        score += rowEnergy[y] * spindleFactor * rimFactor;
+      for (let oy = 0; oy < winRows; oy++) {
+        const y = start + oy;
+        const rowBase = y * gridW;
+        const maskBase = oy * gridW;
+        for (let x = 1; x < gridW - 1; x++) {
+          const oi = rowBase + x;
+          const mi = maskBase + x;
+          const om = objMask[mi];
+          if (om === 0) continue;
+          const fScore = maps.faceMap[oi] * faceMask[mi];
+          score += maps.objectMap[oi] * om + fScore * 2.6;
+          capturedFace += fScore;
+        }
       }
 
-      // Penalize slicing directly across high-contrast title lettering at top or bottom crop edge
-      const topBoundaryPenalty = start > 0 ? (rowEnergy[start] + rowEnergy[start - 1]) * 1.35 : 0;
-      const bottomIdx = start + winRows - 1;
-      const bottomBoundaryPenalty =
-        bottomIdx < gridH - 1 ? (rowEnergy[bottomIdx] + rowEnergy[bottomIdx + 1]) * 1.35 : 0;
+      // Strongly penalize slicing off any detected character/object ABOVE the crop top edge
+      if (start > 0) {
+        for (let y = 0; y < start; y++) {
+          const rowBase = y * gridW;
+          for (let x = 2; x < gridW - 2; x++) {
+            cutTopEnergy += maps.faceMap[rowBase + x] * 3.8 + maps.objectMap[rowBase + x] * 0.65;
+          }
+        }
+      }
 
-      // Gentle upper-middle prior on ties
-      const centerNorm = maxStartRow > 0 ? start / maxStartRow : 0.26;
-      const gentlePrior = -Math.abs(centerNorm - 0.28) * 35;
+      // Penalize slicing through salient subject rows right across the bottom boundary
+      const bottomEnd = start + winRows;
+      if (bottomEnd < gridH) {
+        const bandEnd = Math.min(gridH, bottomEnd + 3);
+        for (let y = bottomEnd; y < bandEnd; y++) {
+          const rowBase = y * gridW;
+          for (let x = 2; x < gridW - 2; x++) {
+            cutBottomEnergy += maps.faceMap[rowBase + x] * 2.2 + maps.objectMap[rowBase + x] * 0.35;
+          }
+        }
+      }
 
-      const total = score - topBoundaryPenalty - bottomBoundaryPenalty + gentlePrior;
+      // Extra headroom penalty if crop cuts below the detected subject's top head row
+      const headCutPenalty = start > safeHeadTop ? (start - safeHeadTop) * 260 : 0;
+
+      // Gentle upper-portrait tie-breaker when top and bottom have equal energy
+      const startNorm = maxStartRow > 0 ? start / maxStartRow : 0.2;
+      const gentlePrior = -Math.abs(startNorm - 0.22) * 35;
+
+      const total = score + capturedFace * 0.2 - cutTopEnergy - cutBottomEnergy - headCutPenalty + gentlePrior;
       if (total > bestScore) {
         bestScore = total;
         bestStartRow = start;
@@ -136,80 +389,98 @@ export function computeSmartPosterCropRect(
 
     const sy = Math.max(0, Math.min(maxSy, Math.round((bestStartRow / gridH) * sh)));
     return {
-      sx: 0,
-      sy,
-      sWidth: cropSize,
-      sHeight: cropSize,
+      rect: { sx: 0, sy, sWidth: cropSize, sHeight: cropSize },
+      subjectCenterX: maps.subjectCenterX,
+      subjectCenterY: maps.subjectCenterY,
+      hasCharacterSignal: maps.hasCharacterSignal,
     };
   }
 
-  // Landscape poster/banner: full height x full height (1:1 square) anchored on primary subject
-  if (sw > sh) {
-    const cropSize = sh;
-    const maxSx = Math.max(0, sw - cropSize);
-    if (!rgba || rgba.length < gridW * gridH * 4 || maxSx === 0) {
-      return {
-        sx: Math.floor(maxSx / 2),
-        sy: 0,
-        sWidth: cropSize,
-        sHeight: cropSize,
-      };
-    }
-
-    const colEnergy = new Float64Array(gridW);
-    for (let x = 1; x < gridW - 1; x++) {
-      let sum = 0;
-      for (let y = 2; y < gridH - 2; y++) {
-        const idx = (y * gridW + x) * 4;
-        const left = (y * gridW + (x - 1)) * 4;
-        const right = (y * gridW + (x + 1)) * 4;
-        const lumL = 0.299 * rgba[left] + 0.587 * rgba[left + 1] + 0.114 * rgba[left + 2];
-        const lumR = 0.299 * rgba[right] + 0.587 * rgba[right + 1] + 0.114 * rgba[right + 2];
-        sum += Math.abs(lumR - lumL);
-        if (rgba[idx] > 75 && rgba[idx] > rgba[idx + 1] && rgba[idx + 1] > rgba[idx + 2]) {
-          sum += 12;
-        }
-      }
-      colEnergy[x] = sum;
-    }
-
-    const winCols = Math.max(1, Math.min(gridW, Math.round((cropSize / sw) * gridW)));
-    const maxStartCol = Math.max(0, gridW - winCols);
-    let bestStartCol = Math.floor(maxStartCol / 2);
-    let bestScore = -Infinity;
-
-    for (let start = 0; start <= maxStartCol; start++) {
-      let score = 0;
-      for (let offset = 0; offset < winCols; offset++) {
-        score += colEnergy[start + offset];
-      }
-      if (score > bestScore) {
-        bestScore = score;
-        bestStartCol = start;
-      }
-    }
-
-    const sx = Math.max(0, Math.min(maxSx, Math.round((bestStartCol / gridW) * sw)));
+  // Landscape poster/banner (sw > sh): full height x full height (1:1 square), sliding horizontally
+  const cropSize = sh;
+  const maxSx = Math.max(0, sw - cropSize);
+  if (!rgba || rgba.length < gridW * gridH * 4 || maxSx === 0) {
     return {
-      sx,
-      sy: 0,
-      sWidth: cropSize,
-      sHeight: cropSize,
+      rect: { sx: Math.floor(maxSx / 2), sy: 0, sWidth: cropSize, sHeight: cropSize },
+      subjectCenterX: 0.5,
+      subjectCenterY: 0.5,
+      hasCharacterSignal: false,
     };
   }
 
-  // Already square
+  const maps = buildPosterSaliencyMaps(rgba, gridW, gridH);
+  const winCols = Math.max(1, Math.min(gridW, Math.round((cropSize / sw) * gridW)));
+  const maxStartCol = Math.max(0, gridW - winCols);
+
+  const objMask = new Float32Array(gridH * winCols);
+  const faceMask = new Float32Array(gridH * winCols);
+
+  for (let y = 0; y < gridH; y++) {
+    const ny = ((y + 0.5) / gridH) * 2 - 1;
+    for (let ox = 0; ox < winCols; ox++) {
+      const nx = ((ox + 0.5) / winCols) * 2 - 1;
+      const r2 = nx * nx + ny * ny;
+      const mi = y * winCols + ox;
+      if (r2 > 0.96) {
+        objMask[mi] = 0;
+        faceMask[mi] = 0;
+        continue;
+      }
+      const rimWeight = r2 > 0.78 ? Math.max(0.25, (0.96 - r2) / 0.18) : 1.0;
+      const inSpindle = r2 <= 0.032;
+      objMask[mi] = rimWeight * (inSpindle ? 0.55 : 1.0);
+      faceMask[mi] = rimWeight * (inSpindle ? 0.08 : 1.0);
+    }
+  }
+
+  let bestStartCol = Math.floor(maxStartCol / 2);
+  let bestScore = -Infinity;
+
+  for (let start = 0; start <= maxStartCol; start++) {
+    let score = 0;
+    for (let y = 1; y < gridH - 1; y++) {
+      const rowBase = y * gridW;
+      const maskBase = y * winCols;
+      for (let ox = 0; ox < winCols; ox++) {
+        const oi = rowBase + start + ox;
+        const mi = maskBase + ox;
+        const om = objMask[mi];
+        if (om === 0) continue;
+        score += maps.objectMap[oi] * om + maps.faceMap[oi] * faceMask[mi] * 2.6;
+      }
+    }
+
+    const startNorm = maxStartCol > 0 ? start / maxStartCol : 0.5;
+    const gentlePrior = -Math.abs(startNorm - 0.5) * 20;
+    const total = score + gentlePrior;
+    if (total > bestScore) {
+      bestScore = total;
+      bestStartCol = start;
+    }
+  }
+
+  const sx = Math.max(0, Math.min(maxSx, Math.round((bestStartCol / gridW) * sw)));
   return {
-    sx: 0,
-    sy: 0,
-    sWidth: sw,
-    sHeight: sh,
+    rect: { sx, sy: 0, sWidth: cropSize, sHeight: cropSize },
+    subjectCenterX: maps.subjectCenterX,
+    subjectCenterY: maps.subjectCenterY,
+    hasCharacterSignal: maps.hasCharacterSignal,
   };
+}
+
+export function computeSmartPosterCropRect(
+  sw: number,
+  sh: number,
+  rgba?: Uint8ClampedArray | Uint8Array | null,
+  gridW = ANALYSIS_W,
+  gridH = ANALYSIS_H
+): SmartPosterCropRect {
+  return analyzePosterSubject(sw, sh, rgba, gridW, gridH).rect;
 }
 
 /**
  * Renders the crisp, unaltered original movie poster full-bleed onto a square texture canvas
- * for circular CD geometry (zero side blur, zero padding, zero stretching).
+ * for circular CD geometry, centered cleanly on detected characters and foreground objects.
  */
 export function cropPosterToSquareCanvas(
   img: HTMLImageElement,
