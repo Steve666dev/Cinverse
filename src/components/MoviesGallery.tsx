@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
+import { cropPosterToSquareCanvas } from '../utils/posterCrop';
 import gsap from 'gsap';
 import './MoviesGallery.css';
 import type { A24Film } from '../data/a24Films';
@@ -88,31 +89,6 @@ function resolveOriginalPosterUrl(film: A24Film): string {
   return '';
 }
 
-function cropPosterToSquareCanvas(
-  img: HTMLImageElement,
-  maxSize: number
-): HTMLCanvasElement | HTMLImageElement {
-  const sw = img.naturalWidth || img.width;
-  const sh = img.naturalHeight || img.height;
-  if (!sw || !sh) return img;
-  const cropSize = Math.min(sw, sh);
-  const outSize = Math.max(256, Math.min(maxSize, cropSize));
-  const sx = Math.floor((sw - cropSize) / 2);
-  const sy = Math.floor((sh - cropSize) / 2);
-  try {
-    const canvas = document.createElement('canvas');
-    canvas.width = outSize;
-    canvas.height = outSize;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return img;
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(img, sx, sy, cropSize, cropSize, 0, 0, outSize, outSize);
-    return canvas;
-  } catch {
-    return img;
-  }
-}
 
 type DiscTextureBundle = {
   frontTexture: THREE.Texture;
