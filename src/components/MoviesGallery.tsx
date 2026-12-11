@@ -68,7 +68,10 @@ function resolvePosterUrl(film: A24Film): string {
   const raw = (film.posterUrl || film.discArtUrl || '').trim();
   if (!raw) return '';
   if (raw.includes('image.tmdb.org/t/p/')) {
-    return raw.replace(/\/t\/p\/(w\d+|original)\//, '/t/p/w780/');
+    return raw.replace(/\/t\/p\/(w\d+|original)\//, '/t/p/original/');
+  }
+  if (raw.includes('media-amazon.com') && /_S[XY]\d+\./i.test(raw)) {
+    return raw.replace(/_S[XY]\d+\./i, '_SX1200.');
   }
   return raw;
 }
@@ -84,7 +87,7 @@ function loadPosterDiscTextures(
   const rawOriginal = (film.posterUrl || film.discArtUrl || '').trim();
   const artUrl = resolvePosterUrl(film);
   const wsrvFallbackUrl = rawOriginal.includes('image.tmdb.org')
-    ? `https://wsrv.nl/?url=${encodeURIComponent(rawOriginal)}&w=1400&output=webp&q=92`
+    ? `https://wsrv.nl/?url=${encodeURIComponent(rawOriginal)}&w=1600&output=webp&q=95`
     : '';
   const proxyFallbackUrl = rawOriginal.includes('image.tmdb.org')
     ? `/api/poster-proxy?url=${encodeURIComponent(rawOriginal)}`
@@ -153,31 +156,12 @@ function loadPosterDiscTextures(
     backTexture.needsUpdate = true;
   };
 
-  // Progressive sharpness: render w780 immediately, then swap in native TMDB /original/ artwork
-  const upgradeToOriginal = (tex: THREE.Texture) => {
-    if (!rawOriginal.includes('image.tmdb.org/t/p/')) return;
-    const origUrl = rawOriginal.replace(/\/t\/p\/(w\d+|original)\//, '/t/p/original/');
-    if (!origUrl || origUrl === artUrl) return;
-    const hiRes = new Image();
-    hiRes.crossOrigin = 'anonymous';
-    hiRes.decoding = 'async';
-    hiRes.onload = () => {
-      const curW = (tex.image as HTMLImageElement | undefined)?.naturalWidth || 0;
-      if (hiRes.naturalWidth > curW) {
-        tex.image = hiRes;
-        configureTexture(tex, false);
-        applySharedImageToBack(hiRes);
-      }
-    };
-    hiRes.src = origUrl;
-  };
 
   const frontTexture = textureLoader.load(
     artUrl,
     (tex) => {
       configureTexture(tex, false);
       applySharedImageToBack(tex.image as HTMLImageElement | undefined);
-      upgradeToOriginal(tex);
     },
     undefined,
     () => {
