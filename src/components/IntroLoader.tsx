@@ -89,28 +89,6 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
     let tl: gsap.core.Timeline | null = null;
     let isActive = true;
 
-    // Dense from frame 1: pre-rendered placeholder tiles fill the vortex until real posters arrive
-    const placeholders: { sprite: HTMLCanvasElement; aspect: number }[] = Array.from({ length: 8 }, (_, i) => {
-      const pc = document.createElement('canvas');
-      pc.width = 60;
-      pc.height = 90;
-      const px = pc.getContext('2d');
-      if (px) {
-        const g = px.createLinearGradient(0, 0, 60, 90);
-        const l = 14 + (i % 4) * 4;
-        g.addColorStop(0, `hsl(${(i * 47) % 360} 18% ${l + 10}%)`);
-        g.addColorStop(1, `hsl(${(i * 47 + 30) % 360} 22% ${l}%)`);
-        px.fillStyle = g;
-        px.fillRect(0, 0, 60, 90);
-      }
-      return { sprite: pc, aspect: 1.5 };
-    });
-    for (let i = 0; i < particleCount; i++) {
-      const ph = placeholders[i % placeholders.length];
-      particles[i].sprite = ph.sprite;
-      particles[i].aspect = ph.aspect;
-    }
-
     const spritePool: { sprite: HTMLCanvasElement | HTMLImageElement; aspect: number }[] = [];
     const loadedUrls = new Set<string>();
 
