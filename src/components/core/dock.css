@@ -21,8 +21,8 @@
   position: absolute;
   z-index: 0;
   inset: 0;
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   filter: url(#glass-distortion);
   overflow: hidden;
   border-radius: inherit;
@@ -244,8 +244,8 @@
   left: 50%;
   transform: translateX(-50%);
   background: rgba(18, 18, 18, 0.94);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
   border: 1px solid rgba(255, 255, 255, 0.22);
   border-radius: 8px;
   color: #ffffff;
@@ -265,16 +265,16 @@
 @media (pointer: coarse), (max-width: 1024px) {
   .liquidGlass-effect {
     filter: none !important;
-    backdrop-filter: blur(10px) saturate(140%);
-    -webkit-backdrop-filter: blur(10px) saturate(140%);
+    backdrop-filter: blur(8px) saturate(120%);
+    -webkit-backdrop-filter: blur(8px) saturate(120%);
   }
 }
 
 @supports (-webkit-touch-callout: none) {
   .liquidGlass-effect {
     filter: none !important;
-    backdrop-filter: blur(10px) saturate(140%);
-    -webkit-backdrop-filter: blur(10px) saturate(140%);
+    backdrop-filter: blur(8px) saturate(120%);
+    -webkit-backdrop-filter: blur(8px) saturate(120%);
   }
 }
 
@@ -329,8 +329,8 @@
 @media (pointer: coarse), (max-width: 1024px) {
   .liquidGlass-effect {
     filter: none !important;
-    backdrop-filter: blur(10px) saturate(140%);
-    -webkit-backdrop-filter: blur(10px) saturate(140%);
+    backdrop-filter: blur(8px) saturate(120%);
+    -webkit-backdrop-filter: blur(8px) saturate(120%);
   }
   .glow:is(:hover, :focus-within) .glow-container {
     opacity: 0;
@@ -340,7 +340,7 @@
 @supports (-webkit-touch-callout: none) {
   .liquidGlass-effect {
     filter: none !important;
-    backdrop-filter: blur(10px) saturate(140%);
-    -webkit-backdrop-filter: blur(10px) saturate(140%);
+    backdrop-filter: blur(8px) saturate(120%);
+    -webkit-backdrop-filter: blur(8px) saturate(120%);
   }
 }

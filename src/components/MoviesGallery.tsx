@@ -68,10 +68,10 @@ function resolvePosterUrl(film: A24Film): string {
   const raw = (film.posterUrl || film.discArtUrl || '').trim();
   if (!raw) return '';
   if (raw.includes('image.tmdb.org/t/p/')) {
-    return raw.replace(/\/t\/p\/(w\d+|original)\//, '/t/p/original/');
+    return raw.replace(/\/t\/p\/(w\d+|original)\//, '/t/p/w780/');
   }
   if (raw.includes('media-amazon.com') && /_S[XY]\d+\./i.test(raw)) {
-    return raw.replace(/_S[XY]\d+\./i, '_SX1200.');
+    return raw.replace(/_S[XY]\d+\./i, '_SX900.');
   }
   return raw;
 }
@@ -87,7 +87,7 @@ function loadPosterDiscTextures(
   const rawOriginal = (film.posterUrl || film.discArtUrl || '').trim();
   const artUrl = resolvePosterUrl(film);
   const wsrvFallbackUrl = rawOriginal.includes('image.tmdb.org')
-    ? `https://wsrv.nl/?url=${encodeURIComponent(rawOriginal)}&w=1600&output=webp&q=95`
+    ? `https://wsrv.nl/?url=${encodeURIComponent(rawOriginal)}&w=1024&output=webp&q=90`
     : '';
   const proxyFallbackUrl = rawOriginal.includes('image.tmdb.org')
     ? `/api/poster-proxy?url=${encodeURIComponent(rawOriginal)}`
@@ -106,7 +106,7 @@ function loadPosterDiscTextures(
     tex.generateMipmaps = true;
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
-    tex.anisotropy = 16;
+    tex.anisotropy = 8;
     tex.wrapS = THREE.ClampToEdgeWrapping;
     tex.wrapT = THREE.ClampToEdgeWrapping;
 
@@ -913,7 +913,8 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     const cores = typeof navigator !== 'undefined' ? (navigator.hardwareConcurrency || 6) : 6;
     const rawMem = typeof navigator !== 'undefined' ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory : undefined;
     const isLowEnd = cores <= 2 || (typeof rawMem === 'number' && rawMem <= 2);
-    const maxPixelRatio = isLowEnd ? 1.5 : 2.5;
+    const isTouchViewport = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
+    const maxPixelRatio = isLowEnd ? 1.25 : (isTouchViewport ? 1.75 : 2);
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
@@ -960,7 +961,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
 
     // 4. Shared Geometries & Textures (Optimized geometry complexity & StandardMaterial for smooth GPU performance)
     const vinylTexture = createVinylTexture();
-    const vinylGeo = new THREE.CylinderGeometry(1.18, 1.18, 0.014, 72);
+    const vinylGeo = new THREE.CylinderGeometry(1.18, 1.18, 0.014, 64);
     const vinylMat = new THREE.MeshStandardMaterial({
       color: 0x0c0e11,
       roughness: 0.35,
@@ -969,7 +970,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       side: THREE.FrontSide
     });
 
-    const labelGeo = new THREE.CircleGeometry(1.15, 72);
+    const labelGeo = new THREE.CircleGeometry(1.15, 64);
     const spindleGeo = new THREE.RingGeometry(0.09, 0.18, 48);
     const spindleMat = new THREE.MeshStandardMaterial({
       color: 0xe0e6ed,
@@ -1022,20 +1023,35 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
           side: THREE.FrontSide
         });
 
-        const { frontTexture, backTexture } = loadPosterDiscTextures(textureLoader, localTextureCache, film, () => {
+        const attachDiscTextures = () => {
+          if (discGroup.userData.texturesLoaded) return;
+          discGroup.userData.texturesLoaded = true;
+          const { frontTexture, backTexture } = loadPosterDiscTextures(textureLoader, localTextureCache, film, () => {
+            frontMat.needsUpdate = true;
+            backMat.needsUpdate = true;
+            wakeRef.current();
+            if (index === 0) {
+              layoutAndRenderRef.current();
+              onHeroReadyRef.current?.();
+            }
+          });
+          frontMat.map = frontTexture;
+          backMat.map = backTexture;
           frontMat.needsUpdate = true;
           backMat.needsUpdate = true;
-          layoutAndRenderRef.current();
-          wakeRef.current();
-          if (index === 0) {
-            onHeroReadyRef.current?.();
-          }
-        });
+        };
+        discGroup.userData.ensureTextures = attachDiscTextures;
 
-        frontMat.map = frontTexture;
-        backMat.map = backTexture;
-        frontMat.needsUpdate = true;
-        backMat.needsUpdate = true;
+        if (index < 4) {
+          attachDiscTextures();
+        } else {
+          const delayMs = 350 + Math.floor((index - 4) / 2) * 220;
+          window.setTimeout(() => {
+            if (discsRef.current.includes(discGroup)) {
+              attachDiscTextures();
+            }
+          }, delayMs);
+        }
 
         discGroup.userData.frontMat = frontMat;
         discGroup.userData.backMat = backMat;
@@ -1171,6 +1187,9 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         dg.scale.set(baseScale, baseScale, baseScale);
 
         dg.visible = absDiff < 3.6;
+        if (absDiff < 3.6 && !dg.userData?.texturesLoaded && typeof dg.userData?.ensureTextures === 'function') {
+          dg.userData.ensureTextures();
+        }
       });
     };
 
@@ -1200,7 +1219,6 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       }
 
       if (document.body.style.overflow === 'hidden') {
-        reqId = requestAnimationFrame(animate);
         return;
       }
 

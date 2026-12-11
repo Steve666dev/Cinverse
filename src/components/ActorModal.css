@@ -4,7 +4,7 @@
   inset: 0;
   z-index: 99998;
   background: rgba(8, 8, 8, 0.88);
-  backdrop-filter: blur(16px);
+  backdrop-filter: none;
   display: flex;
   align-items: center;
   justify-content: center;
