@@ -76,18 +76,63 @@ function resolvePosterUrl(film: A24Film): string {
   return raw;
 }
 
-// Load the movie poster artwork directly onto high-resolution Three.js textures
-// Auto-aligns aspect ratio so 2:3 vertical posters are never stretched or distorted!
+function resolveOriginalPosterUrl(film: A24Film): string {
+  const raw = (film.posterUrl || film.discArtUrl || '').trim();
+  if (!raw) return '';
+  if (raw.includes('image.tmdb.org/t/p/')) {
+    return raw.replace(/\/t\/p\/(w\d+|original)\//, '/t/p/original/');
+  }
+  if (raw.includes('media-amazon.com') && /_S[XY]\d+\./i.test(raw)) {
+    return raw.replace(/_S[XY]\d+\./i, '_SX1600.');
+  }
+  return '';
+}
+
+function cropPosterToSquareCanvas(
+  img: HTMLImageElement,
+  maxSize: number
+): HTMLCanvasElement | HTMLImageElement {
+  const sw = img.naturalWidth || img.width;
+  const sh = img.naturalHeight || img.height;
+  if (!sw || !sh) return img;
+  const cropSize = Math.min(sw, sh);
+  const outSize = Math.max(256, Math.min(maxSize, cropSize));
+  const sx = Math.floor((sw - cropSize) / 2);
+  const sy = Math.floor((sh - cropSize) / 2);
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = outSize;
+    canvas.height = outSize;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return img;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, sx, sy, cropSize, cropSize, 0, 0, outSize, outSize);
+    return canvas;
+  } catch {
+    return img;
+  }
+}
+
+type DiscTextureBundle = {
+  frontTexture: THREE.Texture;
+  backTexture: THREE.Texture;
+  applyImageSource: (img: HTMLImageElement, targetSize: number) => void;
+};
+
+// Load movie poster artwork onto high-resolution, aspect-locked Three.js textures
 function loadPosterDiscTextures(
   textureLoader: THREE.TextureLoader,
-  textureCache: Map<string, { frontTexture: THREE.Texture; backTexture: THREE.Texture }>,
+  textureCache: Map<string, DiscTextureBundle>,
   film: A24Film,
+  maxAnisotropy: number,
+  initialSquareSize: number,
   onLoaded?: () => void
-): { frontTexture: THREE.Texture; backTexture: THREE.Texture } {
+): DiscTextureBundle {
   const rawOriginal = (film.posterUrl || film.discArtUrl || '').trim();
   const artUrl = resolvePosterUrl(film);
   const wsrvFallbackUrl = rawOriginal.includes('image.tmdb.org')
-    ? `https://wsrv.nl/?url=${encodeURIComponent(rawOriginal)}&w=1024&output=webp&q=90`
+    ? `https://wsrv.nl/?url=${encodeURIComponent(rawOriginal)}&w=1280&output=webp&q=92`
     : '';
   const proxyFallbackUrl = rawOriginal.includes('image.tmdb.org')
     ? `/api/poster-proxy?url=${encodeURIComponent(rawOriginal)}`
@@ -106,17 +151,16 @@ function loadPosterDiscTextures(
     tex.generateMipmaps = true;
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.magFilter = THREE.LinearFilter;
-    tex.anisotropy = 8;
+    tex.anisotropy = maxAnisotropy;
     tex.wrapS = THREE.ClampToEdgeWrapping;
     tex.wrapT = THREE.ClampToEdgeWrapping;
 
-    const img = tex.image as HTMLImageElement | undefined;
-    if (img && (img.naturalWidth || img.width)) {
-      const w = img.naturalWidth || img.width;
-      const h = img.naturalHeight || img.height;
-      const aspect = w / h; // e.g. ~0.667 for 2:3 vertical poster
+    const source = tex.image as { naturalWidth?: number; naturalHeight?: number; width?: number; height?: number } | undefined;
+    if (source && (source.naturalWidth || source.width)) {
+      const w = source.naturalWidth || source.width || 1;
+      const h = source.naturalHeight || source.height || 1;
+      const aspect = w / h;
       if (aspect < 0.98) {
-        // Vertical portrait poster: crop top and bottom slightly to preserve perfect 1:1 circular aspect ratio
         if (isBack) {
           tex.repeat.set(-1, aspect);
           tex.offset.set(1, (1 - aspect) / 2);
@@ -125,7 +169,6 @@ function loadPosterDiscTextures(
           tex.offset.set(0, (1 - aspect) / 2);
         }
       } else if (aspect > 1.02) {
-        // Landscape banner: crop sides to center square
         if (isBack) {
           tex.repeat.set(-1 / aspect, 1);
           tex.offset.set(1 - (1 - 1 / aspect) / 2, 0);
@@ -143,25 +186,30 @@ function loadPosterDiscTextures(
         }
       }
       tex.needsUpdate = true;
-      if (onLoaded) onLoaded();
     }
   };
 
+  const frontTexture = new THREE.Texture();
   const backTexture = new THREE.Texture();
 
-  const applySharedImageToBack = (img: HTMLImageElement | undefined) => {
-    if (!img) return;
-    backTexture.image = img;
+  const applyImageSource = (img: HTMLImageElement, targetSize: number) => {
+    const cropped = cropPosterToSquareCanvas(img, targetSize);
+    frontTexture.image = cropped;
+    backTexture.image = cropped;
+    configureTexture(frontTexture, false);
     configureTexture(backTexture, true);
-    backTexture.needsUpdate = true;
+    if (onLoaded) onLoaded();
   };
 
-
-  const frontTexture = textureLoader.load(
+  textureLoader.load(
     artUrl,
     (tex) => {
-      configureTexture(tex, false);
-      applySharedImageToBack(tex.image as HTMLImageElement | undefined);
+      const img = tex.image as HTMLImageElement | undefined;
+      if (img) {
+        applyImageSource(img, initialSquareSize);
+      } else if (onLoaded) {
+        onLoaded();
+      }
     },
     undefined,
     () => {
@@ -170,11 +218,9 @@ function loadPosterDiscTextures(
           textureLoader.load(
             proxyFallbackUrl,
             (fb2) => {
-              configureTexture(fb2, false);
-              frontTexture.image = fb2.image;
-              frontTexture.needsUpdate = true;
-              applySharedImageToBack(fb2.image as HTMLImageElement | undefined);
-              if (onLoaded) onLoaded();
+              const img = fb2.image as HTMLImageElement | undefined;
+              if (img) applyImageSource(img, initialSquareSize);
+              else if (onLoaded) onLoaded();
             },
             undefined,
             () => {
@@ -190,11 +236,9 @@ function loadPosterDiscTextures(
         textureLoader.load(
           wsrvFallbackUrl,
           (fb1) => {
-            configureTexture(fb1, false);
-            frontTexture.image = fb1.image;
-            frontTexture.needsUpdate = true;
-            applySharedImageToBack(fb1.image as HTMLImageElement | undefined);
-            if (onLoaded) onLoaded();
+            const img = fb1.image as HTMLImageElement | undefined;
+            if (img) applyImageSource(img, initialSquareSize);
+            else if (onLoaded) onLoaded();
           },
           undefined,
           tryProxyFallback
@@ -205,7 +249,7 @@ function loadPosterDiscTextures(
     }
   );
 
-  const pair = { frontTexture, backTexture };
+  const pair: DiscTextureBundle = { frontTexture, backTexture, applyImageSource };
   textureCache.set(artUrl, pair);
   return pair;
 }
@@ -914,7 +958,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     const rawMem = typeof navigator !== 'undefined' ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory : undefined;
     const isLowEnd = cores <= 2 || (typeof rawMem === 'number' && rawMem <= 2);
     const isTouchViewport = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
-    const maxPixelRatio = isLowEnd ? 1.25 : (isTouchViewport ? 1.75 : 2);
+    const maxPixelRatio = isLowEnd ? 1.5 : 2;
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
@@ -981,7 +1025,13 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
 
     // 5. Build 3D Discs
     const textureLoader = new THREE.TextureLoader();
-    const localTextureCache = new Map<string, { frontTexture: THREE.Texture; backTexture: THREE.Texture }>();
+    const maxAnisotropy = Math.min(renderer.capabilities.getMaxAnisotropy() || 8, 16);
+    const hiResCanvasSize = isLowEnd ? 1024 : (isTouchViewport ? 1024 : 1536);
+    const localTextureCache = new Map<string, DiscTextureBundle>();
+    let isEffectDisposed = false;
+    let isUpgradingHiRes = false;
+    let hiResPumpTimer = 0;
+    let scheduleHiResPumpRef: ((delayMs?: number) => void) = () => {};
     const centerHoleGeo = new THREE.CircleGeometry(0.088, 36);
     const centerHoleMat = new THREE.MeshBasicMaterial({ color: 0x050608, side: THREE.FrontSide });
 
@@ -1016,25 +1066,45 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
 
         // Cleanly aligned movie poster CD picture disc texture (FrontSide prevents overdraw & Z-fighting)
         const frontMat = new THREE.MeshBasicMaterial({
-          side: THREE.FrontSide
+          side: THREE.FrontSide,
+          toneMapped: false
         });
 
         const backMat = new THREE.MeshBasicMaterial({
-          side: THREE.FrontSide
+          side: THREE.FrontSide,
+          toneMapped: false
         });
+
+        const hiResUrl = resolveOriginalPosterUrl(film);
+        discGroup.userData.hiResUrl = hiResUrl;
+        discGroup.userData.hiResDone = !hiResUrl;
+        discGroup.userData.hiResFailed = false;
 
         const attachDiscTextures = () => {
           if (discGroup.userData.texturesLoaded) return;
           discGroup.userData.texturesLoaded = true;
-          const { frontTexture, backTexture } = loadPosterDiscTextures(textureLoader, localTextureCache, film, () => {
+          const { frontTexture, backTexture, applyImageSource } = loadPosterDiscTextures(
+            textureLoader,
+            localTextureCache,
+            film,
+            maxAnisotropy,
+            780,
+            () => {
+              frontMat.needsUpdate = true;
+              backMat.needsUpdate = true;
+              wakeRef.current();
+              scheduleHiResPumpRef(120);
+              if (index === 0) {
+                layoutAndRenderRef.current();
+                onHeroReadyRef.current?.();
+              }
+            }
+          );
+          discGroup.userData.applyHiRes = (hiImg: HTMLImageElement) => {
+            applyImageSource(hiImg, hiResCanvasSize);
             frontMat.needsUpdate = true;
             backMat.needsUpdate = true;
-            wakeRef.current();
-            if (index === 0) {
-              layoutAndRenderRef.current();
-              onHeroReadyRef.current?.();
-            }
-          });
+          };
           frontMat.map = frontTexture;
           backMat.map = backTexture;
           frontMat.needsUpdate = true;
@@ -1119,11 +1189,71 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     let isGalleryVisible = true;
     let idleFrames = 0;
 
+    const pumpHiResQueue = () => {
+      hiResPumpTimer = 0;
+      if (isEffectDisposed || isUpgradingHiRes || document.hidden || !isGalleryVisible || document.body.style.overflow === 'hidden') {
+        return;
+      }
+      const centerIdx = targetProgressRef.current;
+      let bestDisc: THREE.Group | null = null;
+      let bestDist = Infinity;
+      for (const dg of discsRef.current) {
+        if (!dg.userData.texturesLoaded || dg.userData.hiResDone || dg.userData.hiResFailed || !dg.userData.hiResUrl) {
+          continue;
+        }
+        const dist = Math.abs((dg.userData.index as number) - centerIdx);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestDisc = dg;
+        }
+      }
+      if (!bestDisc) return;
+
+      const targetDisc = bestDisc;
+      const hiUrl = targetDisc.userData.hiResUrl as string;
+      isUpgradingHiRes = true;
+
+      const hiImg = new Image();
+      hiImg.crossOrigin = 'anonymous';
+      hiImg.decoding = 'async';
+      const applyAndContinue = () => {
+        if (isEffectDisposed) return;
+        if (discsRef.current.includes(targetDisc) && hiImg.naturalWidth > 0) {
+          const applyHiRes = targetDisc.userData.applyHiRes as ((img: HTMLImageElement) => void) | undefined;
+          applyHiRes?.(hiImg);
+          targetDisc.userData.hiResDone = true;
+          wake();
+        }
+        isUpgradingHiRes = false;
+        scheduleHiResPump(140);
+      };
+      hiImg.onload = () => {
+        if (typeof hiImg.decode === 'function') {
+          hiImg.decode().then(applyAndContinue, applyAndContinue);
+        } else {
+          applyAndContinue();
+        }
+      };
+      hiImg.onerror = () => {
+        targetDisc.userData.hiResFailed = true;
+        isUpgradingHiRes = false;
+        scheduleHiResPump(140);
+      };
+      hiImg.src = hiUrl;
+    };
+
+    const scheduleHiResPump = (delayMs = 140) => {
+      if (isEffectDisposed || isUpgradingHiRes || hiResPumpTimer) return;
+      hiResPumpTimer = window.setTimeout(pumpHiResQueue, delayMs);
+    };
+    scheduleHiResPumpRef = scheduleHiResPump;
+
     const wake = () => {
       idleFrames = 0;
       if (!reqId && isGalleryVisible && !document.hidden) {
         reqId = requestAnimationFrame(animate);
       }
+      scheduleHiResPump(160);
     };
     const resetIdle = wake;
     wakeRef.current = wake;
@@ -1687,6 +1817,11 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       if (mouseRafId !== null) cancelAnimationFrame(mouseRafId);
       if (gestureIdleTimer) clearTimeout(gestureIdleTimer);
       if (dragResetTimer) clearTimeout(dragResetTimer);
+      isEffectDisposed = true;
+      if (hiResPumpTimer) {
+        window.clearTimeout(hiResPumpTimer);
+        hiResPumpTimer = 0;
+      }
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('scroll', markBoundsDirty);
       heroContainer.removeEventListener('mousemove', handleMouseMove);
