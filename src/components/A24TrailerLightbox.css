@@ -506,3 +506,28 @@
     display: none;
   }
 }
+
+/* a24-trailer-source-toggle-mobile */
+@media (max-width: 560px) {
+  .a24-trailer-modal-header {
+    position: relative;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+  .a24-trailer-modal-left {
+    flex: 1 1 100%;
+    min-height: 38px;
+    padding-right: 48px;
+  }
+  .a24-trailer-modal-right {
+    width: 100%;
+    justify-content: flex-start;
+    gap: 10px;
+  }
+  .a24-trailer-close-btn {
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
+}

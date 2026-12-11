@@ -4,6 +4,21 @@ import './A24TrailerLightbox.css';
 import type { A24Film } from '../data/a24Films';
 import { fetchTrailerVideoId } from '../data/api';
 import { lockBodyScroll, unlockBodyScroll } from '../utils/scrollLock';
+import {
+  buildImdbTrailerUrl,
+  buildYouTubeEmbedUrl,
+  getPreferredTrailerSource,
+  isYouTubeEmbedOrigin,
+  isYouTubeNetworkBlocked,
+  markYouTubeNetworkBlocked,
+  markYouTubeReachable,
+  parseYouTubePostMessage,
+  probeYouTubeReachable,
+  resetYouTubeNetworkStatus,
+  sendYouTubeListeningHandshake,
+  type TrailerAutoSwitchReason,
+  type TrailerSource,
+} from '../utils/trailerNetwork';
 
 interface A24TrailerLightboxProps {
   film: A24Film | null;
@@ -24,7 +39,13 @@ export const A24TrailerLightbox: React.FC<A24TrailerLightboxProps> = ({ film, is
   const backdropRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const isClosingRef = useRef(false);
+  const ytIframeRef = useRef<HTMLIFrameElement>(null);
   const [resolvedFor, setResolvedFor] = React.useState<{ key: string; videoId: string | null }>({ key: '', videoId: null });
+  const [trailerSource, setTrailerSource] = React.useState<TrailerSource>(() => getPreferredTrailerSource());
+  const [ytEmbedFailed, setYtEmbedFailed] = React.useState<boolean>(false);
+  const [autoSwitchReason, setAutoSwitchReason] = React.useState<TrailerAutoSwitchReason>(() =>
+    isYouTubeNetworkBlocked() ? 'network' : null
+  );
 
   const filmKey = film ? `${film.id}:${film.trailerYoutubeId || film.trailerUrl || ''}` : '';
   const directId = film ? extractYoutubeId(film.trailerYoutubeId || film.trailerUrl) : '';
@@ -118,18 +139,85 @@ export const A24TrailerLightbox: React.FC<A24TrailerLightboxProps> = ({ film, is
     };
   }, [isOpen, handleClose]);
 
+  // Reset source preference when opening a film
+  useEffect(() => {
+    if (!isOpen || !film || !filmKey) return;
+    queueMicrotask(() => {
+      const preferred = getPreferredTrailerSource();
+      setYtEmbedFailed(false);
+      setTrailerSource(preferred);
+      setAutoSwitchReason(preferred === 'imdb' ? 'network' : null);
+    });
+  }, [isOpen, film, filmKey]);
+
+  // Automatic YouTube -> IMDb failover on blocked/restricted networks
+  useEffect(() => {
+    if (!isOpen || !film || trailerSource !== 'youtube' || ytEmbedFailed || !activePlayingId) return;
+    let cancelled = false;
+    let ytConnected = false;
+
+    const switchToImdbForNetwork = () => {
+      if (cancelled || ytConnected) return;
+      ytConnected = true;
+      markYouTubeNetworkBlocked();
+      setAutoSwitchReason('network');
+      setTrailerSource('imdb');
+    };
+
+    if (isYouTubeNetworkBlocked()) {
+      queueMicrotask(switchToImdbForNetwork);
+      return () => { cancelled = true; };
+    }
+
+    probeYouTubeReachable(activePlayingId, 2400).then((ok) => {
+      if (!ok) switchToImdbForNetwork();
+    });
+
+    const nudge1 = window.setTimeout(() => sendYouTubeListeningHandshake(ytIframeRef.current), 600);
+    const nudge2 = window.setTimeout(() => sendYouTubeListeningHandshake(ytIframeRef.current), 1400);
+    const failTimer = window.setTimeout(switchToImdbForNetwork, 4500);
+
+    const handleYouTubeMessage = (event: MessageEvent) => {
+      if (!isYouTubeEmbedOrigin(event.origin)) return;
+      const status = parseYouTubePostMessage(event.data);
+      if (status === 'error') {
+        ytConnected = true;
+        window.clearTimeout(failTimer);
+        setYtEmbedFailed(true);
+        setAutoSwitchReason('restricted');
+        setTrailerSource('imdb');
+        return;
+      }
+      if (status === 'connected') {
+        ytConnected = true;
+        window.clearTimeout(failTimer);
+        markYouTubeReachable();
+        setAutoSwitchReason(null);
+      }
+    };
+    window.addEventListener('message', handleYouTubeMessage);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(nudge1);
+      window.clearTimeout(nudge2);
+      window.clearTimeout(failTimer);
+      window.removeEventListener('message', handleYouTubeMessage);
+    };
+  }, [isOpen, film, trailerSource, ytEmbedFailed, activePlayingId]);
+
   if (!isOpen || !film) return null;
 
   // Real API trailer or YouTube search playback
   const resolvedId = activePlayingId || dynamicVideoId || extractYoutubeId(film.trailerYoutubeId || film.trailerUrl);
+  const cleanImdbId = film.imdbId || (/^tt\d{5,12}$/.test(String(film.id || '').trim()) ? String(film.id).trim() : undefined);
+  const imdbTrailerUrl = buildImdbTrailerUrl(film.title, film.year, cleanImdbId);
+  const effectiveSource: TrailerSource = (!resolvedId || ytEmbedFailed) ? 'imdb' : trailerSource;
   const directYouTubeUrl = resolvedId
     ? `https://www.youtube.com/watch?v=${resolvedId}`
     : `https://www.youtube.com/results?search_query=${encodeURIComponent(`${film.title} ${film.year || ''} official trailer`.trim())}`;
 
-  // Ultra-fast official YouTube embed
-  const embedUrl = resolvedId
-    ? `https://www.youtube.com/embed/${resolvedId}?autoplay=1&playsinline=1&rel=0&modestbranding=1`
-    : '';
+  // Official YouTube embed with JS API handshake enabled for automatic failover
+  const embedUrl = resolvedId ? buildYouTubeEmbedUrl(resolvedId) : '';
 
   return (
     <div
@@ -165,6 +253,51 @@ export const A24TrailerLightbox: React.FC<A24TrailerLightboxProps> = ({ film, is
             )}
 
             <div className="a24-trailer-modal-right">
+              <div style={{ display: 'inline-flex', gap: '4px', background: 'rgba(255,255,255,0.06)', padding: '3px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.12)' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetYouTubeNetworkStatus();
+                    setYtEmbedFailed(false);
+                    setAutoSwitchReason(null);
+                    setTrailerSource('youtube');
+                  }}
+                  disabled={!resolvedId}
+                  style={{
+                    padding: '4px 10px',
+                    borderRadius: '6px',
+                    border: 'none',
+                    cursor: resolvedId ? 'pointer' : 'not-allowed',
+                    fontSize: '0.72rem',
+                    fontWeight: 700,
+                    letterSpacing: '0.04em',
+                    background: effectiveSource === 'youtube' ? '#ff2e54' : 'transparent',
+                    color: effectiveSource === 'youtube' ? '#fff' : (resolvedId ? '#bbb' : '#555')
+                  }}
+                >
+                  YouTube
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAutoSwitchReason(null);
+                    setTrailerSource('imdb');
+                  }}
+                  style={{
+                    padding: '4px 10px',
+                    borderRadius: '6px',
+                    border: 'none',
+                    cursor: 'pointer',
+                    fontSize: '0.72rem',
+                    fontWeight: 700,
+                    letterSpacing: '0.04em',
+                    background: effectiveSource === 'imdb' ? '#f5c518' : 'transparent',
+                    color: effectiveSource === 'imdb' ? '#000' : '#bbb'
+                  }}
+                >
+                  IMDb
+                </button>
+              </div>
               <a
                 href={directYouTubeUrl}
                 target="_blank"
@@ -200,30 +333,77 @@ export const A24TrailerLightbox: React.FC<A24TrailerLightboxProps> = ({ film, is
               </div>
             )}
 
-            {resolvedId ? (
+            {resolvedId && effectiveSource === 'youtube' ? (
               <iframe
+                ref={ytIframeRef}
                 key={resolvedId}
                 src={embedUrl}
                 title={`${film.title} Official Trailer`}
                 referrerPolicy="strict-origin-when-cross-origin"
+                sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox"
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                 allowFullScreen
                 loading="eager"
+                onLoad={(e) => sendYouTubeListeningHandshake(e.currentTarget)}
+                onError={() => {
+                  markYouTubeNetworkBlocked();
+                  setAutoSwitchReason('network');
+                  setTrailerSource('imdb');
+                }}
               />
             ) : !isLoadingDynamic ? (
-              <div className="a24-trailer-loader" style={{ flexDirection: 'column', gap: '16px' }}>
-                <span className="a24-trailer-loader-text" style={{ fontSize: '1rem', color: '#f1f5f9' }}>
-                  Official trailer available directly on YouTube
+              <div
+                className="a24-trailer-loader"
+                style={{
+                  flexDirection: 'column',
+                  gap: '16px',
+                  textAlign: 'center',
+                  padding: '24px',
+                  background: 'radial-gradient(circle at center, rgba(245,197,24,0.12), rgba(8,8,10,0.96))'
+                }}
+              >
+                <span style={{ background: '#f5c518', color: '#000', fontWeight: 800, fontSize: '0.78rem', padding: '4px 10px', borderRadius: '4px', letterSpacing: '0.06em' }}>
+                  IMDb OFFICIAL TRAILERS
                 </span>
-                <a
-                  href={directYouTubeUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="a24-trailer-yt-btn"
-                  style={{ padding: '8px 20px', background: '#ff2e54', color: '#fff', borderRadius: '6px', fontWeight: 600, textDecoration: 'none' }}
-                >
-                  Watch Official Trailer on YouTube ↗
-                </a>
+                <span className="a24-trailer-loader-text" style={{ fontSize: '0.95rem', color: '#e2e8f0', maxWidth: '44ch', textTransform: 'none', letterSpacing: 'normal' }}>
+                  {autoSwitchReason === 'network'
+                    ? `YouTube appears blocked on this network — automatically switched to IMDb for ${film.title}.`
+                    : (ytEmbedFailed || autoSwitchReason === 'restricted')
+                      ? `YouTube playback is restricted for ${film.title}. Automatically switched to IMDb.`
+                      : `Watch the official trailer and clips for ${film.title} directly on IMDb.`}
+                </span>
+                <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', justifyContent: 'center' }}>
+                  <a
+                    href={imdbTrailerUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ padding: '11px 24px', background: '#f5c518', color: '#000', borderRadius: '8px', fontWeight: 800, textDecoration: 'none' }}
+                  >
+                    Play Trailer on IMDb ↗
+                  </a>
+                  {resolvedId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetYouTubeNetworkStatus();
+                        setYtEmbedFailed(false);
+                        setAutoSwitchReason(null);
+                        setTrailerSource('youtube');
+                      }}
+                      style={{ padding: '11px 20px', background: 'rgba(255,46,84,0.18)', color: '#fff', border: '1px solid rgba(255,46,84,0.45)', borderRadius: '8px', fontWeight: 600, cursor: 'pointer' }}
+                    >
+                      Retry YouTube
+                    </button>
+                  )}
+                  <a
+                    href={directYouTubeUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ padding: '11px 22px', background: 'rgba(255,255,255,0.08)', color: '#fff', border: '1px solid rgba(255,255,255,0.18)', borderRadius: '8px', fontWeight: 600, textDecoration: 'none' }}
+                  >
+                    Open on YouTube ↗
+                  </a>
+                </div>
               </div>
             ) : null}
           </div>

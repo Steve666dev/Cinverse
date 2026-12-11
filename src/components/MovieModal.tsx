@@ -10,6 +10,21 @@ import './MovieModal.css';
 import { recordTaste } from '../utils/tasteTracker';
 import { BookmarkIcon } from './BookmarkIcon';
 import { lockBodyScroll, unlockBodyScroll } from '../utils/scrollLock';
+import {
+  buildImdbTrailerUrl,
+  buildYouTubeEmbedUrl,
+  getPreferredTrailerSource,
+  isYouTubeEmbedOrigin,
+  isYouTubeNetworkBlocked,
+  markYouTubeNetworkBlocked,
+  markYouTubeReachable,
+  parseYouTubePostMessage,
+  probeYouTubeReachable,
+  resetYouTubeNetworkStatus,
+  sendYouTubeListeningHandshake,
+  type TrailerAutoSwitchReason,
+  type TrailerSource,
+} from '../utils/trailerNetwork';
 
 interface MovieModalProps {
   movie: Movie | null;
@@ -119,9 +134,12 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
   const [dynamicTrailerId, setDynamicTrailerId] = useState<string | null>(null);
   const [activePlayingTrailerId, setActivePlayingTrailerId] = useState<string | null>(null);
   const [isResolvingTrailer, setIsResolvingTrailer] = useState<boolean>(false);
-  const [trailerSource, setTrailerSource] = useState<'youtube' | 'imdb'>('youtube');
+  const [trailerSource, setTrailerSource] = useState<TrailerSource>(() => getPreferredTrailerSource());
   const [ytEmbedFailed, setYtEmbedFailed] = useState<boolean>(false);
-  const [ytSlowFallback, setYtSlowFallback] = useState<boolean>(false);
+  const [autoSwitchReason, setAutoSwitchReason] = useState<TrailerAutoSwitchReason>(() =>
+    isYouTubeNetworkBlocked() ? 'network' : null
+  );
+  const ytIframeRef = useRef<HTMLIFrameElement>(null);
   const [resolvedState, setResolvedState] = useState<{ key: string; patch: Partial<Movie> } | null>(null);
   const { watchlist, toggleWatch } = useWatchlist();
   const contentRef = useRef<HTMLDivElement>(null);
@@ -186,9 +204,10 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
       setDynamicTrailerId(existingId);
       setActivePlayingTrailerId(null);
       setIsResolvingTrailer(false);
-      setTrailerSource('youtube');
+      const preferred = getPreferredTrailerSource();
+      setTrailerSource(preferred);
       setYtEmbedFailed(false);
-      setYtSlowFallback(false);
+      setAutoSwitchReason(preferred === 'imdb' ? 'network' : null);
     });
 
     const resolveImdbRating = (targetImdbId: string) => {
@@ -298,8 +317,10 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
   }, [modalKey, movieId, movieTmdbId, movieTitle, movieYear, movieImdbId]);
 
   const resolveAndPlayTrailer = (target: Movie) => {
+    const preferred = getPreferredTrailerSource();
     setYtEmbedFailed(false);
-    setTrailerSource('youtube');
+    setTrailerSource(preferred);
+    setAutoSwitchReason(preferred === 'imdb' ? 'network' : null);
     const existingId = dynamicTrailerId || getYouTubeVideoId(target);
     if (existingId) {
       setActivePlayingTrailerId(existingId);
@@ -384,47 +405,61 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [showAgeGate, trailerOpen, movie, onClose]);
 
-  // Real-time YouTube IFrame API error detector + 5.5s handshake watchdog for blocked/slow YouTube networks
+  // Automatic YouTube -> IMDb failover: fast CSP-safe reachability probe + 4.5s iframe handshake watchdog
+  const currentPlayingYtId = activePlayingTrailerId || dynamicTrailerId || (displayMovie ? getYouTubeVideoId(displayMovie) : null);
   useEffect(() => {
-    if (!trailerOpen) return;
+    if (!trailerOpen || trailerSource !== 'youtube' || ytEmbedFailed || !currentPlayingYtId) return;
+    let cancelled = false;
     let ytConnected = false;
-    queueMicrotask(() => setYtSlowFallback(false));
 
-    const slowTimer = window.setTimeout(() => {
-      if (!ytConnected) setYtSlowFallback(true);
-    }, 5500);
+    const switchToImdbForNetwork = () => {
+      if (cancelled || ytConnected) return;
+      ytConnected = true;
+      markYouTubeNetworkBlocked();
+      setAutoSwitchReason('network');
+      setTrailerSource('imdb');
+    };
+
+    if (isYouTubeNetworkBlocked()) {
+      queueMicrotask(switchToImdbForNetwork);
+      return () => { cancelled = true; };
+    }
+
+    probeYouTubeReachable(currentPlayingYtId, 2400).then((ok) => {
+      if (!ok) switchToImdbForNetwork();
+    });
+
+    const nudge1 = window.setTimeout(() => sendYouTubeListeningHandshake(ytIframeRef.current), 600);
+    const nudge2 = window.setTimeout(() => sendYouTubeListeningHandshake(ytIframeRef.current), 1400);
+    const failTimer = window.setTimeout(switchToImdbForNetwork, 4500);
 
     const handleYouTubeMessage = (event: MessageEvent) => {
-      if (event.origin !== 'https://www.youtube.com') return;
-      try {
-        const data = typeof event.data === 'string' ? JSON.parse(event.data) : event.data;
-        if (!data || typeof data !== 'object') return;
-        const isYtError =
-          data.event === 'onError' ||
-          (data.event === 'infoDelivery' && typeof data.info?.errorCode === 'number');
-        if (isYtError) {
-          ytConnected = true;
-          window.clearTimeout(slowTimer);
-          setYtSlowFallback(false);
-          setYtEmbedFailed(true);
-          setTrailerSource('imdb');
-          return;
-        }
-        if (data.event === 'onReady' || data.event === 'initialDelivery' || data.event === 'infoDelivery') {
-          ytConnected = true;
-          window.clearTimeout(slowTimer);
-          setYtSlowFallback(false);
-        }
-      } catch {
-        // Ignore non-JSON iframe messages
+      if (!isYouTubeEmbedOrigin(event.origin)) return;
+      const status = parseYouTubePostMessage(event.data);
+      if (status === 'error') {
+        ytConnected = true;
+        window.clearTimeout(failTimer);
+        setYtEmbedFailed(true);
+        setAutoSwitchReason('restricted');
+        setTrailerSource('imdb');
+        return;
+      }
+      if (status === 'connected') {
+        ytConnected = true;
+        window.clearTimeout(failTimer);
+        markYouTubeReachable();
+        setAutoSwitchReason(null);
       }
     };
     window.addEventListener('message', handleYouTubeMessage);
     return () => {
-      window.clearTimeout(slowTimer);
+      cancelled = true;
+      window.clearTimeout(nudge1);
+      window.clearTimeout(nudge2);
+      window.clearTimeout(failTimer);
       window.removeEventListener('message', handleYouTubeMessage);
     };
-  }, [trailerOpen]);
+  }, [trailerOpen, trailerSource, ytEmbedFailed, currentPlayingYtId]);
 
   if (!displayMovie) return null;
 
@@ -432,18 +467,9 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
   const isSaved = watchlist.has(activeMovie.id);
   const videoId = dynamicTrailerId || getYouTubeVideoId(activeMovie);
   const playingVideoId = activePlayingTrailerId || videoId;
-  const imdbSearchQuery = encodeURIComponent((activeMovie.t + ' ' + (activeMovie.y || '')).trim());
-  const imdbTrailerUrl = activeMovie.imdbId
-    ? 'https://www.imdb.com/title/' + encodeURIComponent(activeMovie.imdbId) + '/videogallery/'
-    : 'https://www.imdb.com/find/?q=' + imdbSearchQuery + '&s=tt';
-  const effectiveSource: 'youtube' | 'imdb' = (!playingVideoId || ytEmbedFailed) ? 'imdb' : trailerSource;
-  const ytOrigin = typeof window !== 'undefined' ? window.location.origin : '';
-  const ytEmbedSrc = playingVideoId
-    ? 'https://www.youtube.com/embed/' +
-      encodeURIComponent(playingVideoId) +
-      '?autoplay=1&playsinline=1&rel=0&modestbranding=1&enablejsapi=1' +
-      (ytOrigin ? '&origin=' + encodeURIComponent(ytOrigin) : '')
-    : '';
+  const imdbTrailerUrl = buildImdbTrailerUrl(activeMovie.t, activeMovie.y, activeMovie.imdbId);
+  const effectiveSource: TrailerSource = (!playingVideoId || ytEmbedFailed) ? 'imdb' : trailerSource;
+  const ytEmbedSrc = playingVideoId ? buildYouTubeEmbedUrl(playingVideoId) : '';
   const directYouTubeUrl = (playingVideoId || videoId)
     ? `https://www.youtube.com/watch?v=${playingVideoId || videoId}`
     : `https://www.youtube.com/results?search_query=${encodeURIComponent(`${activeMovie.t} ${activeMovie.y || ''} official trailer`.trim())}`;
@@ -863,7 +889,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                 <div style={{ display: 'inline-flex', gap: '4px', background: 'rgba(255,255,255,0.06)', padding: '3px', borderRadius: '8px', border: '1px solid rgba(255,255,255,0.12)' }}>
                   <button
                     type="button"
-                    onClick={() => { setYtEmbedFailed(false); setTrailerSource('youtube'); }}
+                    onClick={() => { resetYouTubeNetworkStatus(); setYtEmbedFailed(false); setAutoSwitchReason(null); setTrailerSource('youtube'); }}
                     disabled={!playingVideoId}
                     style={{
                       padding: '4px 10px',
@@ -881,7 +907,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                   </button>
                   <button
                     type="button"
-                    onClick={() => setTrailerSource('imdb')}
+                    onClick={() => { setAutoSwitchReason(null); setTrailerSource('imdb'); }}
                     style={{
                       padding: '4px 10px',
                       borderRadius: '6px',
@@ -934,6 +960,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
 
                             {playingVideoId && effectiveSource === 'youtube' ? (
                 <iframe
+                  ref={ytIframeRef}
                   key={playingVideoId}
                   src={ytEmbedSrc}
                   title={activeMovie.t + ' Official Trailer'}
@@ -942,18 +969,10 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                   allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
                   allowFullScreen
                   loading="eager"
-                  onLoad={(e) => {
-                    try {
-                      e.currentTarget.contentWindow?.postMessage(
-                        JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }),
-                        'https://www.youtube.com'
-                      );
-                    } catch {
-                      // Ignore cross-origin handshake errors
-                    }
-                  }}
+                  onLoad={(e) => sendYouTubeListeningHandshake(e.currentTarget)}
                   onError={() => {
-                    setYtEmbedFailed(true);
+                    markYouTubeNetworkBlocked();
+                    setAutoSwitchReason('network');
                     setTrailerSource('imdb');
                   }}
                 />
@@ -962,10 +981,12 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                   <span style={{ background: '#f5c518', color: '#000', fontWeight: 800, fontSize: '0.78rem', padding: '4px 10px', borderRadius: '4px', letterSpacing: '0.06em' }}>
                     IMDb OFFICIAL TRAILERS
                   </span>
-                  <p style={{ color: '#e2e8f0', fontSize: '1rem', margin: 0, maxWidth: '42ch' }}>
-                    {ytEmbedFailed
-                      ? 'YouTube playback is restricted for ' + activeMovie.t + '. Automatically switched to IMDb.'
-                      : 'Watch the official trailer and clips for ' + activeMovie.t + ' directly on IMDb.'}
+                  <p style={{ color: '#e2e8f0', fontSize: '1rem', margin: 0, maxWidth: '44ch' }}>
+                    {autoSwitchReason === 'network'
+                      ? 'YouTube appears blocked on this network — automatically switched to IMDb for ' + activeMovie.t + '.'
+                      : (ytEmbedFailed || autoSwitchReason === 'restricted')
+                        ? 'YouTube playback is restricted for ' + activeMovie.t + '. Automatically switched to IMDb.'
+                        : 'Watch the official trailer and clips for ' + activeMovie.t + ' directly on IMDb.'}
                   </p>
                   <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', justifyContent: 'center' }}>
                     <a
@@ -976,6 +997,20 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                     >
                       Play Trailer on IMDb ↗
                     </a>
+                    {playingVideoId && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          resetYouTubeNetworkStatus();
+                          setYtEmbedFailed(false);
+                          setAutoSwitchReason(null);
+                          setTrailerSource('youtube');
+                        }}
+                        style={{ padding: '11px 20px', background: 'rgba(255,46,84,0.18)', color: '#fff', border: '1px solid rgba(255,46,84,0.45)', borderRadius: '8px', fontWeight: 600, cursor: 'pointer' }}
+                      >
+                        Retry YouTube
+                      </button>
+                    )}
                     <a
                       href={directYouTubeUrl}
                       target="_blank"
@@ -991,14 +1026,10 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
 
             <div className="trailer-lightbox-footer" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
               <span>Press <kbd>ESC</kbd> or click outside to exit trailer</span>
-              {ytSlowFallback && effectiveSource === 'youtube' && (
-                <button
-                  type="button"
-                  onClick={() => setTrailerSource('imdb')}
-                  style={{ background: '#f5c518', color: '#000', border: 'none', borderRadius: '6px', padding: '4px 10px', fontSize: '0.75rem', fontWeight: 700, cursor: 'pointer' }}
-                >
-                  YouTube slow or blocked? Switch to IMDb ↗
-                </button>
+              {autoSwitchReason === 'network' && effectiveSource === 'imdb' && (
+                <span style={{ color: '#f5c518', fontSize: '0.72rem', fontWeight: 600 }}>
+                  Auto-selected IMDb (YouTube blocked on network)
+                </span>
               )}
             </div>
           </div>
