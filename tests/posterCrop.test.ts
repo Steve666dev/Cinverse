@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { computeCircleSafePlacement, computeSmartPosterCropRect } from '../src/utils/posterCrop';
+import { computeSmartPosterCropRect } from '../src/utils/posterCrop';
 
 function makePosterGrid(
   w: number,
@@ -27,49 +27,42 @@ function makePosterGrid(
   return data;
 }
 
-describe('computeSmartPosterCropRect & computeCircleSafePlacement', () => {
-  it('never cuts left or right on portrait posters and anchors upper title logos', () => {
+describe('computeSmartPosterCropRect (pure 1:1 full-bleed circular crop)', () => {
+  it('uses full poster width (1:1 square) and anchors near the top for upper title posters', () => {
     const grid = makePosterGrid(64, 96, [{ yStart: 6, yEnd: 22 }]);
     const rect = computeSmartPosterCropRect(2000, 3000, grid, 64, 96);
 
     expect(rect.sx).toBe(0);
     expect(rect.sWidth).toBe(2000);
-    expect(rect.sHeight).toBe(2460);
+    expect(rect.sHeight).toBe(2000);
     expect(rect.sy).toBeLessThanOrEqual(187);
     expect(rect.sy + rect.sHeight).toBeGreaterThanOrEqual(687);
   });
 
-  it('shifts downward when the movie title logo sits in the lower third', () => {
-    const grid = makePosterGrid(64, 96, [{ yStart: 74, yEnd: 90 }]);
+  it('shifts downward when the title logo sits in the lower third', () => {
+    const grid = makePosterGrid(64, 96, [{ yStart: 74, yEnd: 88 }]);
     const rect = computeSmartPosterCropRect(2000, 3000, grid, 64, 96);
 
     expect(rect.sx).toBe(0);
     expect(rect.sWidth).toBe(2000);
-    expect(rect.sy).toBeGreaterThan(260);
-    expect(rect.sy + rect.sHeight).toBeGreaterThanOrEqual(2812);
+    expect(rect.sHeight).toBe(2000);
+    expect(rect.sy).toBeGreaterThan(600);
+    expect(rect.sy + rect.sHeight).toBeGreaterThanOrEqual(2750);
   });
 
-  it('never cuts left or right on landscape or square posters', () => {
-    const landscape = computeSmartPosterCropRect(3000, 2000, null);
-    expect(landscape).toEqual({ sx: 0, sy: 0, sWidth: 3000, sHeight: 2000 });
+  it('uses an upper-biased 1:1 fallback when pixel data is unavailable', () => {
+    const rect = computeSmartPosterCropRect(2000, 3000, null);
+    expect(rect).toEqual({ sx: 0, sy: 260, sWidth: 2000, sHeight: 2000 });
+  });
+
+  it('returns an exact 1:1 square for landscape and square artwork', () => {
+    const grid = makePosterGrid(64, 96, [{ yStart: 20, yEnd: 75, xStart: 42, xEnd: 60 }]);
+    const landscape = computeSmartPosterCropRect(3000, 2000, grid, 64, 96);
+    expect(landscape.sWidth).toBe(2000);
+    expect(landscape.sHeight).toBe(2000);
+    expect(landscape.sx).toBeGreaterThan(600);
 
     const square = computeSmartPosterCropRect(1500, 1500, null);
     expect(square).toEqual({ sx: 0, sy: 0, sWidth: 1500, sHeight: 1500 });
-  });
-
-  it('places posters cleanly inside the circular safe zone without stretching', () => {
-    const p = computeCircleSafePlacement(2000, 2460, 1024);
-    // Centered horizontally with safe margin inside the circle chord
-    expect(p.destW).toBeLessThanOrEqual(Math.round(1024 * 0.76));
-    expect(p.destX).toBeGreaterThanOrEqual(120);
-    expect(p.destH).toBeLessThanOrEqual(Math.round(1024 * 0.92));
-    // Strict 1:1 aspect preservation (no stretching)
-    const srcAspect = 2000 / 2460;
-    const dstAspect = p.destW / p.destH;
-    expect(Math.abs(srcAspect - dstAspect)).toBeLessThan(0.01);
-
-    const l = computeCircleSafePlacement(3000, 2000, 1024);
-    expect(l.destW).toBeLessThanOrEqual(Math.round(1024 * 0.88));
-    expect(Math.abs((3000 / 2000) - (l.destW / l.destH))).toBeLessThan(0.01);
   });
 });
