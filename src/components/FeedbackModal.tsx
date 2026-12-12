@@ -14,24 +14,20 @@ interface FeedbackModalProps {
 
 const COMMON_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif';
 
+import { safeLocalStorage } from '../utils/safeStorage';
+
 const FEEDBACK_DRAFT_KEY = 'cineverse_feedback_draft';
 
 function loadFeedbackDraft(): { email: string; subject: string; description: string } {
-  try {
-    // Purge legacy permanent feedback history key if present on returning clients
-    localStorage.removeItem('cineverse_feedback_drafts');
-    const raw = localStorage.getItem(FEEDBACK_DRAFT_KEY);
-    if (!raw) return { email: '', subject: '', description: '' };
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === 'object') {
-      return {
-        email: typeof parsed.email === 'string' ? parsed.email : '',
-        subject: typeof parsed.subject === 'string' ? parsed.subject : '',
-        description: typeof parsed.description === 'string' ? parsed.description : ''
-      };
-    }
-  } catch (err) {
-    console.warn('[FeedbackModal] Could not restore feedback draft:', err);
+  // Purge legacy permanent feedback history key if present on returning clients
+  safeLocalStorage.removeItem('cineverse_feedback_drafts');
+  const parsed = safeLocalStorage.getJson<Record<string, unknown> | null>(FEEDBACK_DRAFT_KEY, null);
+  if (parsed && typeof parsed === 'object') {
+    return {
+      email: typeof parsed.email === 'string' ? parsed.email : '',
+      subject: typeof parsed.subject === 'string' ? parsed.subject : '',
+      description: typeof parsed.description === 'string' ? parsed.description : ''
+    };
   }
   return { email: '', subject: '', description: '' };
 }
@@ -57,14 +53,10 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     if (submitted) return;
-    try {
-      if (!email && !subject && !description) {
-        localStorage.removeItem(FEEDBACK_DRAFT_KEY);
-      } else {
-        localStorage.setItem(FEEDBACK_DRAFT_KEY, JSON.stringify({ email, subject, description }));
-      }
-    } catch (err) {
-      console.warn('[FeedbackModal] Could not save feedback draft:', err);
+    if (!email && !subject && !description) {
+      safeLocalStorage.removeItem(FEEDBACK_DRAFT_KEY);
+    } else {
+      safeLocalStorage.setJson(FEEDBACK_DRAFT_KEY, { email, subject, description });
     }
   }, [email, subject, description, submitted]);
 
@@ -112,11 +104,7 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
       const res = await fetchWithTimeout('/api/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim(), subject: subject.trim(), description: description.trim() }) }, 8000);
       const data = await res.json().catch(() => null);
       if (res.ok && data?.ok === true) {
-        try {
-          localStorage.removeItem(FEEDBACK_DRAFT_KEY);
-        } catch (storageErr) {
-          console.warn('[FeedbackModal] Failed to clear submitted draft:', storageErr);
-        }
+        safeLocalStorage.removeItem(FEEDBACK_DRAFT_KEY);
         triggerSideCannons();
         setSubmitted(true);
       } else {

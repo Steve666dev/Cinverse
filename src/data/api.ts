@@ -1,3 +1,4 @@
+import { safeSessionStorage } from '../utils/safeStorage';
 import { fetchWithTimeout } from '../utils/fetchTimeout';
 import type { Movie, CastMember, ActorDetails, WatchProvider, Review } from '../types';
 import { getIndiaToday } from '../../lib/releaseWindow.js';
@@ -393,22 +394,14 @@ const patchListEntries = (list: Movie[], detail: MovieMetadataPatch): { list: Mo
 };
 
 const patchSessionStorageLists = (detail: MovieMetadataPatch): void => {
-  try {
-    if (typeof sessionStorage === 'undefined') return;
-    for (let i = 0; i < sessionStorage.length; i++) {
-      const k = sessionStorage.key(i);
-      if (!k || !k.endsWith(`_${CACHE_VERSION}`)) continue;
-      const raw = sessionStorage.getItem(k);
-      if (!raw) continue;
-      const parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed) || parsed.length === 0) continue;
-      const { list, changed } = patchListEntries(parsed as Movie[], detail);
-      if (changed) {
-        sessionStorage.setItem(k, JSON.stringify(list));
-      }
+  for (const k of safeSessionStorage.keys()) {
+    if (!k.endsWith(`_${CACHE_VERSION}`)) continue;
+    const parsed = safeSessionStorage.getJson<Movie[] | null>(k, null);
+    if (!Array.isArray(parsed) || parsed.length === 0) continue;
+    const { list, changed } = patchListEntries(parsed, detail);
+    if (changed) {
+      safeSessionStorage.setJson(k, list);
     }
-  } catch {
-    // Non-fatal storage update
   }
 };
 
@@ -1511,34 +1504,20 @@ export const enrichMoviesWithLiveImdb = async (movies: Movie[]): Promise<Movie[]
 };
 
 const loadCached = (key: string): Movie[] | null => {
-  try {
-    if (!hasCleanedStaleSessionCache) {
-      hasCleanedStaleSessionCache = true;
-      const keysToRemove: string[] = [];
-      for (let i = 0; i < sessionStorage.length; i++) {
-        const k = sessionStorage.key(i);
-        if (k && !k.endsWith(`_${CACHE_VERSION}`)) {
-          keysToRemove.push(k);
-        }
+  if (!hasCleanedStaleSessionCache) {
+    hasCleanedStaleSessionCache = true;
+    for (const k of safeSessionStorage.keys()) {
+      if (!k.endsWith(`_${CACHE_VERSION}`)) {
+        safeSessionStorage.removeItem(k);
       }
-      keysToRemove.forEach(k => sessionStorage.removeItem(k));
     }
-    const raw = sessionStorage.getItem(`${key}_${CACHE_VERSION}`);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Movie[];
-    // Validate: must be a non-empty array with a trailerUrl field
-    if (!Array.isArray(parsed) || parsed.length === 0) return null;
-    return parsed;
-  } catch {
-    return null;
   }
+  const parsed = safeSessionStorage.getJson<Movie[] | null>(`${key}_${CACHE_VERSION}`, null);
+  if (!Array.isArray(parsed) || parsed.length === 0) return null;
+  return parsed;
 };
 const saveCache = (key: string, data: Movie[]): void => {
-  try {
-    sessionStorage.setItem(`${key}_${CACHE_VERSION}`, JSON.stringify(data));
-  } catch {
-    // Quota exceeded — not critical
-  }
+  safeSessionStorage.setJson(`${key}_${CACHE_VERSION}`, data);
 };
 
 // Unified Date Tracker: Tracks current year, month, and day (strictly current year, rejecting previous years)

@@ -17,6 +17,7 @@ import { useWatchlist } from './context/watchlistStore';
 import { GlowEffectButton } from './components/GlowEffectButton';
 import IntroLoader from './components/IntroLoader';
 import ErrorBoundary from './components/ErrorBoundary';
+import { safeSessionStorage } from './utils/safeStorage';
 import type { Movie, CastMember } from './types';
 import type { A24Film } from './data/a24Films';
 import { ScrollProvider } from './context/ScrollContext';
@@ -216,7 +217,7 @@ function AppInner() {
   const triggerReveal = useCallback(() => {
     if (hasTriggeredFadeRef.current) return;
     hasTriggeredFadeRef.current = true;
-    try { sessionStorage.setItem('cinverse_intro_seen', '1'); } catch {}
+    safeSessionStorage.setItem('cinverse_intro_seen', '1');
     setIsIntroFadingOut(true);
     void import('./components/MovieModal');
     if (revealTimerRef.current !== null) clearTimeout(revealTimerRef.current);

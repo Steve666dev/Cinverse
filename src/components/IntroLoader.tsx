@@ -3,6 +3,7 @@ import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import { getDeviceToday } from '../utils/deviceDate';
 import './IntroLoader.css';
+import { safeLocalStorage } from '../utils/safeStorage';
 import { configureCanvas as applyCanvasSize, currentCanvasDpr, toThumbnailUrl } from '../utils/canvasSetup';
 
 interface IntroLoaderProps {
@@ -222,17 +223,10 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
     function init() {
       if (particleCount > 0) startAnimation();
 
-      try {
-        const cachedRaw = localStorage.getItem(POSTER_CACHE_KEY);
-        if (cachedRaw) {
-          const cached = JSON.parse(cachedRaw);
-          if (Array.isArray(cached) && cached.length > 0) {
-            const validCached = cached.filter((u: unknown): u is string => typeof u === 'string' && u.length > 0);
-            if (validCached.length > 0) enqueuePosterUrls(validCached);
-          }
-        }
-      } catch {
-        // Ignore storage restrictions in private browsing
+      const cached = safeLocalStorage.getJson<unknown[]>(POSTER_CACHE_KEY, []);
+      if (Array.isArray(cached) && cached.length > 0) {
+        const validCached = cached.filter((u: unknown): u is string => typeof u === 'string' && u.length > 0);
+        if (validCached.length > 0) enqueuePosterUrls(validCached);
       }
 
       const loadPosters = async () => {
@@ -246,11 +240,7 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
                 .map((m) => m.posterUrl)
                 .filter((u): u is string => typeof u === 'string' && u.length > 0);
               if (urls.length > 0 && isActive) {
-                try {
-                  localStorage.setItem(POSTER_CACHE_KEY, JSON.stringify(urls.slice(0, 16)));
-                } catch {
-                  // Ignore storage quota errors
-                }
+                safeLocalStorage.setJson(POSTER_CACHE_KEY, urls.slice(0, 16));
                 enqueuePosterUrls(urls);
               }
             }

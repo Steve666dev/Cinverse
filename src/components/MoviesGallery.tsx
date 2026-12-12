@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { cropPosterToSquareCanvas } from '../utils/posterCrop';
+import { safeLocalStorage } from '../utils/safeStorage';
 import gsap from 'gsap';
 import './MoviesGallery.css';
 import type { A24Film } from '../data/a24Films';
@@ -257,18 +258,11 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
   const canvasMountRef = useRef<HTMLDivElement>(null);
 
   const [films, setFilms] = useState<A24Film[]>(() => {
-    try {
-      // Clear ALL stale cinverse caches — prevents old movie data from appearing
-      const keysToRemove: string[] = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k && (k.includes('cinverse') || k.includes('gemini') || k.includes('upcoming_films') || k.includes('theatrical'))) {
-          keysToRemove.push(k);
-        }
+    // Clear ALL stale cinverse caches so old movie data never appears
+    for (const k of safeLocalStorage.keys()) {
+      if (k.includes('cinverse') || k.includes('gemini') || k.includes('upcoming_films') || k.includes('theatrical')) {
+        safeLocalStorage.removeItem(k);
       }
-      keysToRemove.forEach(k => localStorage.removeItem(k));
-    } catch (err) {
-      console.warn('[MoviesGallery] Local cache cleanup skipped:', err);
     }
     // The ONLY source for the carousel is the verified output of /api/movies
     return [];
@@ -426,11 +420,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
           setActiveIndex((prev) => (prev > nextMaxIdx ? nextMaxIdx : prev));
         }
         setApiError(null);
-        try {
-          localStorage.setItem('cineverse_last_device_date', clientToday.iso);
-        } catch (err) {
-          console.warn('[MoviesGallery] Could not persist device date:', err);
-        }
+        safeLocalStorage.setItem('cineverse_last_device_date', clientToday.iso);
         return true;
       }
       return false;
@@ -935,6 +925,21 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     const isLowEnd = cores <= 2 || (typeof rawMem === 'number' && rawMem <= 2);
     const isTouchViewport = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
     const maxPixelRatio = isLowEnd ? 1.5 : 2;
+    // Pre-probe WebGL availability before constructing THREE.WebGLRenderer so disabled WebGL
+    // degrades cleanly without Three.js logging console.error
+    let hasWebGL = false;
+    try {
+      const probe = document.createElement('canvas');
+      const gl = probe.getContext('webgl2') || probe.getContext('webgl') || probe.getContext('experimental-webgl');
+      hasWebGL = Boolean(gl);
+    } catch {
+      hasWebGL = false;
+    }
+    if (!hasWebGL) {
+      queueMicrotask(() => setWebglFallback(true));
+      onHeroReadyRef.current?.();
+      return;
+    }
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
@@ -954,8 +959,18 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     rendererRef.current = renderer;
     mount.appendChild(renderer.domElement);
     const domEl = renderer.domElement;
-    const handleContextLost = (e: Event) => { e.preventDefault(); setWebglFallback(true); };
+    let pauseLoopOnContextLost: (() => void) | null = null;
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+      pauseLoopOnContextLost?.();
+      setWebglFallback(true);
+    };
+    const handleContextRestored = () => {
+      setWebglFallback(false);
+      wakeRef.current?.();
+    };
     domEl.addEventListener('webglcontextlost', handleContextLost);
+    domEl.addEventListener('webglcontextrestored', handleContextRestored);
 
     // 3. Lighting (Three-point studio lighting)
     const ambientLight = new THREE.AmbientLight(0xffffff, 0.7);
@@ -1233,6 +1248,12 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     };
     const resetIdle = wake;
     wakeRef.current = wake;
+    pauseLoopOnContextLost = () => {
+      if (reqId) {
+        cancelAnimationFrame(reqId);
+        reqId = 0;
+      }
+    };
 
     const galleryObserver = typeof IntersectionObserver !== 'undefined'
       ? new IntersectionObserver(([entry]) => {
@@ -1807,6 +1828,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerCancel);
       domEl.removeEventListener('webglcontextlost', handleContextLost);
+      domEl.removeEventListener('webglcontextrestored', handleContextRestored);
       domEl.removeEventListener('click', handleClick);
       window.removeEventListener('keydown', handleKeyDown);
 
@@ -1832,9 +1854,25 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     <section id="upcoming-theaters" className="a24-disc-hero" ref={containerRef}>
       {/* 3D WebGL Canvas */}
       <div className="a24-experience-canvas" ref={canvasMountRef} />
-      {webglFallback && activeFilm && (
-        <div className="a24-webgl-fallback" onClick={() => { setSelectedFilmForTrailer(activeFilm); setIsTrailerOpen(true); }}>
-          <img src={resolvePosterUrl(activeFilm)} alt={activeFilm.title} className="a24-webgl-fallback-disc" />
+      {webglFallback && (
+        <div
+          className="a24-webgl-fallback"
+          onClick={activeFilm ? () => { setSelectedFilmForTrailer(activeFilm); setIsTrailerOpen(true); } : undefined}
+        >
+          {activeFilm ? (
+            <img
+              src={resolvePosterUrl(activeFilm)}
+              alt={activeFilm.title}
+              width={280}
+              height={280}
+              decoding="async"
+              className="a24-webgl-fallback-disc"
+            />
+          ) : (
+            <div className="a24-webgl-fallback-notice" style={{ color: 'rgba(255,255,255,0.75)', fontFamily: 'var(--font-mono)', fontSize: '0.85rem', textAlign: 'center', padding: '16px' }}>
+              3D preview unavailable on this device - browse featured releases below.
+            </div>
+          )}
         </div>
       )}
       {isApiLoading && <div className="a24-hologram-disc-loader" />}
