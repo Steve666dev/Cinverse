@@ -468,7 +468,6 @@ export const A24TrailerLightbox: React.FC<A24TrailerLightboxProps> = ({ film, is
                   </div>
                 )}
               </>
-            )
             ) : (
               <div
                 className="a24-trailer-loader"
