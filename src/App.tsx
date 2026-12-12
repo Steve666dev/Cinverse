@@ -728,6 +728,7 @@ function AppInner() {
               </ErrorBoundary>
 
               <MorphingDialogTrigger
+                ariaHidden
                 style={{
                   position: 'absolute',
                   top: '50%',
@@ -745,6 +746,7 @@ function AppInner() {
 
               <MorphingDialogContainer>
                 <MorphingDialogContent
+                  aria-label="Send Feedback"
                   aria-labelledby="feedback-title"
                   style={{
                     position: 'relative',

@@ -96,7 +96,7 @@
   padding: 6px 14px;
   border-radius: 4px;
   cursor: pointer;
-  transition: all 0.25s ease;
+  transition: transform 0.25s ease, opacity 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -176,10 +176,10 @@
 }
 
 .a24-subheading-xs {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 0.65rem;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
   letter-spacing: 0.15em;
-  color: #777;
+  color: #a3a3a3;
   text-transform: uppercase;
 }
 
@@ -215,7 +215,7 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.25s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s cubic-bezier(0.16, 1, 0.3, 1), color 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s cubic-bezier(0.16, 1, 0.3, 1);
   box-shadow: 0 4px 20px rgba(255, 255, 255, 0.15);
 }
 
@@ -241,7 +241,7 @@
   justify-content: center;
   gap: 7px;
   text-decoration: none;
-  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.25s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.25s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.25s cubic-bezier(0.16, 1, 0.3, 1), color 0.25s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.25s cubic-bezier(0.16, 1, 0.3, 1);
   box-shadow: 0 4px 18px rgba(245, 197, 24, 0.32);
   white-space: nowrap;
 }
@@ -263,7 +263,7 @@
   padding: 12px 18px;
   cursor: pointer;
   border-radius: 4px;
-  transition: all 0.25s ease;
+  transition: transform 0.25s ease, opacity 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;
 }
 
 .a24-btn-details:hover {
@@ -283,8 +283,8 @@
 }
 
 .a24-nav-btn {
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 255, 255, 0.15);
   color: #d6d3d1;
@@ -293,7 +293,7 @@
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: all 0.25s ease;
+  transition: transform 0.25s ease, opacity 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;
 }
 
 .a24-nav-btn:hover {
@@ -312,10 +312,10 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 0.65rem;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
   letter-spacing: 0.15em;
-  color: #666;
+  color: #9e9e9e;
   text-transform: uppercase;
 }
 
@@ -409,7 +409,7 @@
   font-family: 'Inter', sans-serif;
   font-size: 0.85rem;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: transform 0.2s ease, opacity 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
   text-align: left;
   width: 100%;
 }
@@ -583,16 +583,16 @@
   .a24-btn-trailer {
     padding: 8px 8px;
     font-size: 0.62rem;
-    min-height: 38px;
+    min-height: 44px;
   }
   .a24-btn-imdb {
     padding: 8px 8px;
     font-size: 0.6rem;
-    min-height: 38px;
+    min-height: 44px;
   }
   .a24-btn-details {
     padding: 8px 8px;
-    min-height: 38px;
+    min-height: 44px;
   }
   .a24-nav-btn {
     width: 44px;
@@ -823,5 +823,54 @@
     width: min(360px, 85%);
     max-width: 100%;
     padding: 58px 20px max(16px, env(safe-area-inset-bottom, 16px));
+  }
+}
+
+/* Inline IMDb badge with 44x44 touch hit box that preserves compact row spacing */
+.a24-imdb-inline-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+.a24-imdb-inline-pill {
+  display: inline-block;
+  background: #f5c518;
+  color: #000000;
+  font-size: 0.65rem;
+  font-weight: 900;
+  padding: 2px 6px;
+  border-radius: 3px;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+}
+@media (pointer: coarse), (max-width: 1024px) {
+  .a24-imdb-inline-link {
+    min-width: 44px;
+    min-height: 44px;
+    margin-block: -10px;
+  }
+  .a24-index-toggle {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 8px 14px;
+  }
+  .a24-btn-trailer,
+  .a24-btn-imdb,
+  .a24-btn-details {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+/* Reserve bottom clearance for always-visible touch/tablet dock so it never covers hero controls */
+@media (hover: none) and (pointer: coarse) {
+  .a24-experience-wrap {
+    padding-bottom: max(96px, calc(var(--dock-clearance, 88px) + env(safe-area-inset-bottom, 0px))) !important;
+  }
+}
+@media (hover: none) and (pointer: coarse) and (max-height: 450px) {
+  .a24-experience-wrap {
+    padding-bottom: max(76px, calc(72px + env(safe-area-inset-bottom, 0px))) !important;
   }
 }

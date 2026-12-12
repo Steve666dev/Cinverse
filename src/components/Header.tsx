@@ -135,6 +135,12 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
     let lastScrollY = window.scrollY;
     let heroThreshold = 350;
 
+    const isTouchOrTablet = () => {
+      const coarse = Boolean(window.matchMedia?.('(hover: none) and (pointer: coarse)').matches);
+      const anyCoarse = Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+      return coarse || (anyCoarse && window.innerWidth <= 1280);
+    };
+
     const measureThreshold = () => {
       const cdHero = document.getElementById('upcoming-theaters') || document.querySelector('.a24-disc-hero');
       const heroHeight = cdHero ? cdHero.clientHeight : window.innerHeight;
@@ -147,7 +153,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
       ? new IntersectionObserver(([entry]) => {
           inFeedback = Boolean(entry?.isIntersecting);
           const y = window.scrollY || document.documentElement.scrollTop;
-          const nextVisible = y > heroThreshold && !inFeedback;
+          const nextVisible = (isTouchOrTablet() || y > heroThreshold) && !inFeedback;
           setIsDockVisible((prev) => (prev === nextVisible ? prev : nextVisible));
         }, { rootMargin: '0px 0px -30% 0px' })
       : null;
@@ -174,7 +180,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
         }
         lastScrollY = currentScrollY;
 
-        const nextVisible = currentScrollY > heroThreshold && !inFeedback;
+        const nextVisible = (isTouchOrTablet() || currentScrollY > heroThreshold) && !inFeedback;
         setIsDockVisible((prev) => (prev === nextVisible ? prev : nextVisible));
       });
     };
@@ -222,13 +228,18 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
   return (
     <>
       <header ref={headerRef}>
-        <button type="button" className="logo" onClick={handleLogoClick} aria-label="Movies Gallery Home">
+        <button type="button" className="logo" onClick={handleLogoClick} title="Cineverse Home">
+          <span className="sr-only">Cineverse Home</span>
           <img
             src="/movies-gallery-logo.png"
-            alt="Movies Gallery Logo"
+            alt=""
+            width={44}
+            height={44}
+            decoding="async"
+            fetchPriority="high"
             className="header-site-logo-img"
           />
-          <CineverseDoodleLogo />
+          <span aria-hidden="true" style={{ display: 'inline-flex', alignItems: 'center' }}><CineverseDoodleLogo /></span>
         </button>
       </header>
 
@@ -402,52 +413,56 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
           <Dock direction="middle" magnification={82} distance={130} className="apple-glass-dock">
             <DockItem
               size={54}
+              aria-label="Search"
               onClick={() => { setIsOpen(true); setActiveTab('search'); }}
               className="aspect-square cursor-pointer flex items-center justify-center select-none"
             >
               <DockLabel>Search</DockLabel>
               <DockIcon>
                 <div className="dock-logo-container">
-                  <img src="/dock/search.png" alt="Search" className="dock-logo-img dock-logo-search" />
+                  <img src="/dock/search.png" alt="" width={44} height={44} loading="lazy" decoding="async" className="dock-logo-img dock-logo-search" />
                 </div>
               </DockIcon>
             </DockItem>
 
             <DockItem
               size={54}
+              aria-label="Categories"
               onClick={() => { setIsOpen(true); setActiveTab('genre'); }}
               className="aspect-square cursor-pointer flex items-center justify-center select-none"
             >
               <DockLabel>Categories</DockLabel>
               <DockIcon>
                 <div className="dock-logo-container">
-                  <img src="/dock/categories.png" alt="Categories" className="dock-logo-img dock-logo-categories" />
+                  <img src="/dock/categories.png" alt="" width={44} height={44} loading="lazy" decoding="async" className="dock-logo-img dock-logo-categories" />
                 </div>
               </DockIcon>
             </DockItem>
 
             <DockItem
               size={54}
+              aria-label="Languages"
               onClick={() => { setIsOpen(true); setActiveTab('language'); }}
               className="aspect-square cursor-pointer flex items-center justify-center select-none"
             >
               <DockLabel>Languages</DockLabel>
               <DockIcon>
                 <div className="dock-logo-container">
-                  <img src="/dock/languages.png" alt="Languages" className="dock-logo-img dock-logo-languages" />
+                  <img src="/dock/languages.png" alt="" width={44} height={44} loading="lazy" decoding="async" className="dock-logo-img dock-logo-languages" />
                 </div>
               </DockIcon>
             </DockItem>
 
             <DockItem
               size={54}
+              aria-label="Watchlist"
               onClick={handleWatchlistClick}
               className="aspect-square cursor-pointer flex items-center justify-center select-none relative"
             >
               <DockLabel>Watchlist</DockLabel>
               <DockIcon>
                 <div className="dock-logo-container">
-                  <img src="/dock/watchlist.png" alt="Watchlist" className="dock-logo-img dock-logo-watchlist" />
+                  <img src="/dock/watchlist.png" alt="" width={44} height={44} loading="lazy" decoding="async" className="dock-logo-img dock-logo-watchlist" />
                   {watchlist.size > 0 && <span className="watch-count">{watchlist.size}</span>}
                 </div>
               </DockIcon>

@@ -8,7 +8,7 @@ header {
   justify-content: center;
   padding: max(14px, env(safe-area-inset-top, 14px)) max(5%, env(safe-area-inset-right, 5%)) 14px max(5%, env(safe-area-inset-left, 5%));
   background: transparent;
-  transition: all .4s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform .4s cubic-bezier(0.16, 1, 0.3, 1), opacity .4s cubic-bezier(0.16, 1, 0.3, 1), background-color .4s cubic-bezier(0.16, 1, 0.3, 1), border-color .4s cubic-bezier(0.16, 1, 0.3, 1), color .4s cubic-bezier(0.16, 1, 0.3, 1), box-shadow .4s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 header.scrolled {
@@ -58,7 +58,7 @@ header.scrolled {
   justify-content: center;
   color: var(--blue-neon);
   filter: drop-shadow(0 0 12px rgba(154,154,154,0.4));
-  transition: all 0.4s cubic-bezier(0.1, 1, 0.3, 1), opacity 0.2s ease;
+  transition: transform 0.4s cubic-bezier(0.1, 1, 0.3, 1), opacity 0.2s ease, opacity 0.4s cubic-bezier(0.1, 1, 0.3, 1), opacity 0.2s ease, background-color 0.4s cubic-bezier(0.1, 1, 0.3, 1), opacity 0.2s ease, border-color 0.4s cubic-bezier(0.1, 1, 0.3, 1), opacity 0.2s ease, color 0.4s cubic-bezier(0.1, 1, 0.3, 1), opacity 0.2s ease, box-shadow 0.4s cubic-bezier(0.1, 1, 0.3, 1), opacity 0.2s ease;
 }
 .logo-icon.hidden { opacity: 0; }
 .logo-icon svg {
@@ -538,7 +538,7 @@ header.scrolled {
   pointer-events: none;
   opacity: 0;
   transform: translateY(8px) scale(0.85);
-  transition: all 0.2s cubic-bezier(0.25, 1, 0.5, 1);
+  transition: transform 0.2s cubic-bezier(0.25, 1, 0.5, 1), opacity 0.2s cubic-bezier(0.25, 1, 0.5, 1), background-color 0.2s cubic-bezier(0.25, 1, 0.5, 1), border-color 0.2s cubic-bezier(0.25, 1, 0.5, 1), color 0.2s cubic-bezier(0.25, 1, 0.5, 1), box-shadow 0.2s cubic-bezier(0.25, 1, 0.5, 1);
   border: 1px solid rgba(255, 255, 255, 0.15);
   -webkit-backdrop-filter: blur(10px);
   backdrop-filter: blur(10px);
@@ -698,7 +698,7 @@ header.scrolled {
   text-transform: uppercase;
   font-weight: 500;
   cursor: pointer;
-  transition: all .25s ease;
+  transition: transform .25s ease, opacity .25s ease, background-color .25s ease, border-color .25s ease, color .25s ease, box-shadow .25s ease;
 }
 .header-search-submit:hover {
   background: linear-gradient(135deg, var(--blue-glow), var(--blue-neon));
@@ -718,7 +718,7 @@ header.scrolled {
   padding: 8px 14px;
   cursor: pointer;
   border-radius: var(--radius);
-  transition: all .25s ease;
+  transition: transform .25s ease, opacity .25s ease, background-color .25s ease, border-color .25s ease, color .25s ease, box-shadow .25s ease;
 }
 .nav-filter-btn:hover {
   border-color: var(--blue-bright);
@@ -1319,7 +1319,7 @@ header.scrolled {
   font-weight: 600;
   letter-spacing: 0.02em;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: transform 0.2s ease, opacity 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .search-pill-close:hover {
@@ -1377,7 +1377,7 @@ header.scrolled {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  transition: all 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), border-color 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), color 0.22s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
   user-select: none;
   white-space: nowrap;
 }
@@ -1424,7 +1424,7 @@ header.scrolled {
   color: #d4d4d8;
   font-size: 0.8rem;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: transform 0.2s ease, opacity 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .search-quick-chip:hover {
@@ -1577,4 +1577,48 @@ header.scrolled {
     backdrop-filter: blur(12px) saturate(140%) !important;
     -webkit-backdrop-filter: blur(12px) saturate(140%) !important;
   }
+}
+
+/* phase4-header-dock-polish */
+header {
+  z-index: var(--z-header, 500);
+}
+header .logo {
+  min-height: 44px;
+  min-width: 44px;
+}
+.apple-dock-wrapper,
+.wrapper.apple-dock-wrapper {
+  z-index: var(--z-dock, 1000);
+}
+.header-motion-search-overlay {
+  z-index: var(--z-modal, 10000);
+}
+@media (max-height: 450px) {
+  .apple-dock-wrapper,
+  .wrapper.apple-dock-wrapper {
+    bottom: max(8px, env(safe-area-inset-bottom, 8px));
+  }
+  .liquidglass,
+  .apple-glass-dock.dock-container,
+  .apple-glass-dock {
+    height: 52px !important;
+  }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  header.scrolled {
+    background: rgba(8, 8, 8, 0.94);
+  }
+  .liquidglass {
+    background: rgba(14, 14, 16, 0.92) !important;
+  }
+  .header-motion-search-overlay.open {
+    background: rgba(6, 6, 8, 0.96);
+  }
+}
+
+/* phase4-dock-44px */
+.apple-glass-dock .dock-item {
+  min-width: 44px !important;
+  min-height: 44px !important;
 }

@@ -79,6 +79,7 @@ export interface MorphingDialogTriggerProps {
   className?: string;
   style?: React.CSSProperties;
   onClick?: () => void;
+  ariaHidden?: boolean;
 }
 
 export function MorphingDialogTrigger({
@@ -86,6 +87,7 @@ export function MorphingDialogTrigger({
   className = "",
   style,
   onClick,
+  ariaHidden = false,
 }: MorphingDialogTriggerProps) {
   const { isOpen, setIsOpen, uniqueId, triggerRef } = useMorphingDialog();
 
@@ -94,6 +96,15 @@ export function MorphingDialogTrigger({
     onClick?.();
     setIsOpen(true);
   };
+
+  const a11yProps = ariaHidden
+    ? { "aria-hidden": true as const }
+    : {
+        role: "button" as const,
+        tabIndex: 0,
+        "aria-haspopup": "dialog" as const,
+        "aria-expanded": isOpen,
+      };
 
   return (
     <motion.div
@@ -107,8 +118,7 @@ export function MorphingDialogTrigger({
         WebkitTapHighlightColor: "transparent",
         ...style,
       }}
-      aria-haspopup="dialog"
-      aria-expanded={isOpen}
+      {...a11yProps}
     >
       {children}
     </motion.div>
@@ -179,6 +189,7 @@ export interface MorphingDialogContentProps {
   className?: string;
   style?: React.CSSProperties;
   "aria-labelledby"?: string;
+  "aria-label"?: string;
 }
 
 export function MorphingDialogContent({
@@ -186,6 +197,7 @@ export function MorphingDialogContent({
   className = "",
   style,
   "aria-labelledby": ariaLabelledBy,
+  "aria-label": ariaLabel,
 }: MorphingDialogContentProps) {
   const { isOpen, setIsOpen, uniqueId } = useMorphingDialog();
 
@@ -222,7 +234,8 @@ export function MorphingDialogContent({
       }}
       role="dialog"
       aria-modal="true"
-      aria-labelledby={ariaLabelledBy}
+      aria-label={ariaLabel || (ariaLabelledBy ? undefined : "Dialog")}
+      aria-labelledby={ariaLabel ? undefined : ariaLabelledBy}
     >
       {children}
     </motion.div>

@@ -313,3 +313,54 @@
     padding: 4px;
   }
 }
+/* Accessible full-card click target (sibling of bookmark button, avoiding nested interactive elements) */
+.poster-card-trigger {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.poster-card-trigger:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: -2px;
+  border-radius: inherit;
+}
+
+/* phase4-heart-44px */
+@media (pointer: coarse) {
+  .poster-heart-btn {
+    width: 44px;
+    height: 44px;
+    bottom: 2px;
+    right: 2px;
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+  }
+  .poster-heart-btn::before {
+    content: "";
+    position: absolute;
+    inset: 6px;
+    border-radius: 50%;
+    background: rgba(0, 0, 0, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.24);
+    z-index: -1;
+  }
+  .poster-heart-btn.saved {
+    background: transparent;
+    border-color: transparent;
+    box-shadow: none;
+  }
+  .poster-heart-btn.saved::before {
+    background: rgba(59, 130, 246, 0.28);
+    border-color: #3b82f6;
+    box-shadow: 0 0 12px rgba(59, 130, 246, 0.4);
+  }
+}

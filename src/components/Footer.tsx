@@ -16,7 +16,11 @@ const Footer: React.FC = () => {
         >
           <img
             src="/movies-gallery-logo.png"
-            alt="Movies Gallery Logo"
+            alt=""
+            width={40}
+            height={40}
+            loading="lazy"
+            decoding="async"
             className="footer-brand-logo-img"
           />
           <span className="footer-brand-text">MOVIES GALLERY</span>

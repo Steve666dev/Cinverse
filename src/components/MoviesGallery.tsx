@@ -1933,11 +1933,11 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
                       href={getImdbUrl(activeFilm.imdbId, activeFilm.title, activeFilm.year, activeFilm.imdbUrl)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      style={{ background: '#f5c518', color: '#000000', fontSize: '0.65rem', fontWeight: 900, padding: '2px 6px', borderRadius: '3px', letterSpacing: '0.04em', textDecoration: 'none', cursor: 'pointer' }}
+                      className="a24-imdb-inline-link"
                       title={`View ${activeFilm.title} on IMDb`}
-                      aria-label={`View ${activeFilm.title} on IMDb`}
+                      aria-label={`IMDb: View ${activeFilm.title}`}
                     >
-                      IMDb
+                      <span className="a24-imdb-inline-pill">IMDb</span>
                     </a>
                     {formatDisplayRating(activeFilm.imdbRating) ? (
                       <>

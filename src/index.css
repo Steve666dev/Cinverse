@@ -26,10 +26,21 @@
   --glow-md: 0 8px 32px rgba(255, 255, 255, 0.1);
   --glow-lg: 0 12px 48px rgba(255, 255, 255, 0.14);
 
-  /* ── Typography Scale ── */
-  --font-display: 'Bebas Neue', 'Arial Narrow', sans-serif;
-  --font-body:    'Inter', system-ui, -apple-system, sans-serif;
-  --font-mono:    'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
+  /* ── Z-Index Scale (header < dock < drawer < modal < lightbox < toast) ── */
+  --z-header:   500;
+  --z-dock:     1000;
+  --z-drawer:   1500;
+  --z-modal:    10000;
+  --z-lightbox: 10050;
+  --z-toast:    11000;
+
+  /* Reserved bottom clearance for touch/tablet floating dock */
+  --dock-clearance: 0px;
+
+  /* ── Typography Scale (cross-OS system font fallbacks) ── */
+  --font-display: 'Bebas Neue', 'Arial Narrow', 'Impact', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-body:    'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, Cantarell, 'Noto Sans', Helvetica, Arial, sans-serif;
+  --font-mono:    'JetBrains Mono', 'SFMono-Regular', Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
 
   /* Type sizes with clamp() for fluid responsive typography */
   --text-xs:   clamp(0.68rem, 1vw, 0.75rem);
@@ -450,4 +461,115 @@ mark { background: var(--blue); color: #fff; padding: 0 4px; border-radius: 3px;
   select {
     font-size: max(16px, 1rem);
   }
+}
+
+/* phase4-a11y-forced-colors */
+@media (hover: none) and (pointer: coarse) {
+  :root {
+    --dock-clearance: 88px;
+  }
+}
+@media (hover: none) and (pointer: coarse) and (max-height: 450px) {
+  :root {
+    --dock-clearance: 68px;
+  }
+}
+
+:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+@media (hover: none) {
+  .poster-heart-btn:hover,
+  .a24-btn-trailer:hover,
+  .a24-btn-imdb:hover,
+  .a24-btn-details:hover,
+  .a24-nav-btn:hover {
+    transform: none;
+  }
+}
+
+@media (forced-colors: active) {
+  :root,
+  [data-theme="colorful"] {
+    --bg: Canvas;
+    --bg-soft: Canvas;
+    --bg-card: Canvas;
+    --cream: CanvasText;
+    --muted: CanvasText;
+    --blue: CanvasText;
+    --blue-bright: CanvasText;
+    --blue-glow: CanvasText;
+    --blue-deep: CanvasText;
+    --blue-neon: CanvasText;
+    --cyan: CanvasText;
+    --gold: CanvasText;
+    --gold-bright: CanvasText;
+    --line: CanvasText;
+    --line-bright: CanvasText;
+  }
+  html,
+  body {
+    background: Canvas !important;
+    color: CanvasText !important;
+  }
+  h1, h2, h3, h4, p, span, .reel-head h2, .reel-head p {
+    color: CanvasText !important;
+  }
+  button,
+  a,
+  input,
+  select,
+  textarea,
+  [role="button"],
+  .liquidglass,
+  .poster-inner,
+  #modalCard,
+  #actorCard {
+    forced-color-adjust: auto;
+    border: 1px solid ButtonText !important;
+  }
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [role="button"]:focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: 2px;
+  }
+  button:not(.poster-card-trigger):not(.logo):not(.footer-brand-logo-wrap):not(.poster-heart-btn),
+  .a24-btn-trailer,
+  .a24-btn-imdb,
+  .a24-btn-details,
+  .a24-index-toggle,
+  .a24-nav-btn,
+  .venom-pill {
+    background: ButtonFace !important;
+    color: ButtonText !important;
+    border: 1px solid ButtonText !important;
+  }
+  .poster-card-trigger {
+    background: transparent !important;
+    border: none !important;
+  }
+  .a24-subheading-xs,
+  .a24-drag-cue,
+  .a24-paragraph-m,
+  .text-muted {
+    color: CanvasText !important;
+  }
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
