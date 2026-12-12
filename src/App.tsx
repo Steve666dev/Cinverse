@@ -18,6 +18,7 @@ import { GlowEffectButton } from './components/GlowEffectButton';
 import IntroLoader from './components/IntroLoader';
 import ErrorBoundary from './components/ErrorBoundary';
 import { safeSessionStorage } from './utils/safeStorage';
+import { attachVisualViewportVars } from './utils/visualViewportInset';
 import type { Movie, CastMember } from './types';
 import type { A24Film } from './data/a24Films';
 import { ScrollProvider } from './context/ScrollContext';
@@ -522,14 +523,14 @@ function AppInner() {
       <main id="top">
         <ErrorBoundary name="MoviesGallery" fallback={<section id="upcoming-theaters" style={{ minHeight: '120px' }} />}>
           {(shouldMountHero || isIntroFadingOut || !isIntroMounted) ? (
-            <Suspense fallback={<section id="upcoming-theaters" className="a24-disc-hero" style={{ minHeight: '100dvh' }} />}>
+            <Suspense fallback={<section id="upcoming-theaters" className="a24-disc-hero" />}>
               <MoviesGallery
                 onOpenMovieModal={handleOpenA24Details}
                 onHeroReady={handleHeroReady}
               />
             </Suspense>
           ) : (
-            <section id="upcoming-theaters" className="a24-disc-hero" style={{ minHeight: '100dvh' }} aria-hidden="true" />
+            <section id="upcoming-theaters" className="a24-disc-hero" aria-hidden="true" />
           )}
         </ErrorBoundary>
 
@@ -794,6 +795,7 @@ function AppInner() {
 }
 
 function App() {
+  useEffect(() => attachVisualViewportVars(), []);
   return (
     <ScrollProvider>
       <AppInner />

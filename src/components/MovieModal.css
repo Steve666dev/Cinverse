@@ -1465,7 +1465,7 @@
     height: min(96svh, 96dvh);
     max-height: 96vh;
     max-height: min(96svh, 96dvh);
-    width: 98vw;
+    width: 100%;
     border-radius: 12px;
   }
   #modalPoster {
@@ -1631,7 +1631,9 @@
     gap: 8px;
   }
   .trailer-lightbox-video {
+    max-height: calc(100vh - 110px);
     max-height: calc(100dvh - 110px);
+    width: min(100%, calc((100vh - 110px) * 16 / 9));
     width: min(100%, calc((100dvh - 110px) * 16 / 9));
     margin-inline: auto;
   }
