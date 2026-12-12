@@ -20,9 +20,11 @@ import {
   markPlatformBlocked,
   markPlatformReachable,
   markYouTubeNetworkBlocked,
+  parseTrailerEndMessage,
   parseYouTubePostMessage,
   pickAutoTrailerPlatform,
   probeYouTubeReachable,
+  sendPlayerEndListenerHandshake,
   sendYouTubeListeningHandshake,
   type TrailerPlatform,
 } from '../utils/trailerNetwork';
@@ -140,6 +142,8 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
   const [fallbackQueried, setFallbackQueried] = useState<boolean>(false);
   const [ytVideoRestricted, setYtVideoRestricted] = useState<boolean>(false);
   const [failedPlatforms, setFailedPlatforms] = useState<TrailerPlatform[]>([]);
+  const [trailerEnded, setTrailerEnded] = useState<boolean>(false);
+  const [replayNonce, setReplayNonce] = useState<number>(0);
   const ytIframeRef = useRef<HTMLIFrameElement>(null);
   const [resolvedState, setResolvedState] = useState<{ key: string; patch: Partial<Movie> } | null>(null);
   const { watchlist, toggleWatch } = useWatchlist();
@@ -210,6 +214,8 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
       setFallbackQueried(false);
       setYtVideoRestricted(false);
       setFailedPlatforms([]);
+      setTrailerEnded(false);
+      setReplayNonce(0);
     });
 
     const resolveImdbRating = (targetImdbId: string) => {
@@ -321,6 +327,8 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
   const resolveAndPlayTrailer = (target: Movie) => {
     setYtVideoRestricted(false);
     setFailedPlatforms([]);
+    setTrailerEnded(false);
+    setReplayNonce(0);
     const existingId = dynamicTrailerId || getYouTubeVideoId(target);
     if (existingId) {
       setActivePlayingTrailerId(existingId);
@@ -498,6 +506,35 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
       window.removeEventListener('message', handleYouTubeMessage);
     };
   }, [trailerOpen, autoPlatform, currentPlayingYtId]);
+
+  // Listen for trailer playback completion across YouTube, Vimeo, and Dailymotion so the player finishes cleanly at 100%
+  useEffect(() => {
+    if (!trailerOpen) {
+      queueMicrotask(() => setTrailerEnded(false));
+      return;
+    }
+    queueMicrotask(() => setTrailerEnded(false));
+
+    const t1 = window.setTimeout(() => sendPlayerEndListenerHandshake(ytIframeRef.current, autoPlatform), 600);
+    const t2 = window.setTimeout(() => sendPlayerEndListenerHandshake(ytIframeRef.current, autoPlatform), 1600);
+    const t3 = window.setTimeout(() => sendPlayerEndListenerHandshake(ytIframeRef.current, autoPlatform), 3200);
+
+    const handlePlaybackState = (event: MessageEvent) => {
+      const state = parseTrailerEndMessage(event.origin, event.data);
+      if (state === 'ended') {
+        setTrailerEnded(true);
+      } else if (state === 'playing') {
+        setTrailerEnded(false);
+      }
+    };
+    window.addEventListener('message', handlePlaybackState);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.clearTimeout(t3);
+      window.removeEventListener('message', handlePlaybackState);
+    };
+  }, [trailerOpen, autoPlatform, currentPlayingYtId, replayNonce]);
 
   if (!displayMovie) return null;
 
@@ -944,7 +981,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
               </div>
             </div>
 
-            <div className="trailer-lightbox-video">
+            <div className="trailer-lightbox-video" style={{ position: 'relative' }}>
               {(isResolvingTrailer || isLoadingFallback) && !activeEmbedSrc ? (
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', gap: '14px', color: '#f1f5f9' }}>
                   <div className="reel-spin" style={{ width: '32px', height: '32px', borderWidth: '3px' }} />
@@ -953,26 +990,122 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                   </span>
                 </div>
               ) : activeEmbedSrc ? (
-                <iframe
-                  ref={autoPlatform === 'youtube' || autoPlatform === 'youtube-nocookie' ? ytIframeRef : undefined}
-                  key={autoPlatform + ':' + activeEmbedSrc}
-                  src={activeEmbedSrc}
-                  title={activeMovie.t + ' Official Trailer'}
-                  referrerPolicy="strict-origin-when-cross-origin"
-                  sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox"
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
-                  allowFullScreen
-                  loading="eager"
-                  onLoad={(e) => {
-                    if (autoPlatform === 'youtube' || autoPlatform === 'youtube-nocookie') {
-                      sendYouTubeListeningHandshake(e.currentTarget, autoPlatform === 'youtube-nocookie');
-                    }
-                  }}
-                  onError={() => {
-                    markPlatformBlocked(autoPlatform);
-                    setFailedPlatforms((prev) => (prev.includes(autoPlatform) ? prev : [...prev, autoPlatform]));
-                  }}
-                />
+                <>
+                  <iframe
+                    ref={ytIframeRef}
+                    key={autoPlatform + ':' + activeEmbedSrc + ':' + replayNonce}
+                    src={activeEmbedSrc}
+                    title={activeMovie.t + ' Official Trailer'}
+                    referrerPolicy="strict-origin-when-cross-origin"
+                    sandbox="allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share; fullscreen"
+                    allowFullScreen
+                    loading="eager"
+                    onLoad={(e) => {
+                      sendPlayerEndListenerHandshake(e.currentTarget, autoPlatform);
+                    }}
+                    onError={() => {
+                      markPlatformBlocked(autoPlatform);
+                      setFailedPlatforms((prev) => (prev.includes(autoPlatform) ? prev : [...prev, autoPlatform]));
+                    }}
+                  />
+                  {trailerEnded && (
+                    <div
+                      style={{
+                        position: 'absolute',
+                        inset: 0,
+                        zIndex: 10,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: '16px',
+                        padding: '24px',
+                        textAlign: 'center',
+                        background: 'rgba(6, 7, 10, 0.94)',
+                        backdropFilter: 'blur(8px)',
+                      }}
+                    >
+                      <span
+                        style={{
+                          fontFamily: 'var(--font-mono)',
+                          fontSize: '0.72rem',
+                          letterSpacing: '0.16em',
+                          color: 'rgba(255,255,255,0.6)',
+                          textTransform: 'uppercase',
+                        }}
+                      >
+                        TRAILER COMPLETE
+                      </span>
+                      <div
+                        style={{
+                          fontSize: '1.35rem',
+                          fontWeight: 700,
+                          color: '#fff',
+                          maxWidth: '34ch',
+                          letterSpacing: '0.02em',
+                        }}
+                      >
+                        {activeMovie.t}
+                      </div>
+                      <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', justifyContent: 'center', marginTop: '4px' }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTrailerEnded(false);
+                            setReplayNonce((n) => n + 1);
+                          }}
+                          style={{
+                            padding: '10px 22px',
+                            background: '#ff2e54',
+                            color: '#fff',
+                            border: 'none',
+                            borderRadius: '8px',
+                            fontWeight: 700,
+                            fontSize: '0.9rem',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          ↺ Replay Trailer
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setTrailerEnded(false);
+                            setTrailerOpen(false);
+                            setActivePlayingTrailerId(null);
+                          }}
+                          style={{
+                            padding: '10px 20px',
+                            background: 'rgba(255,255,255,0.08)',
+                            color: '#fff',
+                            border: '1px solid rgba(255,255,255,0.2)',
+                            borderRadius: '8px',
+                            fontWeight: 600,
+                            fontSize: '0.9rem',
+                            cursor: 'pointer',
+                          }}
+                        >
+                          Close
+                        </button>
+                      </div>
+                      <div
+                        aria-hidden="true"
+                        style={{
+                          position: 'absolute',
+                          left: 0,
+                          right: 0,
+                          bottom: 0,
+                          height: '4px',
+                          background: 'rgba(255,255,255,0.16)',
+                        }}
+                      >
+                        <div style={{ width: '100%', height: '100%', background: '#ff2e54' }} />
+                      </div>
+                    </div>
+                  )}
+                </>
+              )
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', height: '100%', gap: '16px', textAlign: 'center', padding: '24px', background: 'radial-gradient(circle at center, rgba(245,197,24,0.10), rgba(8,8,10,0.96))' }}>
                   <span style={{ background: '#f5c518', color: '#000', fontWeight: 800, fontSize: '0.78rem', padding: '4px 10px', borderRadius: '4px', letterSpacing: '0.06em' }}>

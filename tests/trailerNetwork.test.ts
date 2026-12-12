@@ -9,6 +9,7 @@ import {
   markPlatformBlocked,
   markYouTubeNetworkBlocked,
   markYouTubeReachable,
+  parseTrailerEndMessage,
   parseYouTubePostMessage,
   pickAutoTrailerPlatform,
   resetTrailerNetworkStatus,
@@ -68,5 +69,16 @@ describe('trailerNetwork automatic multi-platform selection', () => {
       { site: 'Vimeo', type: 'Trailer', official: true, key: '987654321', name: 'Official Trailer' },
     ]);
     expect(key).toBe('987654321');
+  });
+
+  it('detects trailer completion and replay events across YouTube, Vimeo, and Dailymotion', () => {
+    expect(parseTrailerEndMessage('https://www.youtube.com', JSON.stringify({ event: 'onStateChange', info: 0 }))).toBe('ended');
+    expect(parseTrailerEndMessage('https://www.youtube-nocookie.com', { event: 'infoDelivery', info: { playerState: 0 } })).toBe('ended');
+    expect(parseTrailerEndMessage('https://www.youtube.com', { event: 'infoDelivery', info: { playerState: 1 } })).toBe('playing');
+    expect(parseTrailerEndMessage('https://player.vimeo.com', JSON.stringify({ event: 'finish' }))).toBe('ended');
+    expect(parseTrailerEndMessage('https://player.vimeo.com', JSON.stringify({ event: 'play' }))).toBe('playing');
+    expect(parseTrailerEndMessage('https://geo.dailymotion.com', 'event=video_end&time=62')).toBe('ended');
+    expect(parseTrailerEndMessage('https://geo.dailymotion.com', { event: 'playing' })).toBe('playing');
+    expect(parseTrailerEndMessage('https://example.com', { event: 'onStateChange', info: 0 })).toBeNull();
   });
 });

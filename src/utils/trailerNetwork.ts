@@ -87,7 +87,7 @@ export function buildVimeoEmbedUrl(vimeoId: string): string {
   return (
     'https://player.vimeo.com/video/' +
     encodeURIComponent(vimeoId) +
-    '?autoplay=1&title=0&byline=0&portrait=0&dnt=1'
+    '?autoplay=1&title=0&byline=0&portrait=0&dnt=1&api=1'
   );
 }
 
@@ -133,13 +133,108 @@ export function sendYouTubeListeningHandshake(
   nocookie = false
 ): void {
   if (!iframe?.contentWindow) return;
+  const targetOrigin = nocookie ? 'https://www.youtube-nocookie.com' : 'https://www.youtube.com';
   try {
     iframe.contentWindow.postMessage(
       JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }),
-      nocookie ? 'https://www.youtube-nocookie.com' : 'https://www.youtube.com'
+      targetOrigin
+    );
+    iframe.contentWindow.postMessage(
+      JSON.stringify({ event: 'command', func: 'addEventListener', args: ['onStateChange'] }),
+      targetOrigin
     );
   } catch {
     // Ignore cross-origin handshake errors
+  }
+}
+
+export function sendPlayerEndListenerHandshake(
+  iframe: HTMLIFrameElement | null,
+  platform: TrailerPlatform
+): void {
+  if (!iframe?.contentWindow) return;
+  if (platform === 'youtube' || platform === 'youtube-nocookie') {
+    sendYouTubeListeningHandshake(iframe, platform === 'youtube-nocookie');
+    return;
+  }
+  if (platform === 'vimeo') {
+    try {
+      iframe.contentWindow.postMessage(
+        JSON.stringify({ method: 'addEventListener', value: 'finish' }),
+        'https://player.vimeo.com'
+      );
+      iframe.contentWindow.postMessage(
+        JSON.stringify({ method: 'addEventListener', value: 'play' }),
+        'https://player.vimeo.com'
+      );
+    } catch {
+      // Ignore cross-origin handshake errors
+    }
+  }
+}
+
+export function parseTrailerEndMessage(
+  origin: string,
+  rawData: unknown
+): 'ended' | 'playing' | null {
+  try {
+    if (isYouTubeEmbedOrigin(origin)) {
+      const data = typeof rawData === 'string' ? JSON.parse(rawData) : rawData;
+      if (!data || typeof data !== 'object') return null;
+      const msg = data as {
+        event?: string;
+        info?: number | { playerState?: unknown };
+      };
+      const state =
+        msg.event === 'onStateChange' && typeof msg.info === 'number'
+          ? msg.info
+          : msg.event === 'infoDelivery' &&
+              msg.info &&
+              typeof msg.info === 'object' &&
+              typeof msg.info.playerState === 'number'
+            ? msg.info.playerState
+            : null;
+      if (state === 0) return 'ended';
+      if (state === 1 || state === 3) return 'playing';
+      return null;
+    }
+
+    if (origin === 'https://player.vimeo.com') {
+      const data = typeof rawData === 'string' ? JSON.parse(rawData) : rawData;
+      if (!data || typeof data !== 'object') return null;
+      const event = (data as { event?: unknown }).event;
+      if (event === 'finish' || event === 'ended') return 'ended';
+      if (event === 'play' || event === 'playing') return 'playing';
+      return null;
+    }
+
+    if (origin === 'https://geo.dailymotion.com' || origin === 'https://www.dailymotion.com') {
+      if (typeof rawData === 'string') {
+        if (/(?:^|[&=])event=(?:video_end|playback_end|end)(?:&|$)/i.test(rawData)) {
+          return 'ended';
+        }
+        if (/(?:^|[&=])event=(?:play|playing)(?:&|$)/i.test(rawData)) {
+          return 'playing';
+        }
+        if (rawData.startsWith('{')) {
+          const parsed = JSON.parse(rawData) as { event?: unknown };
+          if (parsed.event === 'video_end' || parsed.event === 'playback_end' || parsed.event === 'end') {
+            return 'ended';
+          }
+          if (parsed.event === 'play' || parsed.event === 'playing') return 'playing';
+        }
+        return null;
+      }
+      if (rawData && typeof rawData === 'object') {
+        const event = (rawData as { event?: unknown }).event;
+        if (event === 'video_end' || event === 'playback_end' || event === 'end') return 'ended';
+        if (event === 'play' || event === 'playing') return 'playing';
+      }
+    }
+
+    return null;
+  } catch {
+    return null;
   }
 }
 
