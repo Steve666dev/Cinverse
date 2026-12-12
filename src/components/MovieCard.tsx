@@ -31,7 +31,7 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
   }, []);
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!cardRef.current || (typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches)) return;
+    if (!cardRef.current || (typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches))) return;
     const { clientX, clientY } = e;
     if (hoverRafRef.current !== null) return;
     hoverRafRef.current = requestAnimationFrame(() => {

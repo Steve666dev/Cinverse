@@ -94,9 +94,13 @@ export function BorderBeam({
     };
 
     updateRadius();
-    const observer = new ResizeObserver(updateRadius);
-    observer.observe(parent);
-    return () => observer.disconnect();
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(updateRadius);
+      observer.observe(parent);
+      return () => observer.disconnect();
+    }
+    window.addEventListener('resize', updateRadius, { passive: true });
+    return () => window.removeEventListener('resize', updateRadius);
   }, []);
 
   return (

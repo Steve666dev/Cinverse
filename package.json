@@ -41,6 +41,8 @@
     "@types/three": "^0.185.4",
     "@vitejs/plugin-react": "^6.0.4",
     "browserslist": "^4.29.6",
+    "doiuse": "^6.0.6",
+    "es-check": "^9.9.1",
     "lightningcss": "^1.33.0",
     "oxlint": "^1.75.0",
     "pixelmatch": "^8.0.0",
