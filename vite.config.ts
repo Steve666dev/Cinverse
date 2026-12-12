@@ -1,12 +1,22 @@
 import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
+import browserslist from 'browserslist'
+import { browserslistToTargets } from 'lightningcss'
 import { fileURLToPath, URL } from 'node:url'
+
+const cssTargets = browserslistToTargets(browserslist())
 
 export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),
+    },
+  },
+  css: {
+    transformer: 'lightningcss',
+    lightningcss: {
+      targets: cssTargets,
     },
   },
   server: {
@@ -23,8 +33,8 @@ export default defineConfig({
     },
   },
   build: {
-    target: ['es2020', 'chrome87', 'edge88', 'firefox78', 'safari14'],
-    cssTarget: ['chrome87', 'edge88', 'firefox78', 'safari14'],
+    target: ['es2020', 'chrome100', 'edge100', 'firefox100', 'safari15.4'],
+    cssMinify: 'lightningcss',
     rolldownOptions: {
       output: {
         codeSplitting: {

@@ -1,0 +1,792 @@
+{
+  "generatedAt": "2026-12-12T10:35:28.701Z",
+  "mode": "baseline",
+  "passCount": 0,
+  "failCount": 31,
+  "results": [
+    {
+      "id": "iphone-se-webkit",
+      "label": "iPhone SE (WebKit)",
+      "engine": "webkit",
+      "ok": false,
+      "issues": [
+        "window scrolled sideways by 6px",
+        "axe serious/critical (3): aria-allowed-attr[critical], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "console.error (1): Viewport argument key \"interactive-widget\" not recognized and ignored.",
+        "CSP violation (2): Refused to connect to https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap because it does not "
+      ],
+      "warnings": [
+        "dock hidden at scrollY=0 on touch device",
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "6 touch targets <44px: Movies Gallery Home (231x38), INDEX (19) (136x28), View Fixture Movie 1 on IMDb (43x21), TRAILER (133x38)",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 320,
+        "vw": 320,
+        "reelCards": 72,
+        "smallTargetCount": 6,
+        "watchlistStored": false,
+        "axeSevere": 3
+      }
+    },
+    {
+      "id": "iphone-13-webkit",
+      "label": "iPhone 13 (WebKit)",
+      "engine": "webkit",
+      "ok": false,
+      "issues": [
+        "window scrolled sideways by 6px",
+        "axe serious/critical (3): aria-allowed-attr[critical], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "console.error (1): Viewport argument key \"interactive-widget\" not recognized and ignored.",
+        "CSP violation (2): Refused to connect to https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap because it does not "
+      ],
+      "warnings": [
+        "dock hidden at scrollY=0 on touch device",
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "6 touch targets <44px: Movies Gallery Home (231x38), INDEX (19) (136x28), View Fixture Movie 1 on IMDb (43x21), TRAILER (172x33)",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 390,
+        "vw": 390,
+        "reelCards": 72,
+        "smallTargetCount": 6,
+        "watchlistStored": false,
+        "axeSevere": 3
+      }
+    },
+    {
+      "id": "iphone-15-pro-max-webkit",
+      "label": "iPhone 15 Pro Max (WebKit)",
+      "engine": "webkit",
+      "ok": false,
+      "issues": [
+        "window scrolled sideways by 6px",
+        "hero failed to render (neither canvas nor WebGL fallback)",
+        "search trigger not visible after scroll",
+        "axe serious/critical (3): aria-allowed-attr[critical], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "console.error (1): Viewport argument key \"interactive-widget\" not recognized and ignored.",
+        "CSP violation (2): Refused to connect to https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap because it does not "
+      ],
+      "warnings": [
+        "dock hidden at scrollY=0 on touch device",
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "1 touch targets <44px: Movies Gallery Home (231x38)",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 430,
+        "vw": 430,
+        "reelCards": 72,
+        "smallTargetCount": 1,
+        "watchlistStored": false,
+        "axeSevere": 3
+      }
+    },
+    {
+      "id": "phone-landscape-webkit",
+      "label": "Phone Landscape 844x390 (WebKit)",
+      "engine": "webkit",
+      "ok": false,
+      "issues": [
+        "window scrolled sideways by 6px",
+        "hero failed to render (neither canvas nor WebGL fallback)",
+        "search trigger not visible after scroll",
+        "axe serious/critical (3): aria-allowed-attr[critical], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "console.error (1): Viewport argument key \"interactive-widget\" not recognized and ignored.",
+        "CSP violation (2): Refused to connect to https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap because it does not "
+      ],
+      "warnings": [
+        "dock hidden at scrollY=0 on touch device",
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 844,
+        "vw": 844,
+        "reelCards": 72,
+        "smallTargetCount": 0,
+        "watchlistStored": false,
+        "axeSevere": 3
+      }
+    },
+    {
+      "id": "ipad-mini-portrait-webkit",
+      "label": "iPad Mini Portrait (WebKit)",
+      "engine": "webkit",
+      "ok": false,
+      "issues": [
+        "window scrolled sideways by 6px",
+        "hero failed to render (neither canvas nor WebGL fallback)",
+        "search trigger not visible after scroll",
+        "axe serious/critical (3): aria-allowed-attr[critical], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "console.error (1): Viewport argument key \"interactive-widget\" not recognized and ignored.",
+        "CSP violation (2): Refused to connect to https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap because it does not "
+      ],
+      "warnings": [
+        "dock hidden at scrollY=0 on touch device",
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 768,
+        "vw": 768,
+        "reelCards": 72,
+        "smallTargetCount": 0,
+        "watchlistStored": false,
+        "axeSevere": 3
+      }
+    },
+    {
+      "id": "ipad-mini-landscape-webkit",
+      "label": "iPad Mini Landscape (WebKit)",
+      "engine": "webkit",
+      "ok": false,
+      "issues": [
+        "window scrolled sideways by 6px",
+        "axe serious/critical (3): aria-allowed-attr[critical], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "console.error (1): Viewport argument key \"interactive-widget\" not recognized and ignored.",
+        "CSP violation (2): Refused to connect to https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap because it does not "
+      ],
+      "warnings": [
+        "dock hidden at scrollY=0 on touch device",
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "4 touch targets <44px: INDEX (19) (136x28), View Fixture Movie 1 on IMDb (43x21), BUTTON (42x42), BUTTON (42x42)",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 1024,
+        "vw": 1024,
+        "reelCards": 72,
+        "smallTargetCount": 4,
+        "watchlistStored": false,
+        "axeSevere": 3
+      }
+    },
+    {
+      "id": "ipad-pro-portrait-webkit",
+      "label": "iPad Pro Portrait (WebKit)",
+      "engine": "webkit",
+      "ok": false,
+      "issues": [
+        "window scrolled sideways by 6px",
+        "axe serious/critical (3): aria-allowed-attr[critical], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "console.error (1): Viewport argument key \"interactive-widget\" not recognized and ignored.",
+        "CSP violation (2): Refused to connect to https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap because it does not "
+      ],
+      "warnings": [
+        "dock hidden at scrollY=0 on touch device",
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "2 touch targets <44px: INDEX (19) (136x28), View Fixture Movie 1 on IMDb (43x21)",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 834,
+        "vw": 834,
+        "reelCards": 72,
+        "smallTargetCount": 2,
+        "watchlistStored": false,
+        "axeSevere": 3
+      }
+    },
+    {
+      "id": "ipad-pro-landscape-webkit",
+      "label": "iPad Pro Landscape (WebKit)",
+      "engine": "webkit",
+      "ok": false,
+      "issues": [
+        "window scrolled sideways by 6px",
+        "hero failed to render (neither canvas nor WebGL fallback)",
+        "search trigger not visible after scroll",
+        "axe serious/critical (3): aria-allowed-attr[critical], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "console.error (1): Viewport argument key \"interactive-widget\" not recognized and ignored.",
+        "CSP violation (2): Refused to connect to https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap because it does not "
+      ],
+      "warnings": [
+        "dock hidden at scrollY=0 on touch device",
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 1194,
+        "vw": 1194,
+        "reelCards": 72,
+        "smallTargetCount": 0,
+        "watchlistStored": false,
+        "axeSevere": 3
+      }
+    },
+    {
+      "id": "desktop-webkit-1440",
+      "label": "Desktop Safari/WebKit 1440x900",
+      "engine": "webkit",
+      "ok": false,
+      "issues": [
+        "hero failed to render (neither canvas nor WebGL fallback)",
+        "search trigger not visible after scroll",
+        "axe serious/critical (3): aria-allowed-attr[critical], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "console.error (1): Viewport argument key \"interactive-widget\" not recognized and ignored.",
+        "CSP violation (2): Refused to connect to https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap because it does not "
+      ],
+      "warnings": [
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 1434,
+        "vw": 1440,
+        "reelCards": 72,
+        "smallTargetCount": 0,
+        "watchlistStored": false,
+        "axeSevere": 3
+      }
+    },
+    {
+      "id": "desktop-webkit-1920",
+      "label": "Desktop Safari/WebKit 1920x1080",
+      "engine": "webkit",
+      "ok": false,
+      "issues": [
+        "hero failed to render (neither canvas nor WebGL fallback)",
+        "search flow failed: locator.waitFor: Timeout 4000ms exceeded.",
+        "axe serious/critical (3): aria-allowed-attr[critical], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "console.error (1): Viewport argument key \"interactive-widget\" not recognized and ignored.",
+        "CSP violation (2): Refused to connect to https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap because it does not "
+      ],
+      "warnings": [
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 1914,
+        "vw": 1920,
+        "reelCards": 72,
+        "smallTargetCount": 0,
+        "watchlistStored": false,
+        "axeSevere": 3
+      }
+    },
+    {
+      "id": "mode-blocked-storage-webkit",
+      "label": "Blocked Storage (WebKit)",
+      "engine": "webkit",
+      "ok": false,
+      "issues": [
+        "window scrolled sideways by 6px",
+        "hero failed to render (neither canvas nor WebGL fallback)",
+        "search flow failed: locator.waitFor: Timeout 4000ms exceeded.",
+        "axe serious/critical (4): aria-allowed-attr[critical], aria-dialog-name[serious], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "console.error (2): Viewport argument key \"interactive-widget\" not recognized and ignored.",
+        "CSP violation (2): Refused to connect to https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap because it does not "
+      ],
+      "warnings": [
+        "dock hidden at scrollY=0 on touch device",
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "1 touch targets <44px: Movies Gallery Home (231x38)",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 390,
+        "vw": 390,
+        "reelCards": 72,
+        "smallTargetCount": 1,
+        "axeSevere": 4
+      }
+    },
+    {
+      "id": "mode-no-webgl-webkit",
+      "label": "WebGL Disabled (WebKit)",
+      "engine": "webkit",
+      "ok": false,
+      "issues": [
+        "window scrolled sideways by 6px",
+        "hero failed to render (neither canvas nor WebGL fallback)",
+        "WebGL disabled but .a24-webgl-fallback notice not shown",
+        "search flow failed: locator.waitFor: Timeout 4000ms exceeded.",
+        "axe serious/critical (3): aria-allowed-attr[critical], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "console.error (2): Viewport argument key \"interactive-widget\" not recognized and ignored.",
+        "CSP violation (2): Refused to connect to https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap because it does not "
+      ],
+      "warnings": [
+        "dock hidden at scrollY=0 on touch device",
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "1 touch targets <44px: Movies Gallery Home (231x38)",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 390,
+        "vw": 390,
+        "reelCards": 72,
+        "smallTargetCount": 1,
+        "watchlistStored": false,
+        "axeSevere": 3
+      }
+    },
+    {
+      "id": "pixel-7-chromium",
+      "label": "Pixel 7 (Chromium)",
+      "engine": "chromium",
+      "ok": false,
+      "issues": [
+        "axe serious/critical (3): aria-allowed-attr[critical], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "CSP violation (2): Connecting to 'https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap' violates the following Con"
+      ],
+      "warnings": [
+        "dock hidden at scrollY=0 on touch device",
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "6 touch targets <44px: Movies Gallery Home (231x38), INDEX (19) (130x28), View Fixture Movie 1 on IMDb (43x21), TRAILER (201x33)",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 412,
+        "vw": 412,
+        "reelCards": 72,
+        "smallTargetCount": 6,
+        "watchlistStored": false,
+        "axeSevere": 3
+      }
+    },
+    {
+      "id": "galaxy-s9-plus-chromium",
+      "label": "Galaxy S9+ (Chromium)",
+      "engine": "chromium",
+      "ok": false,
+      "issues": [
+        "axe serious/critical (3): aria-allowed-attr[critical], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "CSP violation (2): Connecting to 'https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap' violates the following Con"
+      ],
+      "warnings": [
+        "dock hidden at scrollY=0 on touch device",
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "6 touch targets <44px: Movies Gallery Home (231x38), INDEX (19) (130x28), View Fixture Movie 1 on IMDb (43x21), TRAILER (138x38)",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 320,
+        "vw": 320,
+        "reelCards": 72,
+        "smallTargetCount": 6,
+        "watchlistStored": false,
+        "axeSevere": 3
+      }
+    },
+    {
+      "id": "galaxy-fold-chromium",
+      "label": "Galaxy Fold 280x653 (Chromium)",
+      "engine": "chromium",
+      "ok": false,
+      "issues": [
+        "axe serious/critical (3): aria-allowed-attr[critical], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "CSP violation (2): Connecting to 'https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap' violates the following Con"
+      ],
+      "warnings": [
+        "dock hidden at scrollY=0 on touch device",
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "6 touch targets <44px: Movies Gallery Home (231x38), INDEX (19) (130x28), View Fixture Movie 1 on IMDb (43x21), TRAILER (98x38)",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 280,
+        "vw": 280,
+        "reelCards": 72,
+        "smallTargetCount": 6,
+        "watchlistStored": false,
+        "axeSevere": 3
+      }
+    },
+    {
+      "id": "galaxy-tab-s4-chromium",
+      "label": "Galaxy Tab S4 (Chromium)",
+      "engine": "chromium",
+      "ok": false,
+      "issues": [
+        "axe serious/critical (3): aria-allowed-attr[critical], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "CSP violation (2): Connecting to 'https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap' violates the following Con"
+      ],
+      "warnings": [
+        "dock hidden at scrollY=0 on touch device",
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "2 touch targets <44px: INDEX (19) (130x28), View Fixture Movie 1 on IMDb (43x21)",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 712,
+        "vw": 712,
+        "reelCards": 72,
+        "smallTargetCount": 2,
+        "watchlistStored": false,
+        "axeSevere": 3
+      }
+    },
+    {
+      "id": "desktop-chrome-1366",
+      "label": "Desktop Chromium 1366x768",
+      "engine": "chromium",
+      "ok": false,
+      "issues": [
+        "axe serious/critical (3): aria-allowed-attr[critical], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "CSP violation (2): Connecting to 'https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap' violates the following Con"
+      ],
+      "warnings": [
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 1366,
+        "vw": 1366,
+        "reelCards": 72,
+        "smallTargetCount": 0,
+        "watchlistStored": false,
+        "axeSevere": 3
+      }
+    },
+    {
+      "id": "desktop-chrome-1536",
+      "label": "Desktop Chromium 1536x730 (125%)",
+      "engine": "chromium",
+      "ok": false,
+      "issues": [
+        "axe serious/critical (3): aria-allowed-attr[critical], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "CSP violation (2): Connecting to 'https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap' violates the following Con"
+      ],
+      "warnings": [
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 1536,
+        "vw": 1536,
+        "reelCards": 72,
+        "smallTargetCount": 0,
+        "watchlistStored": false,
+        "axeSevere": 3
+      }
+    },
+    {
+      "id": "desktop-chrome-1920",
+      "label": "Desktop Chromium 1920x1080",
+      "engine": "chromium",
+      "ok": false,
+      "issues": [
+        "intro-loader did not finish within 25s",
+        "axe serious/critical (3): aria-allowed-attr[critical], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "CSP violation (2): Connecting to 'https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap' violates the following Con"
+      ],
+      "warnings": [
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 1920,
+        "vw": 1920,
+        "reelCards": 72,
+        "smallTargetCount": 0,
+        "watchlistStored": false,
+        "axeSevere": 3
+      }
+    },
+    {
+      "id": "desktop-chrome-2560",
+      "label": "Desktop Chromium 2560x1440",
+      "engine": "chromium",
+      "ok": false,
+      "issues": [
+        "intro-loader did not finish within 25s",
+        "search trigger not visible after scroll",
+        "axe serious/critical (3): aria-allowed-attr[critical], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "CSP violation (2): Connecting to 'https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap' violates the following Con"
+      ],
+      "warnings": [
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 2560,
+        "vw": 2560,
+        "reelCards": 72,
+        "smallTargetCount": 0,
+        "watchlistStored": false,
+        "axeSevere": 3
+      }
+    },
+    {
+      "id": "desktop-chrome-3440",
+      "label": "Desktop Chromium 3440x1440 (21:9)",
+      "engine": "chromium",
+      "ok": false,
+      "issues": [
+        "axe serious/critical (3): aria-allowed-attr[critical], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "CSP violation (2): Connecting to 'https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap' violates the following Con"
+      ],
+      "warnings": [
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 3440,
+        "vw": 3440,
+        "reelCards": 72,
+        "smallTargetCount": 0,
+        "watchlistStored": false,
+        "axeSevere": 3
+      }
+    },
+    {
+      "id": "desktop-chrome-3840",
+      "label": "Desktop Chromium 3840x2160 (4K)",
+      "engine": "chromium",
+      "ok": false,
+      "issues": [
+        "intro-loader did not finish within 25s",
+        "movie modal flow failed: locator.click: Timeout 4000ms exceeded.",
+        "axe serious/critical (3): aria-allowed-attr[critical], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "CSP violation (2): Connecting to 'https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap' violates the following Con"
+      ],
+      "warnings": [
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 3840,
+        "vw": 3840,
+        "reelCards": 72,
+        "smallTargetCount": 0,
+        "watchlistStored": false,
+        "axeSevere": 3
+      }
+    },
+    {
+      "id": "mode-reduced-motion-chromium",
+      "label": "Reduced Motion (Chromium)",
+      "engine": "chromium",
+      "ok": false,
+      "issues": [
+        "axe serious/critical (3): aria-allowed-attr[critical], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "CSP violation (2): Connecting to 'https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap' violates the following Con"
+      ],
+      "warnings": [
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 1366,
+        "vw": 1366,
+        "reelCards": 72,
+        "smallTargetCount": 0,
+        "watchlistStored": false,
+        "axeSevere": 3
+      }
+    },
+    {
+      "id": "mode-forced-colors-chromium",
+      "label": "Forced Colors / High Contrast (Chromium)",
+      "engine": "chromium",
+      "ok": false,
+      "issues": [
+        "axe serious/critical (4): aria-allowed-attr[critical], color-contrast[serious], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "CSP violation (2): Connecting to 'https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap' violates the following Con"
+      ],
+      "warnings": [
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 1366,
+        "vw": 1366,
+        "reelCards": 72,
+        "smallTargetCount": 0,
+        "watchlistStored": false,
+        "axeSevere": 4
+      }
+    },
+    {
+      "id": "mode-zoom-200-chromium",
+      "label": "Zoom 200% (683x384 @ DPR2)",
+      "engine": "chromium",
+      "ok": false,
+      "issues": [
+        "axe serious/critical (3): aria-allowed-attr[critical], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "CSP violation (2): Connecting to 'https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap' violates the following Con"
+      ],
+      "warnings": [
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 683,
+        "vw": 683,
+        "reelCards": 72,
+        "smallTargetCount": 0,
+        "watchlistStored": false,
+        "axeSevere": 3
+      }
+    },
+    {
+      "id": "mode-blocked-storage-chromium",
+      "label": "Blocked Storage (Chromium)",
+      "engine": "chromium",
+      "ok": false,
+      "issues": [
+        "axe serious/critical (3): aria-allowed-attr[critical], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "console.error (1): Failed to save tastes SecurityError: Storage blocked by test profile",
+        "CSP violation (2): Connecting to 'https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap' violates the following Con"
+      ],
+      "warnings": [
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 1366,
+        "vw": 1366,
+        "reelCards": 72,
+        "smallTargetCount": 0,
+        "axeSevere": 3
+      }
+    },
+    {
+      "id": "mode-no-webgl-chromium",
+      "label": "WebGL Disabled (Chromium)",
+      "engine": "chromium",
+      "ok": false,
+      "issues": [
+        "intro-loader did not finish within 25s",
+        "axe serious/critical (3): aria-allowed-attr[critical], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "console.error (1): THREE.WebGLRenderer: THREE.WebGLRenderer: Error creating WebGL context.",
+        "CSP violation (2): Connecting to 'https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap' violates the following Con"
+      ],
+      "warnings": [
+        "3/75 imgs missing width/height/aspect-ratio",
+        "3/75 imgs missing loading/decoding",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 1366,
+        "vw": 1366,
+        "reelCards": 72,
+        "smallTargetCount": 0,
+        "watchlistStored": false,
+        "axeSevere": 3
+      }
+    },
+    {
+      "id": "desktop-firefox-1366",
+      "label": "Desktop Firefox 1366x768",
+      "engine": "firefox",
+      "ok": false,
+      "issues": [
+        "movie modal flow failed: locator.click: Timeout 4000ms exceeded.",
+        "axe serious/critical (3): aria-allowed-attr[critical], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "console.error (2): [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked the loading of a resource (connect-src) at https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter"
+      ],
+      "warnings": [
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 1366,
+        "vw": 1366,
+        "reelCards": 72,
+        "smallTargetCount": 0,
+        "watchlistStored": false,
+        "axeSevere": 3
+      }
+    },
+    {
+      "id": "desktop-firefox-1920",
+      "label": "Desktop Firefox 1920x1080",
+      "engine": "firefox",
+      "ok": false,
+      "issues": [
+        "axe serious/critical (4): aria-allowed-attr[critical], aria-dialog-name[serious], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "console.error (2): [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked the loading of a resource (connect-src) at https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter"
+      ],
+      "warnings": [
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 1920,
+        "vw": 1920,
+        "reelCards": 72,
+        "smallTargetCount": 0,
+        "watchlistStored": false,
+        "axeSevere": 4
+      }
+    },
+    {
+      "id": "mode-classic-scrollbars-chromium",
+      "label": "Classic Scrollbars (Chromium)",
+      "engine": "chromium",
+      "ok": false,
+      "issues": [
+        "axe serious/critical (3): aria-allowed-attr[critical], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "CSP violation (2): Connecting to 'https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap' violates the following Con"
+      ],
+      "warnings": [
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 1366,
+        "vw": 1366,
+        "reelCards": 72,
+        "smallTargetCount": 0,
+        "watchlistStored": false,
+        "axeSevere": 3
+      }
+    },
+    {
+      "id": "mode-classic-scrollbars-firefox",
+      "label": "Classic Scrollbars (Firefox)",
+      "engine": "firefox",
+      "ok": false,
+      "issues": [
+        "axe serious/critical (3): aria-allowed-attr[critical], label-content-name-mismatch[serious], nested-interactive[serious]",
+        "console.error (2): [JavaScript Error: \"Content-Security-Policy: The page’s settings blocked the loading of a resource (connect-src) at https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Inter"
+      ],
+      "warnings": [
+        "2/74 imgs missing width/height/aspect-ratio",
+        "2/74 imgs missing loading/decoding",
+        "feedback modal did not open on trigger click"
+      ],
+      "metrics": {
+        "scrollW": 1366,
+        "vw": 1366,
+        "reelCards": 72,
+        "smallTargetCount": 0,
+        "watchlistStored": false,
+        "axeSevere": 3
+      }
+    }
+  ]
+}
