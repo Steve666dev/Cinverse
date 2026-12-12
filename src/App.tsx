@@ -19,6 +19,7 @@ import IntroLoader from './components/IntroLoader';
 import ErrorBoundary from './components/ErrorBoundary';
 import { safeSessionStorage } from './utils/safeStorage';
 import { attachVisualViewportVars } from './utils/visualViewportInset';
+import { prefersReducedMotion } from './utils/motionPrefs';
 import type { Movie, CastMember } from './types';
 import type { A24Film } from './data/a24Films';
 import { ScrollProvider } from './context/ScrollContext';
@@ -231,8 +232,9 @@ function AppInner() {
     if (hasTriggeredFadeRef.current) return;
     const startedAt = introStartTimeRef.current || Date.now();
     const elapsed = Date.now() - startedAt;
-    const MIN_INTRO_DURATION = 2800;
-    const MAX_HERO_WAIT = 4800;
+    const reduced = prefersReducedMotion();
+    const MIN_INTRO_DURATION = reduced ? 150 : 2800;
+    const MAX_HERO_WAIT = reduced ? 400 : 4800;
     if (elapsed < MIN_INTRO_DURATION) {
       if (readinessTimerRef.current !== null) clearTimeout(readinessTimerRef.current);
       readinessTimerRef.current = setTimeout(() => {

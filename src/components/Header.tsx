@@ -1,10 +1,12 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useWatchlist } from '../context/watchlistStore';
 import { Dock, DockIcon, DockItem, DockLabel } from './core/dock';
 import { CineverseDoodleLogo } from './core/CineverseDoodleLogo';
 import gsap from 'gsap';
 import { lockBodyScroll, unlockBodyScroll } from '../utils/scrollLock';
+import { useDialogFocusTrap } from '../utils/dialogFocusTrap';
+import { getScrollBehavior } from '../utils/motionPrefs';
 import './Header.css';
 
 const GENRES = [
@@ -83,6 +85,21 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
     };
   }, []);
 
+  const searchOverlayRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(searchOverlayRef, isOpen, { initialFocusRef: inputRef });
+
+  useLayoutEffect(() => {
+    const el = searchOverlayRef.current as (HTMLDivElement & { inert?: boolean }) | null;
+    if (!el) return;
+    if (isOpen) {
+      el.inert = false;
+      el.removeAttribute('inert');
+    } else {
+      el.inert = true;
+      el.setAttribute('inert', '');
+    }
+  }, [isOpen]);
+
   useEffect(() => {
     if (!isOpen) return;
     lockBodyScroll();
@@ -103,7 +120,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
       setIsOpen(false);
       setQuery('');
       if (navScrollTimerRef.current !== null) clearTimeout(navScrollTimerRef.current);
-      navScrollTimerRef.current = setTimeout(() => document.getElementById('search-results')?.scrollIntoView({ behavior: 'smooth' }), 200);
+      navScrollTimerRef.current = setTimeout(() => document.getElementById('search-results')?.scrollIntoView({ behavior: getScrollBehavior() }), 200);
     }
   };
 
@@ -112,7 +129,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
     if (onDiscover) onDiscover(genre.id, activeLang.code);
     setIsOpen(false);
     if (navScrollTimerRef.current !== null) clearTimeout(navScrollTimerRef.current);
-    navScrollTimerRef.current = setTimeout(() => document.getElementById('discover')?.scrollIntoView({ behavior: 'smooth' }), 200);
+    navScrollTimerRef.current = setTimeout(() => document.getElementById('discover')?.scrollIntoView({ behavior: getScrollBehavior() }), 200);
   };
 
   const handleLangSelect = (lang: typeof LANGUAGES[0]) => {
@@ -120,14 +137,14 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
     if (onDiscover) onDiscover(activeGenre.id, lang.code);
     setIsOpen(false);
     if (navScrollTimerRef.current !== null) clearTimeout(navScrollTimerRef.current);
-    navScrollTimerRef.current = setTimeout(() => document.getElementById('discover')?.scrollIntoView({ behavior: 'smooth' }), 200);
+    navScrollTimerRef.current = setTimeout(() => document.getElementById('discover')?.scrollIntoView({ behavior: getScrollBehavior() }), 200);
   };
 
   const handleLogoClick = () => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({ top: 0, behavior: getScrollBehavior() });
   };
 
-  const handleWatchlistClick = () => (document.getElementById('watchlist') || document.getElementById('discover'))?.scrollIntoView({ behavior: 'smooth' });
+  const handleWatchlistClick = () => (document.getElementById('watchlist') || document.getElementById('discover'))?.scrollIntoView({ behavior: getScrollBehavior() });
 
   // Unified scroll handler: Smart Header hide/show + Floating Dock visibility
   useEffect(() => {
@@ -246,10 +263,12 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
       {/* Unified Search Drop-down down from CINEVERSE Header */}
       {createPortal(
         <div
+          ref={searchOverlayRef}
           className={`header-motion-search-overlay${isOpen ? ' open' : ''}`}
           onClick={() => setIsOpen(false)}
           role={isOpen ? 'dialog' : undefined}
           aria-modal={isOpen ? 'true' : undefined}
+          aria-hidden={!isOpen}
           aria-label="Search and filter movies"
         >
           <div className={`search-ambient-glow ${animState === 'expanded' ? 'glow-expanded' : animState === 'initial' ? 'glow-active' : ''}`} />

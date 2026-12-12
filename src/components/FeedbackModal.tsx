@@ -15,6 +15,7 @@ interface FeedbackModalProps {
 const COMMON_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif';
 
 import { safeLocalStorage } from '../utils/safeStorage';
+import { prefersReducedMotion } from '../utils/motionPrefs';
 
 const FEEDBACK_DRAFT_KEY = 'cineverse_feedback_draft';
 
@@ -62,6 +63,7 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
 
   // Trigger side cannons confetti effect on submit
   const triggerSideCannons = () => {
+    if (prefersReducedMotion()) return;
     const end = Date.now() + 3 * 1000; // 3 seconds
     const colors = ['#a786ff', '#fd8bbc', '#eca184', '#f8deb1'];
 

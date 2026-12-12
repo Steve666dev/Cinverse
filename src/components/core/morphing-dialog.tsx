@@ -15,6 +15,8 @@ import { createPortal } from "react-dom";
 import { motion, MotionConfig, AnimatePresence, type Transition } from "framer-motion";
 import { X } from "lucide-react";
 import { lockBodyScroll, unlockBodyScroll } from "../../utils/scrollLock";
+import { useDialogFocusTrap } from "../../utils/dialogFocusTrap";
+import { prefersReducedMotion } from "../../utils/motionPrefs";
 
 interface MorphingDialogContextType {
   isOpen: boolean;
@@ -69,7 +71,7 @@ export function MorphingDialog({
     <MorphingDialogContext.Provider
       value={{ isOpen, setIsOpen, uniqueId, triggerRef, transition }}
     >
-      <MotionConfig transition={transition}>{children}</MotionConfig>
+      <MotionConfig transition={prefersReducedMotion() ? { duration: 0 } : transition} reducedMotion="user">{children}</MotionConfig>
     </MorphingDialogContext.Provider>
   );
 }
@@ -165,7 +167,7 @@ export function MorphingDialogContainer({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
+            transition={{ duration: prefersReducedMotion() ? 0 : 0.2 }}
             onClick={() => setIsOpen(false)}
             style={{
               position: "absolute",
@@ -200,6 +202,8 @@ export function MorphingDialogContent({
   "aria-label": ariaLabel,
 }: MorphingDialogContentProps) {
   const { isOpen, setIsOpen, uniqueId } = useMorphingDialog();
+  const contentRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(contentRef, isOpen);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -221,6 +225,7 @@ export function MorphingDialogContent({
 
   return (
     <motion.div
+      ref={contentRef}
       layoutId={`morphing-dialog-${uniqueId}`}
       onClick={(e) => e.stopPropagation()}
       className={className}

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { cropPosterToSquareCanvas } from '../utils/posterCrop';
 import { safeLocalStorage } from '../utils/safeStorage';
+import { useDialogFocusTrap } from '../utils/dialogFocusTrap';
 import gsap from 'gsap';
 import './MoviesGallery.css';
 import type { A24Film } from '../data/a24Films';
@@ -576,6 +577,9 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     if (targetProgressRef.current > maxIdx) targetProgressRef.current = maxIdx;
     if (animStateRef.current.progress > maxIdx) animStateRef.current.progress = maxIdx;
   }, [films.length]);
+
+  const indexDrawerRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(indexDrawerRef, isIndexOpen);
 
   useEffect(() => {
     if (!isIndexOpen) return;
@@ -1884,6 +1888,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
           <button
             type="button"
             className="a24-index-toggle"
+            aria-expanded={isIndexOpen}
             onClick={() => setIsIndexOpen(!isIndexOpen)}
           >
             <List size={14} />
@@ -2027,6 +2032,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
                   className="a24-btn-details"
                   onClick={() => onOpenMovieModal?.(activeFilm)}
                   title="View full film details"
+                  aria-label="View full film details"
                 >
                   <Info size={14} />
                 </button>
@@ -2053,6 +2059,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
               onClick={handlePrev}
               disabled={clampedActiveIndex === 0}
               title="Previous Disc (Arrow Left)"
+              aria-label="Previous release"
             >
               <ChevronLeft size={18} />
             </button>
@@ -2063,6 +2070,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
               onClick={handleNext}
               disabled={clampedActiveIndex >= films.length - 1}
               title="Next Disc (Arrow Right)"
+              aria-label="Next release"
             >
               <ChevronRight size={18} />
             </button>

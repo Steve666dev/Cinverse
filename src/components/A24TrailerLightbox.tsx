@@ -4,6 +4,8 @@ import './A24TrailerLightbox.css';
 import type { A24Film } from '../data/a24Films';
 import { fetchTrailerVideoId, fetchTrailerFallbackSources, type TrailerFallbackSources } from '../data/api';
 import { lockBodyScroll, unlockBodyScroll } from '../utils/scrollLock';
+import { useDialogFocusTrap } from '../utils/dialogFocusTrap';
+import { prefersReducedMotion } from '../utils/motionPrefs';
 import {
   buildDailymotionEmbedUrl,
   buildImdbTrailerUrl,
@@ -111,6 +113,8 @@ export const A24TrailerLightbox: React.FC<A24TrailerLightboxProps> = ({ film, is
     };
   }, [isOpen, film, filmKey, directId]);
 
+  useDialogFocusTrap(cardRef, isOpen);
+
   useEffect(() => {
     if (!isOpen) return;
 
@@ -127,16 +131,21 @@ export const A24TrailerLightbox: React.FC<A24TrailerLightboxProps> = ({ film, is
     const backdropEl = backdropRef.current;
     const cardEl = cardRef.current;
     if (backdropEl && cardEl) {
-      gsap.fromTo(
-        backdropEl,
-        { opacity: 0 },
-        { opacity: 1, duration: 0.25, ease: 'power2.out' }
-      );
-      gsap.fromTo(
-        cardEl,
-        { opacity: 0, scale: 0.95, y: 16 },
-        { opacity: 1, scale: 1, y: 0, duration: 0.35, ease: 'power3.out' }
-      );
+      if (prefersReducedMotion()) {
+        gsap.set(backdropEl, { opacity: 1 });
+        gsap.set(cardEl, { opacity: 1, scale: 1, y: 0 });
+      } else {
+        gsap.fromTo(
+          backdropEl,
+          { opacity: 0 },
+          { opacity: 1, duration: 0.25, ease: 'power2.out' }
+        );
+        gsap.fromTo(
+          cardEl,
+          { opacity: 0, scale: 0.95, y: 16 },
+          { opacity: 1, scale: 1, y: 0, duration: 0.35, ease: 'power3.out' }
+        );
+      }
     }
 
     return () => {

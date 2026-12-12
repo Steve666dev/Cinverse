@@ -10,6 +10,9 @@ import './MovieModal.css';
 import { recordTaste } from '../utils/tasteTracker';
 import { BookmarkIcon } from './BookmarkIcon';
 import { lockBodyScroll, unlockBodyScroll } from '../utils/scrollLock';
+import { useDialogFocusTrap } from '../utils/dialogFocusTrap';
+
+const isActorModalOpen = () => typeof document !== 'undefined' && Boolean(document.getElementById('actorBackdrop'));
 import {
   buildDailymotionEmbedUrl,
   buildImdbTrailerUrl,
@@ -387,6 +390,10 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
     resolveAndPlayTrailer(displayMovie);
   };
 
+  const modalCardFocusRef = useRef<HTMLDivElement>(null);
+  const isMovieTrapPaused = isActorModalOpen;
+  useDialogFocusTrap(modalCardFocusRef, Boolean(movie), { paused: isMovieTrapPaused });
+
   useEffect(() => {
     if (!movie) return;
     lockBodyScroll();
@@ -563,7 +570,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
       <div id="modalBackdrop" className="open" onClick={onClose} onWheel={e => e.stopPropagation()}>
         <div style={{ position: 'relative', display: 'flex', borderRadius: '16px' }}>
           
-          <div id="modalCard" onClick={e => e.stopPropagation()} onWheel={e => e.stopPropagation()}>
+          <div id="modalCard" ref={modalCardFocusRef} onClick={e => e.stopPropagation()} onWheel={e => e.stopPropagation()}>
             <div
             id="modalPoster"
             className={`motif-${activeMovie.motif}`}
