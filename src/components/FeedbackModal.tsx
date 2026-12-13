@@ -42,15 +42,25 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const confettiRafRef = useRef<number | null>(null);
+  const confettiCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const confettiCleanupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => {
-    return () => {
-      if (confettiRafRef.current !== null) {
-        cancelAnimationFrame(confettiRafRef.current);
-        confettiRafRef.current = null;
-      }
-    };
-  }, []);
+  const cleanupConfetti = () => {
+    if (confettiRafRef.current !== null) {
+      cancelAnimationFrame(confettiRafRef.current);
+      confettiRafRef.current = null;
+    }
+    if (confettiCleanupTimerRef.current !== null) {
+      clearTimeout(confettiCleanupTimerRef.current);
+      confettiCleanupTimerRef.current = null;
+    }
+    if (confettiCanvasRef.current) {
+      confettiCanvasRef.current.remove();
+      confettiCanvasRef.current = null;
+    }
+  };
+
+  useEffect(() => cleanupConfetti, []);
 
   useEffect(() => {
     if (submitted) return;
@@ -61,32 +71,55 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
     }
   }, [email, subject, description, submitted]);
 
-  // Trigger side cannons confetti effect on submit
+  // Trigger side cannons confetti effect on submit (useWorker: false keeps strict script-src 'self' CSP clean)
   const triggerSideCannons = () => {
-    if (prefersReducedMotion()) return;
+    if (prefersReducedMotion() || typeof document === 'undefined') return;
+    cleanupConfetti();
+
+    const canvas = document.createElement('canvas');
+    canvas.setAttribute('aria-hidden', 'true');
+    Object.assign(canvas.style, {
+      position: 'fixed',
+      inset: '0',
+      width: '100%',
+      height: '100%',
+      pointerEvents: 'none',
+      zIndex: '100001',
+    });
+    document.body.appendChild(canvas);
+    confettiCanvasRef.current = canvas;
+
+    const fire = confetti.create(canvas, { resize: true, useWorker: false });
     const end = Date.now() + 3 * 1000; // 3 seconds
     const colors = ['#a786ff', '#fd8bbc', '#eca184', '#f8deb1'];
 
     const frame = () => {
-      if (Date.now() > end) return;
+      if (Date.now() > end) {
+        confettiRafRef.current = null;
+        confettiCleanupTimerRef.current = setTimeout(() => {
+          if (confettiCanvasRef.current === canvas) {
+            canvas.remove();
+            confettiCanvasRef.current = null;
+          }
+        }, 1800);
+        return;
+      }
 
-      confetti({
+      void fire({
         particleCount: 2,
         angle: 60,
         spread: 55,
         startVelocity: 60,
         origin: { x: 0, y: 0.5 },
         colors: colors,
-        zIndex: 100001,
       });
-      confetti({
+      void fire({
         particleCount: 2,
         angle: 120,
         spread: 55,
         startVelocity: 60,
         origin: { x: 1, y: 0.5 },
         colors: colors,
-        zIndex: 100001,
       });
 
       confettiRafRef.current = requestAnimationFrame(frame);

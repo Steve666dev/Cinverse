@@ -51,9 +51,9 @@ function AppInner() {
   const [hydratedWatchlistMovies, setHydratedWatchlistMovies] = useState<Movie[]>([]);
   const [isExploring, setIsExploring] = useState(false);
   const [hasExplored, setHasExplored] = useState(false);
-  const [isIntroMounted, setIsIntroMounted] = useState(true);
+  const [isIntroMounted, setIsIntroMounted] = useState(() => !prefersReducedMotion());
   const [isIntroFadingOut, setIsIntroFadingOut] = useState(false);
-  const [shouldMountHero, setShouldMountHero] = useState(false);
+  const [shouldMountHero, setShouldMountHero] = useState(() => prefersReducedMotion());
   const reelsReadyRef = useRef(false);
   const heroReadyRef = useRef(false);
   const introStartTimeRef = useRef<number>(0);
@@ -223,6 +223,10 @@ function AppInner() {
     setIsIntroFadingOut(true);
     void import('./components/MovieModal');
     if (revealTimerRef.current !== null) clearTimeout(revealTimerRef.current);
+    if (prefersReducedMotion()) {
+      setIsIntroMounted(false);
+      return;
+    }
     revealTimerRef.current = setTimeout(() => {
       setIsIntroMounted(false);
     }, 700);

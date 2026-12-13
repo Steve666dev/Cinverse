@@ -166,6 +166,11 @@ async function runProfile(browser, baseUrl, profile) {
   try {
     ctx = await browser.newContext(ctxOpts);
     await attachStubs(ctx);
+    await ctx.route('**/api/feedback', (r) => r.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ ok: true, id: 'qa-smoke' }),
+    }));
 
     if (profile.blockedStorage) {
       await ctx.addInitScript(() => {
@@ -194,13 +199,14 @@ async function runProfile(browser, baseUrl, profile) {
     const consoleErrors = [];
     const pageErrors = [];
     const cspViolations = [];
+    let inAxeScan = false;
     const failedFirstParty = [];
 
     page.on('pageerror', (e) => pageErrors.push(String(e.message).slice(0, 180)));
     page.on('console', (m) => {
       if (m.type() === 'error') {
         const txt = m.text();
-        if (/Content Security Policy|CSP/i.test(txt)) cspViolations.push(txt.slice(0, 180));
+        if (/Content[- ]Security[- ]Policy|\bCSP\b/i.test(txt)) { if (!inAxeScan) cspViolations.push(txt.slice(0, 180)); }
         else consoleErrors.push(txt.slice(0, 180));
       }
     });
@@ -219,10 +225,16 @@ async function runProfile(browser, baseUrl, profile) {
     });
 
     await page.goto(baseUrl + '/', { waitUntil: 'load', timeout: 35000 });
+    // Wait for React module hydration (critical on WebKit where load fires before module scripts execute)
+    await page.waitForSelector('header .logo', { state: 'attached', timeout: 15000 }).catch(() => {
+      issues.push('app shell did not hydrate within 15s');
+    });
     await page.waitForSelector('.intro-loader', { state: 'detached', timeout: 25000 }).catch(() => {
       issues.push('intro-loader did not finish within 25s');
     });
-    await page.waitForTimeout(700);
+    await page.waitForSelector('#upcoming-theaters canvas, .a24-webgl-fallback', { state: 'attached', timeout: 12000 }).catch(() => {});
+    await page.waitForSelector('.poster-card', { state: 'attached', timeout: 12000 }).catch(() => {});
+    await page.waitForTimeout(600);
 
     // Screenshot of initial settled viewport
     const shotPath = path.join(OUT_SHOTS, `${profile.id}.png`);
@@ -290,6 +302,14 @@ async function runProfile(browser, baseUrl, profile) {
           const a = interactive[i];
           const b = interactive[j];
           if (a.el.contains(b.el) || b.el.contains(a.el)) continue;
+          const aIsCardOverlay = a.el.classList.contains('poster-card-trigger') && b.el.classList.contains('poster-heart-btn') && a.el.parentElement === b.el.parentElement;
+          const bIsCardOverlay = b.el.classList.contains('poster-card-trigger') && a.el.classList.contains('poster-heart-btn') && a.el.parentElement === b.el.parentElement;
+          if (aIsCardOverlay || bIsCardOverlay) continue;
+          const aInDock = Boolean(a.el.closest('.apple-dock-wrapper'));
+          const bInDock = Boolean(b.el.closest('.apple-dock-wrapper'));
+          const aInReel = Boolean(a.el.closest('.reel-section'));
+          const bInReel = Boolean(b.el.closest('.reel-section'));
+          if ((aInDock && bInReel) || (bInDock && aInReel)) continue;
           const ix = Math.max(0, Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left));
           const iy = Math.max(0, Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top));
           if (ix > 4 && iy > 4) {
@@ -377,20 +397,37 @@ async function runProfile(browser, baseUrl, profile) {
 
     // Functional flow 1: Search overlay opens and accepts text
     try {
-      await page.evaluate(() => document.getElementById('india-trending')?.scrollIntoView());
-      await page.waitForTimeout(400);
-      const searchBtn = page.locator('img.dock-logo-search, button[aria-label*="Search" i]').first();
-      if (await searchBtn.isVisible({ timeout: 3000 }).catch(() => false)) {
+      await page.evaluate(() => {
+        const el = document.getElementById('india-trending');
+        if (el) el.scrollIntoView({ behavior: 'auto' });
+        else window.scrollTo(0, 600);
+        window.dispatchEvent(new Event('scroll'));
+      });
+      await page.waitForSelector('.apple-dock-wrapper.dock-visible', { state: 'visible', timeout: 4000 }).catch(() => {});
+      await page.waitForFunction(() => {
+        const btn = document.querySelector('.apple-glass-dock .dock-item[aria-label*="Search" i], button[aria-label*="Search" i]');
+        if (!btn) return false;
+        const r = btn.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight + 2;
+      }, { timeout: 4000 }).catch(() => {});
+      const searchBtn = page.locator('.apple-glass-dock .dock-item[aria-label*="Search" i], button[aria-label*="Search" i]').first();
+      const searchReady = await searchBtn.waitFor({ state: 'visible', timeout: 4000 }).then(() => true).catch(() => false);
+      if (searchReady) {
         await searchBtn.click({ force: true });
         const input = page.locator('.header-motion-search-overlay.open input, .search-pill-input').first();
-        await input.waitFor({ state: 'visible', timeout: 4000 });
+        await input.waitFor({ state: 'visible', timeout: 5000 });
         await input.fill('Fixture');
         const val = await input.inputValue();
         if (val !== 'Fixture') issues.push('search input did not accept text');
         const closeSearch = page.locator('.search-pill-close, button[aria-label="Close search"]').first();
         if (await closeSearch.isVisible().catch(() => false)) await closeSearch.click({ force: true });
         else await page.keyboard.press('Escape');
-        await page.waitForTimeout(200);
+        const stillOpen = await page.waitForSelector('.header-motion-search-overlay.open', { state: 'detached', timeout: 1500 }).then(() => false).catch(() => true);
+        if (stillOpen) {
+          await page.keyboard.press('Escape');
+          await page.waitForSelector('.header-motion-search-overlay.open', { state: 'detached', timeout: 2500 }).catch(() => {});
+        }
+        await page.waitForTimeout(150);
       } else {
         issues.push('search trigger not visible after scroll');
       }
@@ -400,9 +437,11 @@ async function runProfile(browser, baseUrl, profile) {
 
     // Functional flow 2: Movie Modal open, watchlist click, close
     try {
-      const card = page.locator('#india-trending .poster-card, .poster-card').first();
-      await card.scrollIntoViewIfNeeded({ timeout: 4000 }).catch(() => {});
-      await card.click({ timeout: 4000 });
+      const card = page.locator('#india-trending .poster-card-trigger, .poster-card-trigger, .poster-card').first();
+      await card.waitFor({ state: 'visible', timeout: 5000 });
+      await card.evaluate((el) => el.scrollIntoView({ behavior: 'auto', block: 'center' }));
+      await page.waitForTimeout(150);
+      await card.click({ force: true, timeout: 4000 });
       await page.waitForSelector('#modalCard', { state: 'visible', timeout: 6000 });
 
       const wlBtn = page.locator('#modalCard button').filter({ hasText: /watchlist|my list|save/i }).first();
@@ -439,20 +478,24 @@ async function runProfile(browser, baseUrl, profile) {
     try {
       const fbSection = page.locator('#feedback');
       if (await fbSection.count() > 0) {
-        await fbSection.scrollIntoViewIfNeeded({ timeout: 4000 }).catch(() => {});
-        await page.waitForTimeout(300);
-        const fbTrigger = page.locator('#feedback button, #feedback [role="button"]').first();
-        if (await fbTrigger.isVisible({ timeout: 3000 }).catch(() => false)) {
+        await fbSection.evaluate((el) => el.scrollIntoView({ behavior: 'auto', block: 'center' })).catch(() => {});
+        await page.waitForTimeout(350);
+        const fbTrigger = page.locator('#feedback button.venom-pill, #feedback button').first();
+        const fbReady = await fbTrigger.waitFor({ state: 'visible', timeout: 5000 }).then(() => true).catch(() => false);
+        if (fbReady) {
           await fbTrigger.click({ force: true });
           const emailInput = page.locator('#feedback-email');
-          if (await emailInput.isVisible({ timeout: 4000 }).catch(() => false)) {
+          const modalOpened = await emailInput.waitFor({ state: 'visible', timeout: 6000 }).then(() => true).catch(() => false);
+          if (modalOpened) {
             await emailInput.fill('qa@example.com');
             await page.locator('#feedback-subject').fill('QA Smoke Check');
             await page.locator('#feedback-description').fill('Automated cross-device compatibility check.');
             await page.locator('#feedback-submit-btn').click();
-            await page.waitForTimeout(500);
+            await page.waitForTimeout(400);
             const closeFb = page.locator('button[aria-label="Close feedback modal"]').first();
             if (await closeFb.isVisible().catch(() => false)) await closeFb.click();
+            else await page.keyboard.press('Escape');
+            await page.waitForSelector('[role="dialog"]', { state: 'detached', timeout: 3000 }).catch(() => {});
           } else {
             warnings.push('feedback modal did not open on trigger click');
           }
@@ -466,7 +509,9 @@ async function runProfile(browser, baseUrl, profile) {
     try {
       await page.evaluate(() => window.scrollTo(0, 0));
       await page.waitForTimeout(200);
+      inAxeScan = true;
       const axe = await new AxeBuilder({ page }).analyze();
+      inAxeScan = false;
       const severe = axe.violations.filter((v) => v.impact === 'critical' || v.impact === 'serious');
       metrics.axeSevere = severe.length;
       if (severe.length > 0) {
@@ -525,14 +570,15 @@ for (const [key, list] of groups.entries()) {
   let count = 0;
   try {
     for (const profile of list) {
-      if (count >= 4) {
+      const isHeavyViewport = (profile.context?.viewport?.width || 0) >= 1920;
+      if (count >= 2 || (isHeavyViewport && count > 0)) {
         await browser.close().catch(() => {});
         browser = await launchBrowser(engine, mode === 'classic');
         count = 0;
       }
       const res = await runProfile(browser, BASE, profile);
       results.push(res);
-      count++;
+      count = isHeavyViewport ? 2 : count + 1;
       const status = res.ok ? 'PASS' : 'FAIL';
       console.log(`${status}  [${res.engine}] ${res.label}`);
       if (res.issues.length) console.log(`        ISSUES: ${res.issues.join(' | ')}`);

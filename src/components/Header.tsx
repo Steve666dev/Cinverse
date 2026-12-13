@@ -334,7 +334,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
                 onClick={() => setIsOpen(false)}
                 aria-label="Close search"
               >
-                Esc
+                <span aria-hidden="true">Esc</span>
               </button>
             </div>
 
