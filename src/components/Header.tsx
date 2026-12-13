@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useWatchlist } from '../context/watchlistStore';
 import { Dock, DockIcon, DockItem, DockLabel } from './core/dock';
 import { CineverseDoodleLogo } from './core/CineverseDoodleLogo';
+import { SearchArrowMetalButton } from './SearchArrowMetalButton';
 import gsap from 'gsap';
 import { lockBodyScroll, unlockBodyScroll } from '../utils/scrollLock';
 import { useDialogFocusTrap } from '../utils/dialogFocusTrap';
@@ -320,19 +321,14 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
                     ✕
                   </button>
                 )}
-                <button type="submit" className="search-pill-submit" aria-label="Submit search">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M5 12h14" />
-                    <path d="m12 5 7 7-7 7" />
-                  </svg>
-                </button>
+                <SearchArrowMetalButton active={isOpen} />
               </form>
 
               <button
                 type="button"
                 className="search-pill-close"
                 onClick={() => setIsOpen(false)}
-                aria-label="Close search"
+                aria-label="Esc, close search"
               >
                 <span aria-hidden="true">Esc</span>
               </button>

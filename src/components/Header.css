@@ -1285,6 +1285,14 @@ header.scrolled {
   background: rgba(255, 255, 255, 0.28);
 }
 
+.search-pill-submit-metal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border-radius: 50%;
+}
+
 .search-pill-submit {
   display: flex;
   align-items: center;
@@ -1292,17 +1300,22 @@ header.scrolled {
   width: 38px;
   height: 38px;
   border-radius: 50%;
-  background: #ffffff;
-  color: #09090b;
-  border: none;
+  background: #141418;
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.26);
   cursor: pointer;
-  transition: transform 0.2s ease, background 0.2s ease;
+  transition: background-color 0.2s ease, color 0.2s ease;
   flex-shrink: 0;
 }
 
 .search-pill-submit:hover {
-  transform: scale(1.06);
-  background: #f4f4f5;
+  background: #1d1d24;
+  color: #ffffff;
+}
+
+.search-pill-submit:focus-visible {
+  outline: 2px solid #60a5fa;
+  outline-offset: 3px;
 }
 
 .search-pill-close {
