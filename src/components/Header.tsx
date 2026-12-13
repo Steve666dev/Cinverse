@@ -151,28 +151,31 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
   useEffect(() => {
     let rafId: number | null = null;
     let lastScrollY = window.scrollY;
-    let heroThreshold = 350;
 
-    const isTouchOrTablet = () => {
-      const coarse = Boolean(window.matchMedia?.('(hover: none) and (pointer: coarse)').matches);
-      const anyCoarse = Boolean(window.matchMedia?.('(pointer: coarse)').matches);
-      return coarse || (anyCoarse && window.innerWidth <= 1280);
-    };
-
-    const measureThreshold = () => {
+    const hasClearedCdSection = (currentScrollY: number): boolean => {
+      if (currentScrollY <= 20) return false;
       const cdHero = document.getElementById('upcoming-theaters') || document.querySelector('.a24-disc-hero');
-      const heroHeight = cdHero ? cdHero.clientHeight : window.innerHeight;
-      heroThreshold = Math.min(heroHeight * 0.4, 350);
+      if (cdHero) {
+        const rect = cdHero.getBoundingClientRect();
+        if (rect.height > 0) {
+          return rect.bottom <= Math.max(140, window.innerHeight * 0.25);
+        }
+      }
+      return currentScrollY > Math.max(window.innerHeight * 0.75, 520);
     };
 
     let inFeedback = false;
+    const updateDockVisibility = (currentScrollY: number) => {
+      const nextVisible = hasClearedCdSection(currentScrollY) && !inFeedback;
+      setIsDockVisible((prev) => (prev === nextVisible ? prev : nextVisible));
+    };
+
     const feedbackEl = document.getElementById('feedback');
     const feedbackObserver = feedbackEl && typeof IntersectionObserver !== 'undefined'
       ? new IntersectionObserver(([entry]) => {
           inFeedback = Boolean(entry?.isIntersecting);
           const y = window.scrollY || document.documentElement.scrollTop;
-          const nextVisible = (isTouchOrTablet() || y > heroThreshold) && !inFeedback;
-          setIsDockVisible((prev) => (prev === nextVisible ? prev : nextVisible));
+          updateDockVisibility(y);
         }, { rootMargin: '0px 0px -30% 0px' })
       : null;
     if (feedbackEl && feedbackObserver) feedbackObserver.observe(feedbackEl);
@@ -198,17 +201,14 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
         }
         lastScrollY = currentScrollY;
 
-        const nextVisible = (isTouchOrTablet() || currentScrollY > heroThreshold) && !inFeedback;
-        setIsDockVisible((prev) => (prev === nextVisible ? prev : nextVisible));
+        updateDockVisibility(currentScrollY);
       });
     };
 
     const handleResize = () => {
-      measureThreshold();
       onScroll();
     };
 
-    measureThreshold();
     onScroll();
     window.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', handleResize, { passive: true });
