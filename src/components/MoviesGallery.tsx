@@ -1945,14 +1945,20 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
                     >
                       <span className="a24-imdb-inline-pill">IMDb</span>
                     </a>
-                    {formatDisplayRating(activeFilm.imdbRating) ? (
-                      <>
-                        <span style={{ color: '#f5c518', fontWeight: 800 }}>★ {formatDisplayRating(activeFilm.imdbRating)}/10</span>
-                        {activeFilm.imdbVotes && <span style={{ color: '#888', fontSize: '0.75rem' }}>({String(activeFilm.imdbVotes).replace(/\s*votes$/i, '')})</span>}
-                      </>
-                    ) : (
-                      <span style={{ color: '#888', fontSize: '0.85rem' }}>Not Rated Yet</span>
-                    )}
+                    {(() => {
+                      const score = formatDisplayRating(activeFilm.imdbRating, activeFilm.rating);
+                      if (score) {
+                        return (
+                          <>
+                            <span style={{ color: '#f5c518', fontWeight: 800 }}>★ {score}/10</span>
+                            {activeFilm.imdbRating && activeFilm.imdbVotes && (
+                              <span style={{ color: '#888', fontSize: '0.75rem' }}>({String(activeFilm.imdbVotes).replace(/\s*votes$/i, '')})</span>
+                            )}
+                          </>
+                        );
+                      }
+                      return <span style={{ color: '#888', fontSize: '0.85rem' }}>{activeFilm.status === 'upcoming' ? 'Coming Soon' : 'Not Rated Yet'}</span>;
+                    })()}
                   </p>
                 </div>
 
@@ -2106,10 +2112,10 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
                     {film.releaseDate}
                   </span>
                 )}
-                {formatDisplayRating(film.imdbRating) ? (
-                  <span>★ {formatDisplayRating(film.imdbRating)}</span>
+                {formatDisplayRating(film.imdbRating, film.rating) ? (
+                  <span>★ {formatDisplayRating(film.imdbRating, film.rating)}</span>
                 ) : (
-                  <span style={{ color: '#888', fontWeight: 500 }}>Unrated</span>
+                  <span style={{ color: '#888', fontWeight: 500 }}>{film.status === 'upcoming' ? 'Soon' : 'Unrated'}</span>
                 )}
               </span>
             </button>
