@@ -20,5 +20,26 @@ globalThis.fetch = async (input, init) => {
     return json({ status_message: 'not found' }, 404);
   }
   if (u.hostname === 'www.omdbapi.com') { const imdb = u.searchParams.get('i') || 'tt2000001'; return json({ Response: 'True', imdbID: imdb, Title: u.searchParams.get('t') || 'Fixture', Year: '2026', Type: 'movie', imdbRating: '7.4', imdbVotes: '12,345', Plot: 'Plot' }); }
+  if (u.hostname === 'www.district.in') {
+    const citySlug = (u.pathname.match(/\/movies\/([a-z0-9-]+)-movie-tickets/i)?.[1] || 'bengaluru').toLowerCase();
+    const html = ALL.slice(0, 30).map((m, idx) => `<a href="/movies/fixture-movie-${idx}-movie-tickets-in-${citySlug}-MV${200000 + idx}">Fixture Movie ${idx}</a>`).join('');
+    return new Response(`<html><body>${html}</body></html>`, { status: 200, headers: { 'content-type': 'text/html' } });
+  }
+  if (u.hostname === 'api3.pvrcinemas.com') {
+    return json({
+      result: 'success',
+      output: {
+        mv: ALL.slice(0, 30).map((m, idx) => ({ id: String(35000 + idx), n: `FIXTURE MOVIE ${idx}`, filmName: `FIXTURE MOVIE ${idx} (HINDI)` })),
+      },
+    });
+  }
+  if (u.hostname === 'lite.duckduckgo.com') {
+    const q = (u.searchParams.get('q') || '').toLowerCase();
+    const idx = q.match(/fixture movie (\d+)/)?.[1] || '0';
+    return new Response(`<a href="https://in.bookmyshow.com/movies/bengaluru/fixture-movie-${idx}/ET004500${String(idx).padStart(2, '0')}">Book</a>`, {
+      status: 200,
+      headers: { 'content-type': 'text/html' },
+    });
+  }
   return real(input, init);
 };
