@@ -419,12 +419,10 @@ async function runProfile(browser, baseUrl, profile) {
         await input.fill('Fixture');
         const val = await input.inputValue();
         if (val !== 'Fixture') issues.push('search input did not accept text');
-        const closeSearch = page.locator('.search-pill-close, button[aria-label="Close search"]').first();
-        if (await closeSearch.isVisible().catch(() => false)) await closeSearch.click({ force: true });
-        else await page.keyboard.press('Escape');
+        await page.keyboard.press('Escape');
         const stillOpen = await page.waitForSelector('.header-motion-search-overlay.open', { state: 'detached', timeout: 1500 }).then(() => false).catch(() => true);
         if (stillOpen) {
-          await page.keyboard.press('Escape');
+          await page.locator('.header-motion-search-overlay.open').click({ position: { x: 8, y: 8 }, force: true }).catch(() => {});
           await page.waitForSelector('.header-motion-search-overlay.open', { state: 'detached', timeout: 2500 }).catch(() => {});
         }
         await page.waitForTimeout(150);

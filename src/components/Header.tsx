@@ -323,15 +323,6 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
                 )}
                 <SearchArrowMetalButton active={isOpen} />
               </form>
-
-              <button
-                type="button"
-                className="search-pill-close"
-                onClick={() => setIsOpen(false)}
-                aria-label="Esc, close search"
-              >
-                <span aria-hidden="true">Esc</span>
-              </button>
             </div>
 
             <div className={`search-capsule-panel ${animState === 'expanded' ? 'panel-visible' : ''}`}>
