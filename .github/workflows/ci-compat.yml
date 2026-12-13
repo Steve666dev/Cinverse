@@ -1,0 +1,90 @@
+name: CI & Cross-Browser Compatibility
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-compat-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  quality-gates:
+    name: Lint, Typecheck, Unit Tests & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint (oxlint)
+        run: npm run lint
+
+      - name: Typecheck & Production Build
+        run: npm run build
+
+      - name: Unit & Security Tests (Vitest)
+        run: npm test
+
+  compat-matrix:
+    name: 31-Profile Cross-Browser Matrix
+    needs: quality-gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Install Playwright browsers & OS dependencies
+        run: npx playwright install --with-deps chromium firefox webkit
+
+      - name: Run 31-profile cross-browser compatibility matrix
+        env:
+          TMDB_KEY: ci-mock-tmdb-key
+          OMDB_API_KEY: ci-mock-omdb-key
+        run: npm run test:compat
+
+      - name: Publish compatibility report to Job Summary
+        if: always()
+        run: |
+          if [ -f docs/compat-latest/COMPAT_REPORT.md ]; then
+            cat docs/compat-latest/COMPAT_REPORT.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload compatibility report & visual diffs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: compat-matrix-report-${{ github.run_id }}
+          path: docs/compat-latest/
+          retention-days: 14
+          if-no-files-found: ignore
