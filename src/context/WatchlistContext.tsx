@@ -7,25 +7,17 @@ import {
   parseWatchlistStorage,
   serializeWatchlistStorage,
 } from './watchlistStore';
+import { safeLocalStorage } from '../utils/safeStorage';
 
 export const WatchlistProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-  const [watchlist, setWatchlist] = useState<Set<number>>(() => {
-    try {
-      return parseWatchlistStorage(localStorage.getItem(WATCHLIST_STORAGE_KEY));
-    } catch (err) {
-      console.warn('[Watchlist] Could not read watchlist from localStorage:', err instanceof Error ? err.message : 'storage unavailable');
-      return new Set();
-    }
-  });
+  const [watchlist, setWatchlist] = useState<Set<number>>(() =>
+    parseWatchlistStorage(safeLocalStorage.getItem(WATCHLIST_STORAGE_KEY))
+  );
 
   useEffect(() => {
-    try {
-      const serialized = serializeWatchlistStorage(watchlist);
-      if (localStorage.getItem(WATCHLIST_STORAGE_KEY) !== serialized) {
-        localStorage.setItem(WATCHLIST_STORAGE_KEY, serialized);
-      }
-    } catch (err) {
-      console.warn('[Watchlist] Could not persist watchlist to localStorage:', err instanceof Error ? err.message : 'storage unavailable');
+    const serialized = serializeWatchlistStorage(watchlist);
+    if (safeLocalStorage.getItem(WATCHLIST_STORAGE_KEY) !== serialized) {
+      safeLocalStorage.setItem(WATCHLIST_STORAGE_KEY, serialized);
     }
   }, [watchlist]);
 

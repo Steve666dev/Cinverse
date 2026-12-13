@@ -92,7 +92,7 @@
   cursor: pointer;
   border-radius: 50%;
   display: flex; align-items: center; justify-content: center;
-  transition: all .2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform .2s cubic-bezier(0.16, 1, 0.3, 1), opacity .2s cubic-bezier(0.16, 1, 0.3, 1), background-color .2s cubic-bezier(0.16, 1, 0.3, 1), border-color .2s cubic-bezier(0.16, 1, 0.3, 1), color .2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow .2s cubic-bezier(0.16, 1, 0.3, 1);
   padding: 0;
 }
 
@@ -356,7 +356,7 @@
   padding: 8px 12px 8px 8px;
   border-radius: 10px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: transform 0.2s ease, opacity 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
   text-align: left;
   /* cast-card-button-reset */
   width: 100%;
@@ -442,7 +442,7 @@
   text-transform: uppercase;
   cursor: pointer;
   border-radius: var(--radius);
-  transition: all .25s ease;
+  transition: transform .25s ease, opacity .25s ease, background-color .25s ease, border-color .25s ease, color .25s ease, box-shadow .25s ease;
   align-self: flex-start;
 }
 .modal-watchlist-btn:hover {
@@ -523,7 +523,7 @@
 .trailer-ext-link {
   color: var(--muted);
   text-decoration: none;
-  transition: all 0.2s ease;
+  transition: transform 0.2s ease, opacity 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
   display: inline-flex;
   align-items: center;
 }
@@ -540,7 +540,7 @@
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: 8px;
-  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.2s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s cubic-bezier(0.16, 1, 0.3, 1), color 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s cubic-bezier(0.16, 1, 0.3, 1);
   text-decoration: none;
   cursor: pointer;
   flex-shrink: 0;
@@ -678,7 +678,7 @@
   border: 1px solid rgba(255, 255, 255, 0.15);
   padding: 8px 16px;
   border-radius: 20px;
-  transition: all 0.2s ease;
+  transition: transform 0.2s ease, opacity 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -824,7 +824,7 @@
   color: #fff;
   font-size: 1.4rem;
   box-shadow: 0 0 30px rgba(255, 255, 255, 0.4), inset 0 0 15px rgba(255, 255, 255, 0.2);
-  transition: all 0.3s ease;
+  transition: transform 0.3s ease, opacity 0.3s ease, background-color 0.3s ease, border-color 0.3s ease, color 0.3s ease, box-shadow 0.3s ease;
 }
 .poster-play-center-btn:hover .play-circle-icon {
   background: #ffffff;
@@ -849,7 +849,7 @@
   backdrop-filter: blur(8px);
   text-shadow: 0 2px 4px rgba(0,0,0,0.8);
   box-shadow: 0 4px 15px rgba(0,0,0,0.5);
-  transition: all 0.25s ease;
+  transition: transform 0.25s ease, opacity 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;
 }
 .poster-play-center-btn:hover .play-btn-text {
   background: rgba(255, 255, 255, 0.95);
@@ -881,7 +881,7 @@
   text-transform: uppercase;
   cursor: pointer;
   border-radius: 9999px;
-  transition: all .25s ease;
+  transition: transform .25s ease, opacity .25s ease, background-color .25s ease, border-color .25s ease, color .25s ease, box-shadow .25s ease;
   box-shadow: 0 0 25px rgba(255, 255, 255, 0.35);
 }
 .modal-trailer-btn:hover {
@@ -900,7 +900,7 @@
   text-transform: uppercase;
   cursor: pointer;
   border-radius: 9999px;
-  transition: all .25s ease;
+  transition: transform .25s ease, opacity .25s ease, background-color .25s ease, border-color .25s ease, color .25s ease, box-shadow .25s ease;
 }
 
 /* Reviews */
@@ -1010,7 +1010,7 @@
   font-size: 0.78rem;
   font-family: var(--font-body);
   font-weight: 500;
-  transition: all 0.2s ease;
+  transition: transform 0.2s ease, opacity 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
 }
 .quick-provider-pill:hover {
   background: rgba(255, 255, 255, 0.15);
@@ -1045,7 +1045,7 @@
   font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: transform 0.2s ease, opacity 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
 }
 .modal-stream-btn:hover {
   background: #2563eb;
@@ -1107,7 +1107,7 @@
   text-decoration: none;
   white-space: nowrap;
   box-shadow: 0 4px 18px rgba(239, 68, 68, 0.5);
-  transition: all 0.25s ease;
+  transition: transform 0.25s ease, opacity 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;
   flex-shrink: 0;
 }
 .watch-primary-stream-btn:hover {
@@ -1159,7 +1159,7 @@
   flex-direction: column;
   justify-content: space-between;
   gap: 14px;
-  transition: all 0.25s ease;
+  transition: transform 0.25s ease, opacity 0.25s ease, background-color 0.25s ease, border-color 0.25s ease, color 0.25s ease, box-shadow 0.25s ease;
 }
 .watch-provider-card:hover {
   background: rgba(255, 255, 255, 0.08);
@@ -1272,7 +1272,7 @@
   text-decoration: none;
   font-size: 0.8rem;
   font-weight: 500;
-  transition: all 0.2s ease;
+  transition: transform 0.2s ease, opacity 0.2s ease, background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
 }
 .provider-cta-btn:hover {
   background: #fff;
@@ -1465,7 +1465,7 @@
     height: min(96svh, 96dvh);
     max-height: 96vh;
     max-height: min(96svh, 96dvh);
-    width: 98vw;
+    width: 100%;
     border-radius: 12px;
   }
   #modalPoster {
@@ -1631,8 +1631,69 @@
     gap: 8px;
   }
   .trailer-lightbox-video {
+    max-height: calc(100vh - 110px);
     max-height: calc(100dvh - 110px);
+    width: min(100%, calc((100vh - 110px) * 16 / 9));
     width: min(100%, calc((100dvh - 110px) * 16 / 9));
     margin-inline: auto;
+  }
+}
+/* Movie-specific ticket booking city selector & direct-link state */
+.watch-quick-header {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ticket-city-select {
+  appearance: auto;
+  background-color: #141418;
+  color: #f4f4f5;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  min-height: 32px;
+  transition: border-color 0.2s ease, background-color 0.2s ease;
+}
+
+.ticket-city-select:hover,
+.ticket-city-select:focus-visible {
+  border-color: rgba(255, 255, 255, 0.5);
+  background-color: #1d1d24;
+  outline: 2px solid var(--blue-bright, #60a5fa);
+  outline-offset: 2px;
+}
+
+.quick-provider-pill.is-direct {
+  border-color: rgba(96, 165, 250, 0.45);
+  background: rgba(59, 130, 246, 0.14);
+}
+
+.quick-provider-pill.is-direct:hover {
+  border-color: rgba(96, 165, 250, 0.8);
+  background: rgba(59, 130, 246, 0.24);
+}
+
+.quick-provider-pill.is-resolving {
+  opacity: 0.78;
+}
+
+@media (pointer: coarse) {
+  .ticket-city-select {
+    min-height: 44px;
+    padding: 8px 14px;
+    font-size: 0.82rem;
+  }
+}
+
+@media (forced-colors: active) {
+  .ticket-city-select,
+  .quick-provider-pill.is-direct {
+    border: 1px solid ButtonText;
+    background: Canvas;
+    color: CanvasText;
   }
 }

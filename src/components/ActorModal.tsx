@@ -5,6 +5,7 @@ import { fetchActorFilmography, MOVIE_METADATA_UPDATED_EVENT, type MovieMetadata
 import { formatDisplayRating } from '../utils/imdb';
 import { ScrollProgress } from '@/components/core/scroll-progress';
 import { lockBodyScroll, unlockBodyScroll } from '../utils/scrollLock';
+import { useDialogFocusTrap } from '../utils/dialogFocusTrap';
 import './ActorModal.css';
 
 interface ActorModalProps {
@@ -46,6 +47,9 @@ const ActorModal: React.FC<ActorModalProps> = ({ actor, onClose, onSelectMovie }
       isMounted = false;
     };
   }, [actor, actorKey]);
+
+  const actorCardRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(actorCardRef, Boolean(actor));
 
   useEffect(() => {
     if (!actor) return;
@@ -102,7 +106,7 @@ const ActorModal: React.FC<ActorModalProps> = ({ actor, onClose, onSelectMovie }
 
   return createPortal(
     <div id="actorBackdrop" onClick={onClose} role="dialog" aria-modal="true" aria-label={actor.name}>
-      <div id="actorCard" onClick={(e) => e.stopPropagation()}>
+      <div id="actorCard" ref={actorCardRef} onClick={(e) => e.stopPropagation()}>
         {/* Header */}
         <div className="actor-header">
           <div className="actor-photo-wrapper">

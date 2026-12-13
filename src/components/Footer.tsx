@@ -1,6 +1,7 @@
 import React from 'react';
 import './Footer.css';
 import { ContactUsButtons } from './ContactUsButtons';
+import { getScrollBehavior } from '../utils/motionPrefs';
 
 const Footer: React.FC = () => {
   return (
@@ -10,13 +11,17 @@ const Footer: React.FC = () => {
         <button
           type="button"
           className="footer-brand-logo-wrap"
-          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          onClick={() => window.scrollTo({ top: 0, behavior: getScrollBehavior() })}
           title="Back to top"
           aria-label="Movies Gallery - Back to top"
         >
           <img
             src="/movies-gallery-logo.png"
-            alt="Movies Gallery Logo"
+            alt=""
+            width={40}
+            height={40}
+            loading="lazy"
+            decoding="async"
             className="footer-brand-logo-img"
           />
           <span className="footer-brand-text">MOVIES GALLERY</span>

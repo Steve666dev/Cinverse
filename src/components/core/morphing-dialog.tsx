@@ -15,6 +15,8 @@ import { createPortal } from "react-dom";
 import { motion, MotionConfig, AnimatePresence, type Transition } from "framer-motion";
 import { X } from "lucide-react";
 import { lockBodyScroll, unlockBodyScroll } from "../../utils/scrollLock";
+import { useDialogFocusTrap } from "../../utils/dialogFocusTrap";
+import { prefersReducedMotion } from "../../utils/motionPrefs";
 
 interface MorphingDialogContextType {
   isOpen: boolean;
@@ -69,7 +71,7 @@ export function MorphingDialog({
     <MorphingDialogContext.Provider
       value={{ isOpen, setIsOpen, uniqueId, triggerRef, transition }}
     >
-      <MotionConfig transition={transition}>{children}</MotionConfig>
+      <MotionConfig transition={prefersReducedMotion() ? { duration: 0 } : transition} reducedMotion="user">{children}</MotionConfig>
     </MorphingDialogContext.Provider>
   );
 }
@@ -79,6 +81,7 @@ export interface MorphingDialogTriggerProps {
   className?: string;
   style?: React.CSSProperties;
   onClick?: () => void;
+  ariaHidden?: boolean;
 }
 
 export function MorphingDialogTrigger({
@@ -86,6 +89,7 @@ export function MorphingDialogTrigger({
   className = "",
   style,
   onClick,
+  ariaHidden = false,
 }: MorphingDialogTriggerProps) {
   const { isOpen, setIsOpen, uniqueId, triggerRef } = useMorphingDialog();
 
@@ -94,6 +98,15 @@ export function MorphingDialogTrigger({
     onClick?.();
     setIsOpen(true);
   };
+
+  const a11yProps = ariaHidden
+    ? { "aria-hidden": true as const }
+    : {
+        role: "button" as const,
+        tabIndex: 0,
+        "aria-haspopup": "dialog" as const,
+        "aria-expanded": isOpen,
+      };
 
   return (
     <motion.div
@@ -107,8 +120,7 @@ export function MorphingDialogTrigger({
         WebkitTapHighlightColor: "transparent",
         ...style,
       }}
-      aria-haspopup="dialog"
-      aria-expanded={isOpen}
+      {...a11yProps}
     >
       {children}
     </motion.div>
@@ -155,7 +167,7 @@ export function MorphingDialogContainer({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
+            transition={{ duration: prefersReducedMotion() ? 0 : 0.2 }}
             onClick={() => setIsOpen(false)}
             style={{
               position: "absolute",
@@ -179,6 +191,7 @@ export interface MorphingDialogContentProps {
   className?: string;
   style?: React.CSSProperties;
   "aria-labelledby"?: string;
+  "aria-label"?: string;
 }
 
 export function MorphingDialogContent({
@@ -186,8 +199,11 @@ export function MorphingDialogContent({
   className = "",
   style,
   "aria-labelledby": ariaLabelledBy,
+  "aria-label": ariaLabel,
 }: MorphingDialogContentProps) {
   const { isOpen, setIsOpen, uniqueId } = useMorphingDialog();
+  const contentRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(contentRef, isOpen);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -209,6 +225,7 @@ export function MorphingDialogContent({
 
   return (
     <motion.div
+      ref={contentRef}
       layoutId={`morphing-dialog-${uniqueId}`}
       onClick={(e) => e.stopPropagation()}
       className={className}
@@ -222,7 +239,8 @@ export function MorphingDialogContent({
       }}
       role="dialog"
       aria-modal="true"
-      aria-labelledby={ariaLabelledBy}
+      aria-label={ariaLabel || (ariaLabelledBy ? undefined : "Dialog")}
+      aria-labelledby={ariaLabel ? undefined : ariaLabelledBy}
     >
       {children}
     </motion.div>

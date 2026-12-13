@@ -1,9 +1,10 @@
-import React, { useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import { getDeviceToday } from '../utils/deviceDate';
 import './IntroLoader.css';
-import { configureCanvas as applyCanvasSize, currentCanvasDpr, toThumbnailUrl } from '../utils/canvasSetup';
+import { safeLocalStorage } from '../utils/safeStorage';
+import { currentCanvasDpr, toThumbnailUrl } from '../utils/canvasSetup';
 
 interface IntroLoaderProps {
   loadProgress?: string;
@@ -26,6 +27,10 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
+  const isFadingOutRef = useRef(isFadingOut);
+  useEffect(() => {
+    isFadingOutRef.current = isFadingOut;
+  }, [isFadingOut]);
 
   useGSAP(() => {
     if (titleRef.current) {
@@ -63,10 +68,20 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
 
     const coarsePointer = !!window.matchMedia?.('(pointer: coarse)').matches;
     const configureCanvas = () => {
-      dpr = coarsePointer ? 1 : currentCanvasDpr();
-      const sized = applyCanvasSize(c, window.innerWidth, window.innerHeight, dpr, ctx);
-      cw = sized.cssWidth;
-      ch = sized.cssHeight;
+      const cssW = Math.max(1, window.innerWidth);
+      const cssH = Math.max(1, window.innerHeight);
+      const baseDpr = coarsePointer ? 1 : currentCanvasDpr();
+      // Cap backing buffer to 1280px max edge so 4K/ultrawide software rendering never starves reveal timers
+      const maxEdge = 1280;
+      const cappedDpr = Math.max(0.35, Math.min(baseDpr, maxEdge / Math.max(cssW, cssH, 1)));
+      dpr = cappedDpr;
+      c.width = Math.max(1, Math.round(cssW * dpr));
+      c.height = Math.max(1, Math.round(cssH * dpr));
+      c.style.width = `${cssW}px`;
+      c.style.height = `${cssH}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      cw = cssW;
+      ch = cssH;
       radius = Math.hypot(cw * 0.5, ch * 0.5) * 1.15;
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'medium';
@@ -143,7 +158,7 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
     };
 
     function draw() {
-      if (!ctx || !isActive || document.hidden) return;
+      if (!ctx || !isActive || document.hidden || isFadingOutRef.current) return;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, cw, ch);
 
@@ -222,17 +237,10 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
     function init() {
       if (particleCount > 0) startAnimation();
 
-      try {
-        const cachedRaw = localStorage.getItem(POSTER_CACHE_KEY);
-        if (cachedRaw) {
-          const cached = JSON.parse(cachedRaw);
-          if (Array.isArray(cached) && cached.length > 0) {
-            const validCached = cached.filter((u: unknown): u is string => typeof u === 'string' && u.length > 0);
-            if (validCached.length > 0) enqueuePosterUrls(validCached);
-          }
-        }
-      } catch {
-        // Ignore storage restrictions in private browsing
+      const cached = safeLocalStorage.getJson<unknown[]>(POSTER_CACHE_KEY, []);
+      if (Array.isArray(cached) && cached.length > 0) {
+        const validCached = cached.filter((u: unknown): u is string => typeof u === 'string' && u.length > 0);
+        if (validCached.length > 0) enqueuePosterUrls(validCached);
       }
 
       const loadPosters = async () => {
@@ -246,11 +254,7 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
                 .map((m) => m.posterUrl)
                 .filter((u): u is string => typeof u === 'string' && u.length > 0);
               if (urls.length > 0 && isActive) {
-                try {
-                  localStorage.setItem(POSTER_CACHE_KEY, JSON.stringify(urls.slice(0, 16)));
-                } catch {
-                  // Ignore storage quota errors
-                }
+                safeLocalStorage.setJson(POSTER_CACHE_KEY, urls.slice(0, 16));
                 enqueuePosterUrls(urls);
               }
             }

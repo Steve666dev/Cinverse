@@ -17,6 +17,9 @@ import { useWatchlist } from './context/watchlistStore';
 import { GlowEffectButton } from './components/GlowEffectButton';
 import IntroLoader from './components/IntroLoader';
 import ErrorBoundary from './components/ErrorBoundary';
+import { safeSessionStorage } from './utils/safeStorage';
+import { attachVisualViewportVars } from './utils/visualViewportInset';
+import { prefersReducedMotion } from './utils/motionPrefs';
 import type { Movie, CastMember } from './types';
 import type { A24Film } from './data/a24Films';
 import { ScrollProvider } from './context/ScrollContext';
@@ -48,9 +51,9 @@ function AppInner() {
   const [hydratedWatchlistMovies, setHydratedWatchlistMovies] = useState<Movie[]>([]);
   const [isExploring, setIsExploring] = useState(false);
   const [hasExplored, setHasExplored] = useState(false);
-  const [isIntroMounted, setIsIntroMounted] = useState(true);
+  const [isIntroMounted, setIsIntroMounted] = useState(() => !prefersReducedMotion());
   const [isIntroFadingOut, setIsIntroFadingOut] = useState(false);
-  const [shouldMountHero, setShouldMountHero] = useState(false);
+  const [shouldMountHero, setShouldMountHero] = useState(() => prefersReducedMotion());
   const reelsReadyRef = useRef(false);
   const heroReadyRef = useRef(false);
   const introStartTimeRef = useRef<number>(0);
@@ -216,10 +219,14 @@ function AppInner() {
   const triggerReveal = useCallback(() => {
     if (hasTriggeredFadeRef.current) return;
     hasTriggeredFadeRef.current = true;
-    try { sessionStorage.setItem('cinverse_intro_seen', '1'); } catch {}
+    safeSessionStorage.setItem('cinverse_intro_seen', '1');
     setIsIntroFadingOut(true);
     void import('./components/MovieModal');
     if (revealTimerRef.current !== null) clearTimeout(revealTimerRef.current);
+    if (prefersReducedMotion()) {
+      setIsIntroMounted(false);
+      return;
+    }
     revealTimerRef.current = setTimeout(() => {
       setIsIntroMounted(false);
     }, 700);
@@ -229,8 +236,9 @@ function AppInner() {
     if (hasTriggeredFadeRef.current) return;
     const startedAt = introStartTimeRef.current || Date.now();
     const elapsed = Date.now() - startedAt;
-    const MIN_INTRO_DURATION = 2800;
-    const MAX_HERO_WAIT = 4800;
+    const reduced = prefersReducedMotion();
+    const MIN_INTRO_DURATION = reduced ? 150 : 2800;
+    const MAX_HERO_WAIT = reduced ? 400 : 4800;
     if (elapsed < MIN_INTRO_DURATION) {
       if (readinessTimerRef.current !== null) clearTimeout(readinessTimerRef.current);
       readinessTimerRef.current = setTimeout(() => {
@@ -521,14 +529,14 @@ function AppInner() {
       <main id="top">
         <ErrorBoundary name="MoviesGallery" fallback={<section id="upcoming-theaters" style={{ minHeight: '120px' }} />}>
           {(shouldMountHero || isIntroFadingOut || !isIntroMounted) ? (
-            <Suspense fallback={<section id="upcoming-theaters" className="a24-disc-hero" style={{ minHeight: '100dvh' }} />}>
+            <Suspense fallback={<section id="upcoming-theaters" className="a24-disc-hero" />}>
               <MoviesGallery
                 onOpenMovieModal={handleOpenA24Details}
                 onHeroReady={handleHeroReady}
               />
             </Suspense>
           ) : (
-            <section id="upcoming-theaters" className="a24-disc-hero" style={{ minHeight: '100dvh' }} aria-hidden="true" />
+            <section id="upcoming-theaters" className="a24-disc-hero" aria-hidden="true" />
           )}
         </ErrorBoundary>
 
@@ -726,6 +734,7 @@ function AppInner() {
               </ErrorBoundary>
 
               <MorphingDialogTrigger
+                ariaHidden
                 style={{
                   position: 'absolute',
                   top: '50%',
@@ -743,6 +752,7 @@ function AppInner() {
 
               <MorphingDialogContainer>
                 <MorphingDialogContent
+                  aria-label="Send Feedback"
                   aria-labelledby="feedback-title"
                   style={{
                     position: 'relative',
@@ -793,6 +803,7 @@ function AppInner() {
 }
 
 function App() {
+  useEffect(() => attachVisualViewportVars(), []);
   return (
     <ScrollProvider>
       <AppInner />

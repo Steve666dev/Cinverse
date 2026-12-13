@@ -14,24 +14,21 @@ interface FeedbackModalProps {
 
 const COMMON_FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, Helvetica, Arial, sans-serif';
 
+import { safeLocalStorage } from '../utils/safeStorage';
+import { prefersReducedMotion } from '../utils/motionPrefs';
+
 const FEEDBACK_DRAFT_KEY = 'cineverse_feedback_draft';
 
 function loadFeedbackDraft(): { email: string; subject: string; description: string } {
-  try {
-    // Purge legacy permanent feedback history key if present on returning clients
-    localStorage.removeItem('cineverse_feedback_drafts');
-    const raw = localStorage.getItem(FEEDBACK_DRAFT_KEY);
-    if (!raw) return { email: '', subject: '', description: '' };
-    const parsed = JSON.parse(raw);
-    if (parsed && typeof parsed === 'object') {
-      return {
-        email: typeof parsed.email === 'string' ? parsed.email : '',
-        subject: typeof parsed.subject === 'string' ? parsed.subject : '',
-        description: typeof parsed.description === 'string' ? parsed.description : ''
-      };
-    }
-  } catch (err) {
-    console.warn('[FeedbackModal] Could not restore feedback draft:', err);
+  // Purge legacy permanent feedback history key if present on returning clients
+  safeLocalStorage.removeItem('cineverse_feedback_drafts');
+  const parsed = safeLocalStorage.getJson<Record<string, unknown> | null>(FEEDBACK_DRAFT_KEY, null);
+  if (parsed && typeof parsed === 'object') {
+    return {
+      email: typeof parsed.email === 'string' ? parsed.email : '',
+      subject: typeof parsed.subject === 'string' ? parsed.subject : '',
+      description: typeof parsed.description === 'string' ? parsed.description : ''
+    };
   }
   return { email: '', subject: '', description: '' };
 }
@@ -45,54 +42,84 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const confettiRafRef = useRef<number | null>(null);
+  const confettiCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const confettiCleanupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  useEffect(() => {
-    return () => {
-      if (confettiRafRef.current !== null) {
-        cancelAnimationFrame(confettiRafRef.current);
-        confettiRafRef.current = null;
-      }
-    };
-  }, []);
+  const cleanupConfetti = () => {
+    if (confettiRafRef.current !== null) {
+      cancelAnimationFrame(confettiRafRef.current);
+      confettiRafRef.current = null;
+    }
+    if (confettiCleanupTimerRef.current !== null) {
+      clearTimeout(confettiCleanupTimerRef.current);
+      confettiCleanupTimerRef.current = null;
+    }
+    if (confettiCanvasRef.current) {
+      confettiCanvasRef.current.remove();
+      confettiCanvasRef.current = null;
+    }
+  };
+
+  useEffect(() => cleanupConfetti, []);
 
   useEffect(() => {
     if (submitted) return;
-    try {
-      if (!email && !subject && !description) {
-        localStorage.removeItem(FEEDBACK_DRAFT_KEY);
-      } else {
-        localStorage.setItem(FEEDBACK_DRAFT_KEY, JSON.stringify({ email, subject, description }));
-      }
-    } catch (err) {
-      console.warn('[FeedbackModal] Could not save feedback draft:', err);
+    if (!email && !subject && !description) {
+      safeLocalStorage.removeItem(FEEDBACK_DRAFT_KEY);
+    } else {
+      safeLocalStorage.setJson(FEEDBACK_DRAFT_KEY, { email, subject, description });
     }
   }, [email, subject, description, submitted]);
 
-  // Trigger side cannons confetti effect on submit
+  // Trigger side cannons confetti effect on submit (useWorker: false keeps strict script-src 'self' CSP clean)
   const triggerSideCannons = () => {
+    if (prefersReducedMotion() || typeof document === 'undefined') return;
+    cleanupConfetti();
+
+    const canvas = document.createElement('canvas');
+    canvas.setAttribute('aria-hidden', 'true');
+    Object.assign(canvas.style, {
+      position: 'fixed',
+      inset: '0',
+      width: '100%',
+      height: '100%',
+      pointerEvents: 'none',
+      zIndex: '100001',
+    });
+    document.body.appendChild(canvas);
+    confettiCanvasRef.current = canvas;
+
+    const fire = confetti.create(canvas, { resize: true, useWorker: false });
     const end = Date.now() + 3 * 1000; // 3 seconds
     const colors = ['#a786ff', '#fd8bbc', '#eca184', '#f8deb1'];
 
     const frame = () => {
-      if (Date.now() > end) return;
+      if (Date.now() > end) {
+        confettiRafRef.current = null;
+        confettiCleanupTimerRef.current = setTimeout(() => {
+          if (confettiCanvasRef.current === canvas) {
+            canvas.remove();
+            confettiCanvasRef.current = null;
+          }
+        }, 1800);
+        return;
+      }
 
-      confetti({
+      void fire({
         particleCount: 2,
         angle: 60,
         spread: 55,
         startVelocity: 60,
         origin: { x: 0, y: 0.5 },
         colors: colors,
-        zIndex: 100001,
       });
-      confetti({
+      void fire({
         particleCount: 2,
         angle: 120,
         spread: 55,
         startVelocity: 60,
         origin: { x: 1, y: 0.5 },
         colors: colors,
-        zIndex: 100001,
       });
 
       confettiRafRef.current = requestAnimationFrame(frame);
@@ -112,11 +139,7 @@ export function FeedbackModalContent({ onClose }: { onClose: () => void }) {
       const res = await fetchWithTimeout('/api/feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: email.trim(), subject: subject.trim(), description: description.trim() }) }, 8000);
       const data = await res.json().catch(() => null);
       if (res.ok && data?.ok === true) {
-        try {
-          localStorage.removeItem(FEEDBACK_DRAFT_KEY);
-        } catch (storageErr) {
-          console.warn('[FeedbackModal] Failed to clear submitted draft:', storageErr);
-        }
+        safeLocalStorage.removeItem(FEEDBACK_DRAFT_KEY);
         triggerSideCannons();
         setSubmitted(true);
       } else {

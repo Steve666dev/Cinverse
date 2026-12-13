@@ -26,10 +26,21 @@
   --glow-md: 0 8px 32px rgba(255, 255, 255, 0.1);
   --glow-lg: 0 12px 48px rgba(255, 255, 255, 0.14);
 
-  /* ── Typography Scale ── */
-  --font-display: 'Bebas Neue', 'Arial Narrow', sans-serif;
-  --font-body:    'Inter', system-ui, -apple-system, sans-serif;
-  --font-mono:    'JetBrains Mono', 'Fira Code', 'Consolas', monospace;
+  /* ── Z-Index Scale (header < dock < drawer < modal < lightbox < toast) ── */
+  --z-header:   500;
+  --z-dock:     1000;
+  --z-drawer:   1500;
+  --z-modal:    10000;
+  --z-lightbox: 10050;
+  --z-toast:    11000;
+
+  /* Reserved bottom clearance for touch/tablet floating dock */
+  --dock-clearance: 0px;
+
+  /* ── Typography Scale (cross-OS system font fallbacks) ── */
+  --font-display: 'Bebas Neue', 'Arial Narrow', 'Impact', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-body:    'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Ubuntu, Cantarell, 'Noto Sans', Helvetica, Arial, sans-serif;
+  --font-mono:    'JetBrains Mono', 'SFMono-Regular', Menlo, Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
 
   /* Type sizes with clamp() for fluid responsive typography */
   --text-xs:   clamp(0.68rem, 1vw, 0.75rem);
@@ -92,11 +103,10 @@ html {
   padding: 0;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
-  overflow-x: hidden;
-  overflow-x: clip;
   max-width: 100%;
   width: 100%;
   scroll-behavior: auto;
+  color-scheme: dark;
 }
 
 
@@ -109,8 +119,6 @@ body {
   font-size: var(--text-base);
   line-height: var(--leading-normal);
   font-weight: 400;
-  overflow-x: hidden;
-  overflow-x: clip;
   width: 100%;
   max-width: 100%;
   -webkit-font-smoothing: antialiased;
@@ -169,15 +177,32 @@ a { color: inherit; text-decoration: none; }
 button { font-family: var(--font-body); }
 mark { background: var(--blue); color: #fff; padding: 0 4px; border-radius: 3px; }
 
-/* Scrollbar */
-::-webkit-scrollbar { height: 4px; width: 6px; }
-::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.2);
+/* Scoped scrollbars (never override root document scrollbars so WebKit keeps 0px horizontal drift) */
+.custom-scrollbar::-webkit-scrollbar,
+.modal-content::-webkit-scrollbar,
+.header-search-results::-webkit-scrollbar,
+.trailer-lightbox::-webkit-scrollbar {
+  height: 4px;
+  width: 6px;
+}
+.custom-scrollbar::-webkit-scrollbar-track,
+.modal-content::-webkit-scrollbar-track,
+.header-search-results::-webkit-scrollbar-track,
+.trailer-lightbox::-webkit-scrollbar-track {
+  background: transparent;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb,
+.modal-content::-webkit-scrollbar-thumb,
+.header-search-results::-webkit-scrollbar-thumb,
+.trailer-lightbox::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.22);
   border-radius: 4px;
 }
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.4);
+.custom-scrollbar::-webkit-scrollbar-thumb:hover,
+.modal-content::-webkit-scrollbar-thumb:hover,
+.header-search-results::-webkit-scrollbar-thumb:hover,
+.trailer-lightbox::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.42);
 }
 
 /* Scroll cue */
@@ -330,7 +355,17 @@ mark { background: var(--blue); color: #fff; padding: 0 4px; border-radius: 3px;
 
 /* Undefined utility classes used by ScrollArea in App.tsx (Tailwind is not installed). */
 .max-h-\[92vh\]  { max-height: 92vh; }
-.max-h-\[92dvh\] { max-height: 92dvh; }
+.max-h-\[92dvh\] {
+  max-height: 92dvh;
+  max-height: calc(var(--vvh, 100dvh) - 32px);
+}
+
+/* On-screen keyboard safety via visualViewport CSS variables */
+.header-motion-search-overlay.open {
+  max-height: 100vh;
+  max-height: var(--vvh, 100dvh);
+  padding-bottom: max(24px, calc(env(safe-area-inset-bottom, 0px) + var(--keyboard-inset, 0px)));
+}
 
 /* Flex children need min-width:0 or they refuse to shrink and clip siblings. */
 .search-pill-form,
@@ -426,4 +461,115 @@ mark { background: var(--blue); color: #fff; padding: 0 4px; border-radius: 3px;
   select {
     font-size: max(16px, 1rem);
   }
+}
+
+/* phase4-a11y-forced-colors */
+@media (hover: none) and (pointer: coarse) {
+  :root {
+    --dock-clearance: 88px;
+  }
+}
+@media (hover: none) and (pointer: coarse) and (max-height: 450px) {
+  :root {
+    --dock-clearance: 68px;
+  }
+}
+
+:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 2px;
+}
+
+@media (hover: none) {
+  .poster-heart-btn:hover,
+  .a24-btn-trailer:hover,
+  .a24-btn-imdb:hover,
+  .a24-btn-details:hover,
+  .a24-nav-btn:hover {
+    transform: none;
+  }
+}
+
+@media (forced-colors: active) {
+  :root,
+  [data-theme="colorful"] {
+    --bg: Canvas;
+    --bg-soft: Canvas;
+    --bg-card: Canvas;
+    --cream: CanvasText;
+    --muted: CanvasText;
+    --blue: CanvasText;
+    --blue-bright: CanvasText;
+    --blue-glow: CanvasText;
+    --blue-deep: CanvasText;
+    --blue-neon: CanvasText;
+    --cyan: CanvasText;
+    --gold: CanvasText;
+    --gold-bright: CanvasText;
+    --line: CanvasText;
+    --line-bright: CanvasText;
+  }
+  html,
+  body {
+    background: Canvas !important;
+    color: CanvasText !important;
+  }
+  h1, h2, h3, h4, p, span, .reel-head h2, .reel-head p {
+    color: CanvasText !important;
+  }
+  button,
+  a,
+  input,
+  select,
+  textarea,
+  [role="button"],
+  .liquidglass,
+  .poster-inner,
+  #modalCard,
+  #actorCard {
+    forced-color-adjust: auto;
+    border: 1px solid ButtonText !important;
+  }
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [role="button"]:focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: 2px;
+  }
+  button:not(.poster-card-trigger):not(.logo):not(.footer-brand-logo-wrap):not(.poster-heart-btn),
+  .a24-btn-trailer,
+  .a24-btn-imdb,
+  .a24-btn-details,
+  .a24-index-toggle,
+  .a24-nav-btn,
+  .venom-pill {
+    background: ButtonFace !important;
+    color: ButtonText !important;
+    border: 1px solid ButtonText !important;
+  }
+  .poster-card-trigger {
+    background: transparent !important;
+    border: none !important;
+  }
+  .a24-subheading-xs,
+  .a24-drag-cue,
+  .a24-paragraph-m,
+  .text-muted {
+    color: CanvasText !important;
+  }
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }

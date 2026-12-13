@@ -31,7 +31,7 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
   }, []);
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!cardRef.current || (typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches)) return;
+    if (!cardRef.current || (typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches))) return;
     const { clientX, clientY } = e;
     if (hoverRafRef.current !== null) return;
     hoverRafRef.current = requestAnimationFrame(() => {
@@ -159,18 +159,14 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
       <div
         className={`poster-inner ${isClicked ? 'clicked' : ''}`}
         ref={cardRef}
-        role="button"
-        tabIndex={0}
-        aria-label={`View details for ${movie.t}`}
         onMouseMove={handleMouseMove}
-        onClick={handleClick}
-        onKeyDown={(e) => {
-          if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-            e.preventDefault();
-            handleClick();
-          }
-        }}
       >
+        <button
+          type="button"
+          className="poster-card-trigger"
+          aria-label={`View details for ${movie.t}`}
+          onClick={handleClick}
+        />
         {isClicked && <div className="click-ripple"></div>}
 
         {!isLoaded && !imgFailed && <div className="poster-loading-shimmer" />}

@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { cropPosterToSquareCanvas } from '../utils/posterCrop';
+import { safeLocalStorage } from '../utils/safeStorage';
+import { useDialogFocusTrap } from '../utils/dialogFocusTrap';
 import gsap from 'gsap';
 import './MoviesGallery.css';
 import type { A24Film } from '../data/a24Films';
@@ -246,8 +248,8 @@ function getResponsiveCameraConfig(w: number, h: number) {
     // Square / Foldable window
     return { x: 0, z: 6.5, y: -0.2, fov: 40 };
   } else {
-    // Desktop / Laptop: nudge CD slightly right of left-column film title
-    return { x: -0.36, z: 5.15, y: 0.18, fov: 40 };
+    // Desktop / Laptop: center CD horizontally under header logo
+    return { x: 0, z: 5.15, y: 0.18, fov: 40 };
   }
 }
 
@@ -257,18 +259,11 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
   const canvasMountRef = useRef<HTMLDivElement>(null);
 
   const [films, setFilms] = useState<A24Film[]>(() => {
-    try {
-      // Clear ALL stale cinverse caches — prevents old movie data from appearing
-      const keysToRemove: string[] = [];
-      for (let i = 0; i < localStorage.length; i++) {
-        const k = localStorage.key(i);
-        if (k && (k.includes('cinverse') || k.includes('gemini') || k.includes('upcoming_films') || k.includes('theatrical'))) {
-          keysToRemove.push(k);
-        }
+    // Clear ALL stale cinverse caches so old movie data never appears
+    for (const k of safeLocalStorage.keys()) {
+      if (k.includes('cinverse') || k.includes('gemini') || k.includes('upcoming_films') || k.includes('theatrical')) {
+        safeLocalStorage.removeItem(k);
       }
-      keysToRemove.forEach(k => localStorage.removeItem(k));
-    } catch (err) {
-      console.warn('[MoviesGallery] Local cache cleanup skipped:', err);
     }
     // The ONLY source for the carousel is the verified output of /api/movies
     return [];
@@ -426,11 +421,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
           setActiveIndex((prev) => (prev > nextMaxIdx ? nextMaxIdx : prev));
         }
         setApiError(null);
-        try {
-          localStorage.setItem('cineverse_last_device_date', clientToday.iso);
-        } catch (err) {
-          console.warn('[MoviesGallery] Could not persist device date:', err);
-        }
+        safeLocalStorage.setItem('cineverse_last_device_date', clientToday.iso);
         return true;
       }
       return false;
@@ -586,6 +577,9 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     if (targetProgressRef.current > maxIdx) targetProgressRef.current = maxIdx;
     if (animStateRef.current.progress > maxIdx) animStateRef.current.progress = maxIdx;
   }, [films.length]);
+
+  const indexDrawerRef = useRef<HTMLDivElement>(null);
+  useDialogFocusTrap(indexDrawerRef, isIndexOpen);
 
   useEffect(() => {
     if (!isIndexOpen) return;
@@ -935,6 +929,21 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     const isLowEnd = cores <= 2 || (typeof rawMem === 'number' && rawMem <= 2);
     const isTouchViewport = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
     const maxPixelRatio = isLowEnd ? 1.5 : 2;
+    // Pre-probe WebGL availability before constructing THREE.WebGLRenderer so disabled WebGL
+    // degrades cleanly without Three.js logging console.error
+    let hasWebGL = false;
+    try {
+      const probe = document.createElement('canvas');
+      const gl = probe.getContext('webgl2') || probe.getContext('webgl') || probe.getContext('experimental-webgl');
+      hasWebGL = Boolean(gl);
+    } catch {
+      hasWebGL = false;
+    }
+    if (!hasWebGL) {
+      queueMicrotask(() => setWebglFallback(true));
+      onHeroReadyRef.current?.();
+      return;
+    }
     let renderer: THREE.WebGLRenderer;
     try {
       renderer = new THREE.WebGLRenderer({
@@ -954,8 +963,18 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     rendererRef.current = renderer;
     mount.appendChild(renderer.domElement);
     const domEl = renderer.domElement;
-    const handleContextLost = (e: Event) => { e.preventDefault(); setWebglFallback(true); };
+    let pauseLoopOnContextLost: (() => void) | null = null;
+    const handleContextLost = (e: Event) => {
+      e.preventDefault();
+      pauseLoopOnContextLost?.();
+      setWebglFallback(true);
+    };
+    const handleContextRestored = () => {
+      setWebglFallback(false);
+      wakeRef.current?.();
+    };
     domEl.addEventListener('webglcontextlost', handleContextLost);
+    domEl.addEventListener('webglcontextrestored', handleContextRestored);
 
     // 3. Lighting (Three-point studio lighting)
     const ambientLight = new THREE.AmbientLight(0xffffff, 0.7);
@@ -1233,6 +1252,12 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     };
     const resetIdle = wake;
     wakeRef.current = wake;
+    pauseLoopOnContextLost = () => {
+      if (reqId) {
+        cancelAnimationFrame(reqId);
+        reqId = 0;
+      }
+    };
 
     const galleryObserver = typeof IntersectionObserver !== 'undefined'
       ? new IntersectionObserver(([entry]) => {
@@ -1435,6 +1460,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         cam.aspect = w / h;
         const camConfig = getResponsiveCameraConfig(w, h);
         cam.fov = camConfig.fov;
+        cam.position.x = camConfig.x;
         cam.position.z = camConfig.z;
         cam.position.y = camConfig.y;
         cam.updateProjectionMatrix();
@@ -1807,6 +1833,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       window.removeEventListener('pointerup', handlePointerUp);
       window.removeEventListener('pointercancel', handlePointerCancel);
       domEl.removeEventListener('webglcontextlost', handleContextLost);
+      domEl.removeEventListener('webglcontextrestored', handleContextRestored);
       domEl.removeEventListener('click', handleClick);
       window.removeEventListener('keydown', handleKeyDown);
 
@@ -1832,9 +1859,25 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     <section id="upcoming-theaters" className="a24-disc-hero" ref={containerRef}>
       {/* 3D WebGL Canvas */}
       <div className="a24-experience-canvas" ref={canvasMountRef} />
-      {webglFallback && activeFilm && (
-        <div className="a24-webgl-fallback" onClick={() => { setSelectedFilmForTrailer(activeFilm); setIsTrailerOpen(true); }}>
-          <img src={resolvePosterUrl(activeFilm)} alt={activeFilm.title} className="a24-webgl-fallback-disc" />
+      {webglFallback && (
+        <div
+          className="a24-webgl-fallback"
+          onClick={activeFilm ? () => { setSelectedFilmForTrailer(activeFilm); setIsTrailerOpen(true); } : undefined}
+        >
+          {activeFilm ? (
+            <img
+              src={resolvePosterUrl(activeFilm)}
+              alt={activeFilm.title}
+              width={280}
+              height={280}
+              decoding="async"
+              className="a24-webgl-fallback-disc"
+            />
+          ) : (
+            <div className="a24-webgl-fallback-notice" style={{ color: 'rgba(255,255,255,0.75)', fontFamily: 'var(--font-mono)', fontSize: '0.85rem', textAlign: 'center', padding: '16px' }}>
+              3D preview unavailable on this device - browse featured releases below.
+            </div>
+          )}
         </div>
       )}
       {isApiLoading && <div className="a24-hologram-disc-loader" />}
@@ -1846,6 +1889,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
           <button
             type="button"
             className="a24-index-toggle"
+            aria-expanded={isIndexOpen}
             onClick={() => setIsIndexOpen(!isIndexOpen)}
           >
             <List size={14} />
@@ -1895,11 +1939,11 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
                       href={getImdbUrl(activeFilm.imdbId, activeFilm.title, activeFilm.year, activeFilm.imdbUrl)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      style={{ background: '#f5c518', color: '#000000', fontSize: '0.65rem', fontWeight: 900, padding: '2px 6px', borderRadius: '3px', letterSpacing: '0.04em', textDecoration: 'none', cursor: 'pointer' }}
+                      className="a24-imdb-inline-link"
                       title={`View ${activeFilm.title} on IMDb`}
-                      aria-label={`View ${activeFilm.title} on IMDb`}
+                      aria-label={`IMDb: View ${activeFilm.title}`}
                     >
-                      IMDb
+                      <span className="a24-imdb-inline-pill">IMDb</span>
                     </a>
                     {formatDisplayRating(activeFilm.imdbRating) ? (
                       <>
@@ -1989,6 +2033,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
                   className="a24-btn-details"
                   onClick={() => onOpenMovieModal?.(activeFilm)}
                   title="View full film details"
+                  aria-label="View full film details"
                 >
                   <Info size={14} />
                 </button>
@@ -2015,6 +2060,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
               onClick={handlePrev}
               disabled={clampedActiveIndex === 0}
               title="Previous Disc (Arrow Left)"
+              aria-label="Previous release"
             >
               <ChevronLeft size={18} />
             </button>
@@ -2025,6 +2071,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
               onClick={handleNext}
               disabled={clampedActiveIndex >= films.length - 1}
               title="Next Disc (Arrow Right)"
+              aria-label="Next release"
             >
               <ChevronRight size={18} />
             </button>
