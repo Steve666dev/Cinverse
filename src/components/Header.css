@@ -1635,3 +1635,14 @@ header .logo {
   min-width: 44px !important;
   min-height: 44px !important;
 }
+
+/* Remove inner rectangular focus box on search input */
+.search-pill-input:focus,
+.search-pill-input:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.search-motion-pill:focus-within {
+  border-color: rgba(255, 255, 255, 0.45);
+}
