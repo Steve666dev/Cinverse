@@ -248,8 +248,8 @@ function getResponsiveCameraConfig(w: number, h: number) {
     // Square / Foldable window
     return { x: 0, z: 6.5, y: -0.2, fov: 40 };
   } else {
-    // Desktop / Laptop: nudge CD slightly right of left-column film title
-    return { x: -0.36, z: 5.15, y: 0.18, fov: 40 };
+    // Desktop / Laptop: center CD horizontally under header logo
+    return { x: 0, z: 5.15, y: 0.18, fov: 40 };
   }
 }
 
@@ -1460,6 +1460,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         cam.aspect = w / h;
         const camConfig = getResponsiveCameraConfig(w, h);
         cam.fov = camConfig.fov;
+        cam.position.x = camConfig.x;
         cam.position.z = camConfig.z;
         cam.position.y = camConfig.y;
         cam.updateProjectionMatrix();
