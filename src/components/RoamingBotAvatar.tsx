@@ -1,10 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { BotAvatar } from 'bot-avatars';
-import { REALISTIC_BOT_PRESET, ROAMING_BOT_CONFIG, type RoamingBotConfig } from '../lib/botAvatarPreset';
+import { ROAMING_BOT_CONFIG, type CinemaCameraMood, type RoamingBotConfig } from '../lib/botAvatarPreset';
+import { CinemaCameraAvatar } from './CinemaCameraAvatar';
 import './RoamingBotAvatar.css';
-
-type BotMood = 'default' | 'working' | 'sleeping';
-
 
 export interface RoamingBotAvatarProps {
   config?: Partial<RoamingBotConfig>;
@@ -35,9 +32,9 @@ function getSafeBounds(size: number) {
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const isCompact = vw < 768;
-  const padX = Math.max(size * 0.65, isCompact ? 34 : 52);
-  const topSafe = isCompact ? 86 : 102;
-  const bottomSafe = isCompact ? 114 : 132;
+  const padX = Math.max(size * 0.72, isCompact ? 46 : 66);
+  const topSafe = isCompact ? 92 : 108;
+  const bottomSafe = isCompact ? 118 : 138;
   return {
     minX: padX,
     maxX: Math.max(padX + 10, vw - padX),
@@ -77,10 +74,13 @@ export const RoamingBotAvatar: React.FC<RoamingBotAvatarProps> = ({ config }) =>
   }, [config]);
 
   const [isVisible, setIsVisible] = useState(false);
-  const [botSize, setBotSize] = useState(() => (typeof window !== 'undefined' && window.innerWidth < 768 ? 56 : 74));
-  const [mood, setMood] = useState<BotMood>('default');
+  const [botSize, setBotSize] = useState(() => (typeof window !== 'undefined' && window.innerWidth < 768 ? 72 : 96));
+  const [mood, setMood] = useState<CinemaCameraMood>('default');
   const [isExcited, setIsExcited] = useState(false);
   const [isCurious, setIsCurious] = useState(false);
+  const [isMoving, setIsMoving] = useState(false);
+  const [facingBias, setFacingBias] = useState(1);
+  const [actionSeq, setActionSeq] = useState(0);
 
   const actorRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLSpanElement>(null);
@@ -93,11 +93,13 @@ export const RoamingBotAvatar: React.FC<RoamingBotAvatarProps> = ({ config }) =>
   const scrollInertiaRef = useRef(0);
   const lastScrollYRef = useRef(0);
   const excitedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const moodRef = useRef<BotMood>('default');
+  const moodRef = useRef<CinemaCameraMood>('default');
   const curiousRef = useRef(false);
+  const movingRef = useRef(false);
+  const facingRef = useRef(1);
   const pointerRef = useRef<PointerTracker>({ x: 0, y: 0, speed: 0, active: false, lastTs: 0 });
 
-  const setMoodSafe = (next: BotMood) => {
+  const setMoodSafe = (next: CinemaCameraMood) => {
     if (moodRef.current !== next) {
       moodRef.current = next;
       setMood(next);
@@ -111,9 +113,24 @@ export const RoamingBotAvatar: React.FC<RoamingBotAvatarProps> = ({ config }) =>
     }
   };
 
-  const triggerExcited = (durationMs: number) => {
+  const setMovingSafe = (next: boolean) => {
+    if (movingRef.current !== next) {
+      movingRef.current = next;
+      setIsMoving(next);
+    }
+  };
+
+  const setFacingSafe = (next: number) => {
+    if (facingRef.current !== next) {
+      facingRef.current = next;
+      setFacingBias(next);
+    }
+  };
+
+  const triggerExcited = (durationMs: number, spinAction = false) => {
     setIsExcited(true);
     setMoodSafe('working');
+    if (spinAction) setActionSeq((s) => s + 1);
     if (excitedTimerRef.current !== null) clearTimeout(excitedTimerRef.current);
     excitedTimerRef.current = setTimeout(() => {
       setIsExcited(false);
@@ -121,7 +138,7 @@ export const RoamingBotAvatar: React.FC<RoamingBotAvatarProps> = ({ config }) =>
     }, durationMs);
   };
 
-  // Track scroll visibility past CD section + live pointer velocity for playful reactions
+  // Track scroll visibility past CD section + live pointer velocity
   useEffect(() => {
     let rafId: number | null = null;
     lastScrollYRef.current = window.scrollY || 0;
@@ -150,7 +167,7 @@ export const RoamingBotAvatar: React.FC<RoamingBotAvatarProps> = ({ config }) =>
     };
 
     const onResize = () => {
-      setBotSize(window.innerWidth < 768 ? 56 : 74);
+      setBotSize(window.innerWidth < 768 ? 72 : 96);
       evaluate();
     };
 
@@ -206,6 +223,7 @@ export const RoamingBotAvatar: React.FC<RoamingBotAvatarProps> = ({ config }) =>
     if (!isVisible) {
       planRef.current = null;
       setCuriousSafe(false);
+      setMovingSafe(false);
       return;
     }
 
@@ -264,6 +282,8 @@ export const RoamingBotAvatar: React.FC<RoamingBotAvatarProps> = ({ config }) =>
       const hops = Math.max(2, Math.min(6, Math.round(dist / hopStep)));
       const baseHop = b.isCompact ? cfg.hopHeightMobile : cfg.hopHeightDesktop;
 
+      setFacingSafe(toX >= fromX ? 1 : -1);
+
       return {
         fromX,
         fromY,
@@ -312,7 +332,6 @@ export const RoamingBotAvatar: React.FC<RoamingBotAvatarProps> = ({ config }) =>
       const dy = curY - awayFromY;
       const len = Math.hypot(dx, dy) || 1;
 
-      // Hop diagonally away into open space with playful bounce
       const angleJitter = (Math.random() - 0.5) * 0.85;
       const cosA = Math.cos(angleJitter);
       const sinA = Math.sin(angleJitter);
@@ -323,7 +342,6 @@ export const RoamingBotAvatar: React.FC<RoamingBotAvatarProps> = ({ config }) =>
       let toX = clamp(curX + dirX * hopDist, b.minX, b.maxX);
       let toY = clamp(curY + dirY * hopDist, b.minY, b.maxY);
 
-      // If cornered against an edge, bound toward the opposite half
       if (Math.hypot(toX - curX, toY - curY) < 95) {
         toX = curX > b.vw * 0.5 ? b.minX + 90 : b.maxX - 90;
         toY = curY > b.vh * 0.5 ? b.minY + 90 : b.maxY - 90;
@@ -331,7 +349,7 @@ export const RoamingBotAvatar: React.FC<RoamingBotAvatarProps> = ({ config }) =>
 
       lastDodgeAtRef.current = now;
       planRef.current = makePlan(curX, curY, toX, toY, now, 1.38, 42);
-      triggerExcited(720);
+      triggerExcited(760, true);
     };
 
     nextMoveAtRef.current = performance.now() + cfgRef.current.initialDelayMs;
@@ -345,7 +363,6 @@ export const RoamingBotAvatar: React.FC<RoamingBotAvatarProps> = ({ config }) =>
 
       const cfg = cfgRef.current;
 
-      // Smoothly decay scroll inertia and pointer velocity
       scrollInertiaRef.current *= 0.88;
       if (Math.abs(scrollInertiaRef.current) < 0.08) scrollInertiaRef.current = 0;
       if (now - pointerRef.current.lastTs > 120) {
@@ -359,7 +376,6 @@ export const RoamingBotAvatar: React.FC<RoamingBotAvatarProps> = ({ config }) =>
       const dyPtr = ptr.active ? ptr.y - posRef.current.y : 0;
       const distPtr = ptr.active ? Math.hypot(dxPtr, dyPtr) : Infinity;
 
-      // Playful cursor dodge trigger (fast swipe in 'playful' mode, or close approach in 'shy' mode)
       const canDodge = now - lastDodgeAtRef.current >= cfg.dodgeCooldownMs;
       const wantsDodge =
         ptr.active &&
@@ -385,9 +401,9 @@ export const RoamingBotAvatar: React.FC<RoamingBotAvatarProps> = ({ config }) =>
         const hopPhase = Math.abs(Math.sin(rawT * p.hops * Math.PI));
         const envelope = Math.sin(rawT * Math.PI);
         const hopY = hopPhase * p.hopHeight * (0.45 + 0.55 * envelope);
-        const tilt = clamp(vx / 48, -13, 13) * (0.4 + 0.6 * hopPhase);
+        const tilt = clamp(vx / 54, -10, 10) * (0.4 + 0.6 * hopPhase);
 
-        const stretch = (hopPhase - 0.35) * 0.095;
+        const stretch = (hopPhase - 0.35) * 0.075;
         const scaleX = 1 - stretch;
         const scaleY = 1 + stretch;
 
@@ -403,19 +419,21 @@ export const RoamingBotAvatar: React.FC<RoamingBotAvatarProps> = ({ config }) =>
           scaleY
         );
 
+        setMovingSafe(true);
         setCuriousSafe(false);
         setMoodSafe('working');
 
         if (rawT >= 1) {
           planRef.current = null;
+          setMovingSafe(false);
           const pauseSpan = Math.max(0, cfg.maxPauseMs - cfg.minPauseMs);
           nextMoveAtRef.current = now + cfg.minPauseMs + Math.random() * pauseSpan;
           setMoodSafe('default');
         }
       } else {
-        // Resting / curious interaction pose
-        const breath = Math.sin(now * 0.0026) * 2.4;
-        let tilt = Math.sin(now * 0.0014) * 2.2;
+        setMovingSafe(false);
+        const breath = Math.sin(now * 0.0026) * 2.2;
+        let tilt = Math.sin(now * 0.0014) * 1.8;
         let hoverLift = Math.max(0, breath);
 
         const cursorNearby =
@@ -424,22 +442,21 @@ export const RoamingBotAvatar: React.FC<RoamingBotAvatarProps> = ({ config }) =>
           distPtr < cfg.cursorAwarenessRadius;
 
         if (cursorNearby) {
-          // Gently lean toward the cursor and drift closer if within curious ring (stops comfortably at ~75px so clicking is effortless)
           const pullFactor = 1 - distPtr / cfg.cursorAwarenessRadius;
-          tilt = clamp((dxPtr / Math.max(80, distPtr)) * 10 * pullFactor, -10, 10);
-          hoverLift += pullFactor * 4.5;
+          tilt = clamp((dxPtr / Math.max(80, distPtr)) * 7 * pullFactor, -7, 7);
+          hoverLift += pullFactor * 4;
+          setFacingSafe(dxPtr >= 0 ? 1 : -1);
 
-          if (distPtr > 78 && cfg.cursorApproachStrength > 0) {
-            const step = cfg.cursorApproachStrength * pullFactor * 1.4;
+          if (distPtr > 84 && cfg.cursorApproachStrength > 0) {
+            const step = cfg.cursorApproachStrength * pullFactor * 1.35;
             posRef.current.x = clamp(posRef.current.x + (dxPtr / distPtr) * step, b.minX, b.maxX);
             posRef.current.y = clamp(posRef.current.y + (dyPtr / distPtr) * step, b.minY, b.maxY);
           }
 
-          // Pause autonomous wandering slightly while actively engaging with the user's cursor
-          if (distPtr < 120) {
+          if (distPtr < 125) {
             nextMoveAtRef.current = Math.max(nextMoveAtRef.current, now + 900);
           }
-          setCuriousSafe(distPtr < 160);
+          setCuriousSafe(distPtr < 170);
         } else {
           setCuriousSafe(false);
         }
@@ -484,7 +501,7 @@ export const RoamingBotAvatar: React.FC<RoamingBotAvatarProps> = ({ config }) =>
 
   const handleBotClick = () => {
     lastUserActivityRef.current = Date.now();
-    triggerExcited(1050);
+    triggerExcited(1050, true);
 
     const cfg = cfgRef.current;
     const b = getSafeBounds(botSize);
@@ -497,6 +514,8 @@ export const RoamingBotAvatar: React.FC<RoamingBotAvatarProps> = ({ config }) =>
     const toY = b.minY + Math.random() * (b.maxY - b.minY);
     const dist = Math.max(120, Math.hypot(toX - curX, toY - curY));
     const pace = Math.max(0.5, cfg.speedMultiplier * 1.25);
+
+    setFacingSafe(toX >= curX ? 1 : -1);
 
     planRef.current = {
       fromX: curX,
@@ -514,8 +533,7 @@ export const RoamingBotAvatar: React.FC<RoamingBotAvatarProps> = ({ config }) =>
 
   if (!isVisible) return null;
 
-  const activeState: BotMood = isExcited ? 'working' : mood;
-  const showMouth = isExcited || isCurious || activeState === 'working';
+  const activeState: CinemaCameraMood = isExcited ? 'working' : mood;
 
   return (
     <div className="roaming-bot-layer" aria-hidden="false">
@@ -524,16 +542,18 @@ export const RoamingBotAvatar: React.FC<RoamingBotAvatarProps> = ({ config }) =>
           type="button"
           className="roaming-bot-btn"
           onClick={handleBotClick}
-          aria-label="Play with roaming site companion"
+          aria-label="Play with roaming vintage cinema camera companion"
         >
           <span ref={bodyRef} className="roaming-bot-body">
-            <BotAvatar
-              {...REALISTIC_BOT_PRESET}
+            <CinemaCameraAvatar
               size={botSize}
-              face={showMouth ? 'mouth' : 'eyes'}
-              state={activeState}
-              speed={isExcited ? 1.32 : activeState === 'working' ? 1.15 : isCurious ? 1.06 : 0.92}
-              jumpEvery={activeState === 'default' && !isCurious ? 7 : 0}
+              mood={activeState}
+              isExcited={isExcited}
+              isCurious={isCurious}
+              isMoving={isMoving}
+              actionSeq={actionSeq}
+              defaultFacing="right"
+              facingBias={facingBias}
             />
           </span>
         </button>

@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { BotAvatar } from 'bot-avatars';
-import { REALISTIC_BOT_PRESET } from '../lib/botAvatarPreset';
+import { CinemaCameraAvatar } from './CinemaCameraAvatar';
 import * as THREE from 'three';
 import { cropPosterToSquareCanvas } from '../utils/posterCrop';
 import { safeLocalStorage } from '../utils/safeStorage';
@@ -597,7 +596,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       const rimY = 0.22 - 0.90;
       const screenX = ((rimX - cam.x) / halfW) * (w / 2) + w / 2;
       const screenY = (-(rimY - cam.y) / halfH) * (h / 2) + h / 2;
-      const avatarSize = Math.round(Math.max(52, Math.min(82, cdRadiusPx * 0.34)));
+      const avatarSize = Math.round(Math.max(68, Math.min(104, cdRadiusPx * 0.42)));
 
       setBotAnchor({
         x: Math.round(Math.min(w - avatarSize * 0.65, Math.max(avatarSize * 0.65, screenX))),
@@ -1973,12 +1972,12 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
             <span
               className={`a24-cd-bot-nudge ${botTapSeq > 0 ? (botTapSeq % 2 === 1 ? 'tap-phase-a' : 'tap-phase-b') : ''}`}
             >
-              <BotAvatar
-                {...REALISTIC_BOT_PRESET}
+              <CinemaCameraAvatar
                 size={botAnchor.size}
-                face={isBotTapping ? 'mouth' : 'eyes'}
-                state={isBotTapping ? 'working' : 'default'}
-                speed={isBotTapping ? 1.25 : 0.96}
+                mood={isBotTapping ? 'working' : 'default'}
+                isExcited={isBotTapping}
+                actionSeq={botTapSeq}
+                defaultFacing="left"
               />
             </span>
           </button>
