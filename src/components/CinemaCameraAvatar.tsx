@@ -34,7 +34,6 @@ function seededNoise(seed: number) {
 function createProceduralTextures(): ProceduralTextureBundle {
   const rand = seededNoise(192904);
 
-  // 1. Weathered dark cast-iron + warm rust patina
   const ironCanvas = document.createElement('canvas');
   ironCanvas.width = 256;
   ironCanvas.height = 256;
@@ -90,7 +89,6 @@ function createProceduralTextures(): ProceduralTextureBundle {
     }
   }
 
-  // 2. Burnished antique brass
   const brassCanvas = document.createElement('canvas');
   brassCanvas.width = 256;
   brassCanvas.height = 256;
@@ -129,7 +127,6 @@ function createProceduralTextures(): ProceduralTextureBundle {
     }
   }
 
-  // 3. Aged walnut wood grain for tripod sticks
   const woodCanvas = document.createElement('canvas');
   woodCanvas.width = 128;
   woodCanvas.height = 256;
@@ -144,16 +141,15 @@ function createProceduralTextures(): ProceduralTextureBundle {
     }
   }
 
-  // 4. Soft cinema projector cone alpha gradient
   const beamCanvas = document.createElement('canvas');
   beamCanvas.width = 64;
   beamCanvas.height = 256;
   const beamCtx = beamCanvas.getContext('2d');
   if (beamCtx) {
     const g = beamCtx.createLinearGradient(0, 0, 0, 256);
-    g.addColorStop(0, 'rgba(255, 228, 168, 0.78)');
-    g.addColorStop(0.32, 'rgba(255, 214, 142, 0.34)');
-    g.addColorStop(0.72, 'rgba(255, 198, 120, 0.07)');
+    g.addColorStop(0, 'rgba(255, 232, 174, 0.82)');
+    g.addColorStop(0.32, 'rgba(255, 214, 142, 0.36)');
+    g.addColorStop(0.72, 'rgba(255, 198, 120, 0.08)');
     g.addColorStop(1, 'rgba(255, 190, 110, 0.0)');
     beamCtx.fillStyle = g;
     beamCtx.fillRect(0, 0, 64, 256);
@@ -216,12 +212,25 @@ function buildStudioEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLRende
   return rt;
 }
 
+interface SpringState {
+  val: number;
+  vel: number;
+}
+
+function stepSpring(s: SpringState, target: number, stiffness: number, damping: number, dt: number): number {
+  const force = (target - s.val) * stiffness;
+  s.vel = (s.vel + force * dt) * Math.exp(-damping * dt);
+  s.val += s.vel * dt;
+  return s.val;
+}
+
 interface CameraRig {
   root: THREE.Group;
   headGroup: THREE.Group;
   frontReel: THREE.Group;
   rearReel: THREE.Group;
   turretGroup: THREE.Group;
+  crankPivot: THREE.Group;
   tripodLegs: THREE.Group[];
   beamMat: THREE.MeshBasicMaterial;
   beamMesh: THREE.Mesh;
@@ -351,7 +360,7 @@ function buildVintageCameraRig(tex: ProceduralTextureBundle): CameraRig {
   botTrim.position.set(-0.14, 0.04 - bodyH / 2 - 0.015, 0);
   headGroup.add(topTrim, botTrim);
 
-  // Glowing vintage amber/red ON-AIR tally jewel lamp on the side panel
+  // Glowing vintage amber ON-AIR tally jewel lamp
   const tallyHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.075, 0.05, 16), brassMat);
   tallyHousing.rotation.x = Math.PI / 2;
   tallyHousing.position.set(0.18, 0.28, bodyD / 2 + 0.03);
@@ -379,15 +388,23 @@ function buildVintageCameraRig(tex: ProceduralTextureBundle): CameraRig {
   sideDial.position.set(-0.18, 0.12, bodyD / 2 + 0.075);
   headGroup.add(sideDial);
 
+  // Articulated winding crank that physically turns when powering ON & projecting
+  const crankPivot = new THREE.Group();
+  crankPivot.position.set(-0.38, -0.18, bodyD / 2 + 0.04);
   const crankBase = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.045, 16), agedBrassMat);
   crankBase.rotation.x = Math.PI / 2;
-  crankBase.position.set(-0.38, -0.18, bodyD / 2 + 0.035);
-  const crankArm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.042, 0.035), brassMat);
-  crankArm.position.set(-0.31, -0.18, bodyD / 2 + 0.06);
+  const crankArm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.042, 0.032), brassMat);
+  crankArm.position.set(0.08, 0, 0.022);
+  const crankKnob = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.07, 12), beltMat);
+  crankKnob.rotation.x = Math.PI / 2;
+  crankKnob.position.set(0.16, 0, 0.052);
+  crankPivot.add(crankBase, crankArm, crankKnob);
+  headGroup.add(crankPivot);
+
   const medallion = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.028, 20), agedBrassMat);
   medallion.rotation.x = Math.PI / 2;
   medallion.position.set(0.02, -0.15, bodyD / 2 + 0.026);
-  headGroup.add(crankBase, crankArm, medallion);
+  headGroup.add(medallion);
 
   // Dual Top Film Magazines
   const reelBridge = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.24, 0.42), ironMat);
@@ -540,15 +557,15 @@ function buildVintageCameraRig(tex: ProceduralTextureBundle): CameraRig {
   // Volumetric golden cinema beam inside/front of matte box
   const beamMat = new THREE.MeshBasicMaterial({
     map: tex.beamMap,
-    color: 0xffd996,
+    color: 0xffdc9a,
     transparent: true,
     opacity: 0,
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
-  const beamGeo = new THREE.CylinderGeometry(0.14, 0.62, 1.55, 24, 1, true);
-  beamGeo.translate(0, -0.775, 0);
+  const beamGeo = new THREE.CylinderGeometry(0.14, 0.64, 1.65, 24, 1, true);
+  beamGeo.translate(0, -0.825, 0);
   const beamMesh = new THREE.Mesh(beamGeo, beamMat);
   beamMesh.rotation.z = Math.PI / 2;
   beamMesh.position.set(0.12, 0, 0);
@@ -588,7 +605,7 @@ function buildVintageCameraRig(tex: ProceduralTextureBundle): CameraRig {
   handleGrip.position.set(-0.84, -0.74, 0.12);
   headGroup.add(handleShaft, handleGrip);
 
-  // 3 expressive walnut-wood tripod sticks (clearly visible & marching during walk-in!)
+  // 3 expressive walnut-wood tripod sticks
   const tripodLegs: THREE.Group[] = [];
   const legAngles = [0.32, 2.52, 4.72];
   for (let i = 0; i < 3; i++) {
@@ -630,6 +647,7 @@ function buildVintageCameraRig(tex: ProceduralTextureBundle): CameraRig {
     frontReel,
     rearReel,
     turretGroup,
+    crankPivot,
     tripodLegs,
     beamMat,
     beamMesh,
@@ -665,8 +683,8 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
     }
   }, [flashSeq]);
 
-  // Generous 2.15x transparent overscan canvas guarantees zero clipping during walk strides & beams
-  const overscanPx = Math.round(size * 2.15);
+  // 2.2x transparent overscan guarantees zero clipping during walk strides & beams
+  const overscanPx = Math.round(size * 2.2);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -698,7 +716,7 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
     scene.environment = envRT.texture;
 
     const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 30);
-    camera.position.set(0, 0.3, 8.7);
+    camera.position.set(0, 0.3, 8.75);
     camera.lookAt(0, 0.0, 0);
 
     const keyLight = new THREE.DirectionalLight(0xffe1b3, 2.85);
@@ -720,7 +738,6 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
     const rig = buildVintageCameraRig(tex);
     scene.add(rig.root);
 
-    // Subtle pointer awareness once settled in 'ready'
     const pointerTarget = { nx: 0, ny: 0, active: false };
     const onPointerMove = (e: PointerEvent) => {
       if (e.pointerType === 'touch') return;
@@ -753,14 +770,17 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
 
     const reduceMotion = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
-    // State trackers for silky mechanical transitions
+    // Physical spring-damper states for realistic mechanical mass & follow-through
+    const yawSpring: SpringState = { val: -0.32, vel: 0 };
+    const pitchSpring: SpringState = { val: 0, vel: 0 };
+    const rollSpring: SpringState = { val: 0, vel: 0 };
+    const scaleYSpring: SpringState = { val: 1, vel: 0 };
+    const turretSpring: SpringState = { val: 0, vel: 0 };
+
     let walkPhase = 0;
     let reelSpeed = 0;
     let reelAngle = 0;
-    let curYaw = -0.3;
-    let curHeadPitch = 0;
-    let curHeadRoll = 0;
-    let curScaleY = 1;
+    let crankAngle = 0;
     let prevPhase: CameraLogoPhase = propsRef.current.phase;
     let phaseEnteredAt = performance.now();
     let lastNow = performance.now();
@@ -773,7 +793,7 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
         return;
       }
 
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
+      const dt = Math.min(0.045, Math.max(0.001, (now - lastNow) / 1000));
       lastNow = now;
       const p = propsRef.current;
       const t = now * 0.001;
@@ -781,158 +801,167 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
       if (p.phase !== prevPhase) {
         prevPhase = p.phase;
         phaseEnteredAt = now;
+        // Inject a realistic physical impulse when braking into 'powering'
+        if (p.phase === 'powering' && !reduceMotion) {
+          scaleYSpring.vel = -2.4;
+          pitchSpring.vel = -2.8;
+          turretSpring.vel = 8.5;
+        }
       }
       const phaseElapsed = (now - phaseEnteredAt) * 0.001;
 
-      // Triggered shutter flash pulse (hover/click)
+      // Shutter flash pulse on hover/click
       let extraFlash = 0;
-      let extraTurret = 0;
       if (flashPulseRef.current.active && !reduceMotion) {
-        const el = (now - flashPulseRef.current.startAt) / 520;
+        const el = (now - flashPulseRef.current.startAt) / 560;
         if (el >= 1) {
           flashPulseRef.current.active = false;
         } else {
-          extraFlash = Math.exp(-el * 4.5);
-          extraTurret = Math.sin(el * Math.PI) * 0.55;
+          extraFlash = Math.exp(-el * 4.2);
+          if (el < 0.08) turretSpring.vel = 6.5;
         }
       }
 
-      // 1. Tripod Stick Stride Physics (marches rightward on its 3 wooden sticks!)
+      // 1. Realistic 3-Stick Gait Physics (lift, swing, weight transfer, braking plant)
       let strideBob = 0;
-      let strideLeanZ = 0;
-      let targetScaleY = 1;
+      let targetYaw = -0.32;
+      let targetPitch = 0;
+      let targetRoll = 0;
+      const targetScaleY = 1;
 
       if (p.phase === 'walking' && !reduceMotion) {
-        walkPhase += dt * 13.8;
-        // Rhythmic bipedal-tripod step bounce
-        strideBob = Math.abs(Math.sin(walkPhase)) * 0.16;
-        // Slight jaunty forward tilt while walking right (+X)
-        strideLeanZ = -0.11 + Math.sin(walkPhase * 2) * 0.035;
-        // Alternating tripod sticks stride forward/back with subtle knee lift
-        const strideA = Math.sin(walkPhase);
-        const strideB = Math.sin(walkPhase + Math.PI);
-        const strideC = Math.sin(walkPhase + Math.PI * 0.55);
+        // 5 crisp strides over ~1.25s
+        walkPhase += dt * 12.6;
+        const stepSin = Math.sin(walkPhase);
+        const stepCos = Math.cos(walkPhase);
 
-        rig.tripodLegs[0].rotation.z = strideA * 0.54;
-        rig.tripodLegs[0].rotation.x = Math.max(0, strideA) * 0.18;
-        rig.tripodLegs[1].rotation.z = strideB * 0.54;
-        rig.tripodLegs[1].rotation.x = Math.max(0, strideB) * 0.18;
-        rig.tripodLegs[2].rotation.z = strideC * 0.42;
-        rig.tripodLegs[2].rotation.x = -Math.max(0, strideC) * 0.16;
+        // Asymmetric vertical arc: quick push-off, floating apex, crisp weighted plant
+        strideBob = Math.pow(Math.abs(stepSin), 0.78) * 0.17;
+
+        // Weight shift & forward momentum lean
+        targetYaw = -0.2 + stepSin * 0.16;
+        targetPitch = -0.13 + stepCos * 0.055;
+        targetRoll = stepSin * 0.11;
+
+        // Front-right & back-left tripod sticks alternate with clear lift on forward swing
+        const s0 = Math.sin(walkPhase);
+        const s1 = Math.sin(walkPhase + Math.PI);
+        const s2 = Math.sin(walkPhase + Math.PI * 0.55);
+
+        rig.tripodLegs[0].rotation.z = s0 * 0.62;
+        rig.tripodLegs[0].rotation.x = Math.max(0, s0) * 0.24;
+        rig.tripodLegs[1].rotation.z = s1 * 0.62;
+        rig.tripodLegs[1].rotation.x = Math.max(0, s1) * 0.24;
+        rig.tripodLegs[2].rotation.z = s2 * 0.44;
+        rig.tripodLegs[2].rotation.x = -Math.max(0, s2) * 0.2;
       } else {
-        // Settle sticks cleanly back into firm planted tripod stance
-        const settleEase = Math.min(1, dt * 11);
+        // Firmly plant all 3 tripod sticks with smooth settling
+        const settleEase = Math.min(1, dt * 13);
         for (let i = 0; i < rig.tripodLegs.length; i++) {
-          const idleMicro = p.isHovered && !reduceMotion ? Math.sin(t * 7 + i * 2.1) * 0.04 : 0;
-          rig.tripodLegs[i].rotation.z += (idleMicro - rig.tripodLegs[i].rotation.z) * settleEase;
+          const hoverVib = p.isHovered && !reduceMotion ? Math.sin(t * 7.5 + i * 2.1) * 0.03 : 0;
+          rig.tripodLegs[i].rotation.z += (hoverVib - rig.tripodLegs[i].rotation.z) * settleEase;
           rig.tripodLegs[i].rotation.x += (0 - rig.tripodLegs[i].rotation.x) * settleEase;
         }
 
-        // Plant-down recoil when arriving into 'powering'
-        if (p.phase === 'powering' && !reduceMotion && phaseElapsed < 0.36) {
-          const u = phaseElapsed / 0.36;
-          targetScaleY = 1 - Math.sin(u * Math.PI) * 0.11;
+        if (p.phase === 'powering') {
+          // Confident director's tilt-up as the camera wakes up
+          targetYaw = -0.35;
+          targetPitch = 0.085;
+          targetRoll = 0.02;
+        } else if (p.phase === 'projecting') {
+          // Smooth pan following the letters C -> E left-to-right + subtle 24fps mechanical hum
+          targetYaw = -0.4 + (p.projectProgress - 0.5) * 0.22;
+          targetPitch = 0.03 + Math.sin(t * 24) * 0.008;
+          targetRoll = (p.projectProgress - 0.5) * -0.04;
+        } else {
+          targetYaw = p.isHovered
+            ? -0.37
+            : pointerTarget.active
+            ? -0.32 + pointerTarget.nx * 0.19
+            : -0.32 + Math.sin(t * 0.78) * 0.065;
+          targetPitch = p.isHovered
+            ? 0.045
+            : pointerTarget.active
+            ? -pointerTarget.ny * 0.16
+            : Math.sin(t * 1.15) * 0.022;
+          targetRoll = pointerTarget.active ? -pointerTarget.nx * 0.035 : 0;
         }
       }
 
-      curScaleY += (targetScaleY - curScaleY) * Math.min(1, dt * 14);
+      // Advance spring-dampers (gives weighty, organic cinema-grade motion)
+      const curYaw = stepSpring(yawSpring, targetYaw, 58, 9.5, dt);
+      const curPitch = stepSpring(pitchSpring, targetPitch, 68, 8.8, dt);
+      const curRoll = stepSpring(rollSpring, targetRoll, 64, 9.2, dt);
+      const curScaleY = Math.max(0.84, Math.min(1.16, stepSpring(scaleYSpring, targetScaleY, 130, 11.5, dt)));
+      const curTurret = stepSpring(turretSpring, 0, 110, 9.5, dt);
 
-      // 2. Dual Film Reel Acceleration (off while walking → spins up on power-on → cinema projection!)
+      // 2. Dual Film Reel Torque & Side Winding Crank
       const targetReelSpeed = reduceMotion
         ? 0
         : p.phase === 'waiting' || p.phase === 'walking'
         ? 0
         : p.phase === 'powering'
-        ? 4.6
-        : p.phase === 'projecting'
-        ? 6.4
-        : p.isHovered
         ? 5.2
-        : 1.7 + extraFlash * 5.5;
-      reelSpeed += (targetReelSpeed - reelSpeed) * Math.min(1, dt * 6.5);
+        : p.phase === 'projecting'
+        ? 7.2
+        : p.isHovered
+        ? 5.4
+        : 1.65 + extraFlash * 5.5;
+      reelSpeed += (targetReelSpeed - reelSpeed) * Math.min(1, dt * 5.8);
       reelAngle -= dt * reelSpeed;
       rig.frontReel.rotation.z = reelAngle;
-      rig.rearReel.rotation.z = reelAngle * 1.15;
+      rig.rearReel.rotation.z = reelAngle * 1.16;
 
-      // Mechanical turret click on power-on ignition
-      const powerClick =
-        p.phase === 'powering' && !reduceMotion && phaseElapsed < 0.32
-          ? Math.sin((phaseElapsed / 0.32) * Math.PI) * 0.48
-          : 0;
-      rig.turretGroup.rotation.x = powerClick + extraTurret;
-
-      // 3. Camera Head Orientation (faces right toward CINEVERSE, tracks letter projection sweep)
-      let targetYaw = -0.32;
-      let targetPitch = 0;
-      let targetRoll = 0;
-
-      if (p.phase === 'walking') {
-        targetYaw = -0.22 + Math.sin(walkPhase) * 0.12;
-        targetPitch = strideLeanZ;
-        targetRoll = Math.sin(walkPhase) * 0.06;
-      } else if (p.phase === 'powering') {
-        // Confident upward nod as the camera switches ON
-        targetYaw = -0.34;
-        targetPitch = 0.07;
-      } else if (p.phase === 'projecting') {
-        // Gently pans along as C-I-N-E-V-E-R-S-E illuminates left to right
-        targetYaw = -0.38 + (p.projectProgress - 0.5) * 0.16;
-        targetPitch = 0.02 + Math.sin(t * 14) * 0.012;
-      } else {
-        targetYaw = p.isHovered
-          ? -0.36
-          : pointerTarget.active
-          ? -0.32 + pointerTarget.nx * 0.18
-          : -0.32 + Math.sin(t * 0.85) * 0.06;
-        targetPitch = p.isHovered
-          ? 0.04
-          : pointerTarget.active
-          ? -pointerTarget.ny * 0.16
-          : Math.sin(t * 1.2) * 0.025;
+      // Turn the brass hand-crank during power-on & projection
+      if (!reduceMotion && (p.phase === 'powering' || p.phase === 'projecting' || p.isHovered)) {
+        crankAngle -= dt * (p.phase === 'projecting' ? 7.5 : 5.2);
+        rig.crankPivot.rotation.z = crankAngle;
       }
 
-      curYaw += (targetYaw - curYaw) * Math.min(1, dt * 8.5);
-      curHeadPitch += (targetPitch - curHeadPitch) * Math.min(1, dt * 8.5);
-      curHeadRoll += (targetRoll - curHeadRoll) * Math.min(1, dt * 8.5);
+      rig.turretGroup.rotation.x = curTurret;
 
-      const idleBob =
-        reduceMotion || p.phase === 'walking'
-          ? 0
-          : Math.sin(t * 2.4) * 0.032;
-
-      rig.root.position.y = 0.02 + idleBob + strideBob;
+      // Apply root & head transforms
+      const idleBreath = reduceMotion || p.phase === 'walking' ? 0 : Math.sin(t * 2.2) * 0.028;
+      rig.root.position.y = 0.02 + idleBreath + strideBob;
       rig.root.rotation.y = curYaw;
       rig.root.scale.set(1 / Math.sqrt(curScaleY), curScaleY, 1 / Math.sqrt(curScaleY));
-      rig.headGroup.rotation.z = curHeadPitch;
-      rig.headGroup.rotation.x = curHeadRoll;
+      rig.headGroup.rotation.z = curPitch;
+      rig.headGroup.rotation.x = curRoll;
 
-      // 4. Power-On Tally Light + Golden Volumetric Projector Beam + Lens Aperture Flare
+      // 3. Incandescent Tally Lamp Warm-Up + 24fps Projector Gate Flicker
+      const isPoweredOn = p.phase === 'powering' || p.phase === 'projecting' || p.phase === 'ready';
+      let tallyFlicker = 1;
+      if (p.phase === 'powering' && phaseElapsed < 0.34) {
+        // Two crisp filament warm-up blinks before locking steady
+        tallyFlicker = phaseElapsed < 0.09 ? 0.2 : phaseElapsed < 0.17 ? 1.3 : phaseElapsed < 0.24 ? 0.35 : 1.15;
+      }
+      const targetTally = isPoweredOn ? (p.phase === 'projecting' || p.isHovered ? 2.8 : 1.6) * tallyFlicker : 0;
+      rig.tallyMat.emissiveIntensity += (targetTally - rig.tallyMat.emissiveIntensity) * Math.min(1, dt * 16);
+
       const powerFlash =
-        p.phase === 'powering' && phaseElapsed < 0.42
-          ? Math.sin((phaseElapsed / 0.42) * Math.PI) * 0.65
+        p.phase === 'powering' && phaseElapsed < 0.44
+          ? Math.sin((phaseElapsed / 0.44) * Math.PI) * 0.72
+          : 0;
+      const gateFlicker =
+        p.phase === 'projecting'
+          ? Math.sin(t * 52) * 0.055 + Math.sin(t * 23) * 0.03
           : 0;
 
-      const isPoweredOn = p.phase === 'powering' || p.phase === 'projecting' || p.phase === 'ready';
-      const targetTally = isPoweredOn ? (p.phase === 'projecting' || p.isHovered ? 2.6 : 1.5) : 0;
-      rig.tallyMat.emissiveIntensity += (targetTally - rig.tallyMat.emissiveIntensity) * Math.min(1, dt * 12);
-
-      // Authentic subtle 24fps film gate flicker during projection
-      const gateFlicker = p.phase === 'projecting' ? Math.sin(t * 48) * 0.045 + Math.sin(t * 19) * 0.025 : 0;
       const targetBeam =
         p.phase === 'waiting' || p.phase === 'walking'
           ? 0
           : p.phase === 'powering'
-          ? 0.42 + powerFlash * 0.38
+          ? 0.46 + powerFlash * 0.4
           : p.phase === 'projecting'
-          ? 0.56 + gateFlicker
+          ? 0.62 + gateFlicker
           : p.isHovered
-          ? 0.34 + extraFlash * 0.35
-          : 0.13 + extraFlash * 0.42;
+          ? 0.36 + extraFlash * 0.36
+          : 0.14 + extraFlash * 0.44;
 
       rig.beamMat.opacity += (targetBeam - rig.beamMat.opacity) * Math.min(1, dt * 12);
       rig.beamMesh.visible = rig.beamMat.opacity > 0.015;
       rig.lensGlowMat.opacity = isPoweredOn
-        ? Math.min(1, 0.25 + rig.beamMat.opacity * 1.15 + powerFlash * 0.5 + extraFlash * 0.6)
+        ? Math.min(1, 0.26 + rig.beamMat.opacity * 1.15 + powerFlash * 0.55 + extraFlash * 0.6)
         : 0;
 
       renderer.render(scene, camera);

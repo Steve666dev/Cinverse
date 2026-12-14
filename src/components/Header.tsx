@@ -109,12 +109,12 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
       return;
     }
 
-    const startOffset = window.innerWidth < 640 ? -62 : -118;
+    const startOffset = window.innerWidth < 640 ? -68 : -132;
     const timers: Array<ReturnType<typeof setTimeout>> = [];
 
     if (walker) {
       gsap.killTweensOf(walker);
-      gsap.set(walker, { x: startOffset, y: 0, opacity: 0 });
+      gsap.set(walker, { x: startOffset, y: 0, rotation: -3, opacity: 0 });
     }
 
     const startWalk = setTimeout(() => {
@@ -122,38 +122,47 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
       setLogoPhase('walking');
 
       if (walker) {
+        const steps = 5;
+        const stepDur = 0.245;
         const walkTl = gsap.timeline();
+        walkTl.to(walker, { opacity: 1, duration: 0.2, ease: 'power1.out' }, 0);
+
+        // 5 distinct physical strides: lift -> surge forward -> weighted plant
+        for (let i = 0; i < steps; i++) {
+          const t0 = i * stepDur;
+          const progress = (i + 1) / steps;
+          // Slight deceleration on the final braking step
+          const easedX = startOffset * Math.pow(1 - progress, 1.08);
+          const lift = i === steps - 1 ? -4.5 : -7.5;
+          const lean = i % 2 === 0 ? 3.2 : -1.4;
+
+          walkTl
+            .to(walker, { x: easedX, duration: stepDur * 0.84, ease: 'power2.inOut' }, t0)
+            .to(walker, { y: lift, rotation: lean, duration: stepDur * 0.44, ease: 'power2.out' }, t0)
+            .to(walker, { y: 1.2, rotation: 0.8, duration: stepDur * 0.42, ease: 'power3.in' }, t0 + stepDur * 0.44)
+            .to(walker, { y: 0, rotation: 0, duration: stepDur * 0.14, ease: 'power1.out' }, t0 + stepDur * 0.86);
+        }
+
+        // Crisp braking settle right as tripod plants
+        const arriveAt = steps * stepDur;
         walkTl
-          .to(walker, { opacity: 1, duration: 0.24, ease: 'power1.out' }, 0)
-          .to(walker, { x: 0, duration: 1.12, ease: 'power2.out' }, 0)
-          // Subtle physical step hops synced with tripod stick strides
-          .to(
-            walker,
-            {
-              y: -5,
-              duration: 0.11,
-              repeat: 9,
-              yoyo: true,
-              ease: 'sine.inOut',
-            },
-            0.02
-          )
-          .to(walker, { y: 0, duration: 0.14, ease: 'bounce.out' }, 1.12);
+          .to(walker, { x: 2.5, rotation: 2.4, duration: 0.1, ease: 'power2.out' }, arriveAt)
+          .to(walker, { x: 0, y: 0, rotation: 0, duration: 0.26, ease: 'back.out(2.2)' }, arriveAt + 0.1);
       }
 
-      // Plant tripod & switch camera ON
+      // Plant tripod & switch camera ON (tally flicker + crank + lens ignition)
       timers.push(
         setTimeout(() => {
           setLogoPhase('powering');
           setCameraFlashSeq((s) => s + 1);
-        }, 1150)
+        }, 1260)
       );
 
       // Open golden beam & project C-I-N-E-V-E-R-S-E one letter at a time
       timers.push(
         setTimeout(() => {
           setLogoPhase('projecting');
-        }, 1540)
+        }, 1680)
       );
     }, 60);
     timers.push(startWalk);

@@ -83,13 +83,13 @@ export function CineverseDoodleLogo({
       letters,
       {
         opacity: 0,
-        x: -16,
-        y: 3,
-        scale: 0.78,
-        rotationY: -28,
-        filter: 'blur(7px)',
-        color: '#ffe2a3',
-        textShadow: '0 0 22px rgba(255, 210, 125, 0.92), 0 4px 12px rgba(0,0,0,0.5)',
+        x: -18,
+        y: 4,
+        scale: 0.72,
+        rotationY: -34,
+        filter: 'blur(9px) brightness(1.6)',
+        color: '#ffe5a8',
+        textShadow: '0 0 26px rgba(255, 214, 130, 0.96), 0 4px 12px rgba(0,0,0,0.5)',
       },
       {
         opacity: 1,
@@ -97,21 +97,21 @@ export function CineverseDoodleLogo({
         y: 0,
         scale: 1,
         rotationY: 0,
-        filter: 'blur(0px)',
-        duration: 0.36,
-        stagger: 0.105,
-        ease: 'power3.out',
+        filter: 'blur(0px) brightness(1)',
+        duration: 0.42,
+        stagger: 0.11,
+        ease: 'back.out(1.45)',
       }
     ).to(
       letters,
       {
         color: '#fff8ec',
         textShadow: '0 4px 12px rgba(0,0,0,0.5)',
-        duration: 0.42,
-        stagger: 0.085,
+        duration: 0.48,
+        stagger: 0.09,
         ease: 'power2.out',
       },
-      0.24
+      0.26
     );
 
     return () => {
