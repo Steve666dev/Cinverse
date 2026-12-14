@@ -1978,9 +1978,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
                 size={botAnchor.size}
                 face={isBotTapping ? 'mouth' : 'eyes'}
                 state={isBotTapping ? 'working' : 'default'}
-                speed={isBotTapping ? 1.32 : 0.96}
-                whirl={isBotTapping ? 0.85 : 0}
-                jumpHeight={28}
+                speed={isBotTapping ? 1.25 : 0.96}
               />
             </span>
           </button>

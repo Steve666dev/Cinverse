@@ -1,63 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BotAvatar } from 'bot-avatars';
-import { REALISTIC_BOT_PRESET } from '../lib/botAvatarPreset';
+import { REALISTIC_BOT_PRESET, ROAMING_BOT_CONFIG, type RoamingBotConfig } from '../lib/botAvatarPreset';
 import './RoamingBotAvatar.css';
 
 type BotMood = 'default' | 'working' | 'sleeping';
 
-export interface RoamingBotConfig {
-  /** Overall roaming speed multiplier (1 = balanced, 1.4 = energetic, 0.7 = chill) */
-  speedMultiplier: number;
-  /** Minimum / maximum duration of a single roam leg in ms */
-  minDurationMs: number;
-  maxDurationMs: number;
-  /** Base travel pace in ms per pixel before speedMultiplier */
-  msPerPixel: number;
-  /** Hop arc height in px for desktop / mobile */
-  hopHeightDesktop: number;
-  hopHeightMobile: number;
-  /** Approximate horizontal pixels per hop step */
-  hopStepPx: number;
-  /** Initial pause after scrolling past the CD section (ms) */
-  initialDelayMs: number;
-  /** Random rest pause window between roam legs (ms) */
-  minPauseMs: number;
-  maxPauseMs: number;
-  /** User inactivity before the bot naps (ms) */
-  sleepAfterIdleMs: number;
-  /** Playful cursor behavior: 'playful' (curious + dodge fast swipes), 'curious' (only leans/follows), or 'shy' (hops away on approach) */
-  cursorMode: 'playful' | 'curious' | 'shy';
-  /** Distance (px) at which the bot notices and reacts to the cursor */
-  cursorAwarenessRadius: number;
-  /** How gently it drifts toward a slow nearby cursor while resting (0 to 1) */
-  cursorApproachStrength: number;
-  /** Distance (px) that triggers a playful dodge-hop on fast swipes (or approach in 'shy' mode) */
-  cursorDodgeRadius: number;
-  /** Minimum pointer speed (px/ms) required to trigger a dodge in 'playful' mode */
-  dodgeSpeedThreshold: number;
-  /** Minimum cooldown between cursor-triggered dodge hops (ms) */
-  dodgeCooldownMs: number;
-}
-
-export const ROAMING_BOT_CONFIG: RoamingBotConfig = {
-  speedMultiplier: 1.05,
-  minDurationMs: 1450,
-  maxDurationMs: 3900,
-  msPerPixel: 3.8,
-  hopHeightDesktop: 24,
-  hopHeightMobile: 16,
-  hopStepPx: 130,
-  initialDelayMs: 850,
-  minPauseMs: 2000,
-  maxPauseMs: 4600,
-  sleepAfterIdleMs: 18000,
-  cursorMode: 'playful',
-  cursorAwarenessRadius: 260,
-  cursorApproachStrength: 0.18,
-  cursorDodgeRadius: 84,
-  dodgeSpeedThreshold: 0.95,
-  dodgeCooldownMs: 1900,
-};
 
 export interface RoamingBotAvatarProps {
   config?: Partial<RoamingBotConfig>;
@@ -585,10 +532,8 @@ export const RoamingBotAvatar: React.FC<RoamingBotAvatarProps> = ({ config }) =>
               size={botSize}
               face={showMouth ? 'mouth' : 'eyes'}
               state={activeState}
-              speed={isExcited ? 1.48 : activeState === 'working' ? 1.18 : isCurious ? 1.08 : 0.92}
-              whirl={isExcited ? 1.1 : 0}
-              jumpHeight={30}
-              jumpEvery={activeState === 'default' && !isCurious ? 6 : 0}
+              speed={isExcited ? 1.32 : activeState === 'working' ? 1.15 : isCurious ? 1.06 : 0.92}
+              jumpEvery={activeState === 'default' && !isCurious ? 7 : 0}
             />
           </span>
         </button>
