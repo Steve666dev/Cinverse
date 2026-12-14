@@ -884,6 +884,7 @@
 }
 
 .a24-cd-bot-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -957,4 +958,18 @@
   .a24-cd-bot-anchor .a24-cd-bot-nudge {
     animation: none !important;
   }
+}
+
+.a24-cd-bot-shadow {
+  position: absolute;
+  left: 50%;
+  bottom: 2px;
+  width: 68%;
+  height: 12px;
+  transform: translateX(-50%);
+  border-radius: 50%;
+  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.62) 0%, rgba(0, 0, 0, 0.22) 52%, transparent 76%);
+  filter: blur(2.5px);
+  pointer-events: none;
+  z-index: -1;
 }

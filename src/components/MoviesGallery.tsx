@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { BotAvatar } from 'bot-avatars';
+import { REALISTIC_BOT_PRESET } from '../lib/botAvatarPreset';
 import * as THREE from 'three';
 import { cropPosterToSquareCanvas } from '../utils/posterCrop';
 import { safeLocalStorage } from '../utils/safeStorage';
@@ -1973,17 +1974,16 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
               className={`a24-cd-bot-nudge ${botTapSeq > 0 ? (botTapSeq % 2 === 1 ? 'tap-phase-a' : 'tap-phase-b') : ''}`}
             >
               <BotAvatar
-                type="clover"
+                {...REALISTIC_BOT_PRESET}
                 size={botAnchor.size}
-                shading="fabric"
-                theme="dark"
                 face={isBotTapping ? 'mouth' : 'eyes'}
                 state={isBotTapping ? 'working' : 'default'}
-                speed={isBotTapping ? 1.35 : 1}
-                jumpHeight={26}
-                interactive
+                speed={isBotTapping ? 1.32 : 0.96}
+                whirl={isBotTapping ? 0.85 : 0}
+                jumpHeight={28}
               />
             </span>
+            <span className="a24-cd-bot-shadow" aria-hidden="true" />
           </button>
         </div>
       )}
