@@ -1,5 +1,4 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import { CinemaCameraAvatar } from './CinemaCameraAvatar';
 import * as THREE from 'three';
 import { cropPosterToSquareCanvas } from '../utils/posterCrop';
 import { safeLocalStorage } from '../utils/safeStorage';
@@ -571,76 +570,6 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
   const clampedActiveIndex = Math.max(0, Math.min(activeIndex, Math.max(0, films.length - 1)));
   const activeFilm = films[clampedActiveIndex] || films[0] || null;
 
-  // Center-CD bottom-right BotAvatar: sits right at the lower-right rim and nudges each CD on scroll
-  const [botTapSeq, setBotTapSeq] = useState(0);
-  const [botTapDir, setBotTapDir] = useState<'next' | 'prev'>('next');
-  const [isBotTapping, setIsBotTapping] = useState(false);
-  const [botAnchor, setBotAnchor] = useState<{ x: number; y: number; size: number } | null>(null);
-  const prevBotFilmIdxRef = useRef<number | null>(null);
-  const botTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  useEffect(() => {
-    const updateBotAnchor = () => {
-      const el = containerRef.current;
-      const w = el ? el.clientWidth : window.innerWidth;
-      const h = el ? el.clientHeight : window.innerHeight;
-      if (w <= 0 || h <= 0) return;
-
-      const cam = getResponsiveCameraConfig(w, h);
-      const halfH = cam.z * Math.tan(((cam.fov * Math.PI) / 180) / 2);
-      const halfW = halfH * (w / h);
-      const cdRadiusPx = (1.18 / halfH) * (h / 2);
-
-      // Lower-right edge of the center CD (radius 1.18 at world origin)
-      const rimX = 1.04;
-      const rimY = 0.22 - 0.90;
-      const screenX = ((rimX - cam.x) / halfW) * (w / 2) + w / 2;
-      const screenY = (-(rimY - cam.y) / halfH) * (h / 2) + h / 2;
-      const avatarSize = Math.round(Math.max(68, Math.min(104, cdRadiusPx * 0.42)));
-
-      setBotAnchor({
-        x: Math.round(Math.min(w - avatarSize * 0.65, Math.max(avatarSize * 0.65, screenX))),
-        y: Math.round(Math.min(h - avatarSize * 0.65, Math.max(avatarSize * 0.65, screenY))),
-        size: avatarSize,
-      });
-    };
-
-    updateBotAnchor();
-    window.addEventListener('resize', updateBotAnchor, { passive: true });
-    const ro = typeof ResizeObserver !== 'undefined' && containerRef.current
-      ? new ResizeObserver(updateBotAnchor)
-      : null;
-    if (ro && containerRef.current) ro.observe(containerRef.current);
-
-    return () => {
-      window.removeEventListener('resize', updateBotAnchor);
-      ro?.disconnect();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (prevBotFilmIdxRef.current === null) {
-      prevBotFilmIdxRef.current = clampedActiveIndex;
-      return;
-    }
-    if (prevBotFilmIdxRef.current === clampedActiveIndex) return;
-    const dir = clampedActiveIndex > prevBotFilmIdxRef.current ? 'next' : 'prev';
-    prevBotFilmIdxRef.current = clampedActiveIndex;
-    setBotTapDir(dir);
-    setBotTapSeq((s) => s + 1);
-    setIsBotTapping(true);
-    if (botTapTimerRef.current !== null) clearTimeout(botTapTimerRef.current);
-    botTapTimerRef.current = setTimeout(() => {
-      setIsBotTapping(false);
-      botTapTimerRef.current = null;
-    }, 680);
-  }, [clampedActiveIndex]);
-
-  useEffect(() => {
-    return () => {
-      if (botTapTimerRef.current !== null) clearTimeout(botTapTimerRef.current);
-    };
-  }, []);
 
   useEffect(() => {
     const maxIdx = Math.max(0, films.length - 1);
@@ -1954,35 +1883,6 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       )}
       {isApiLoading && <div className="a24-hologram-disc-loader" />}
 
-      {/* Bot Avatar at the bottom-right rim of the center CD */}
-      {!isApiLoading && botAnchor && (
-        <div
-          className={`a24-cd-bot-anchor ${isBotTapping ? 'is-tapping' : ''} ${botTapDir === 'prev' ? 'is-prev' : 'is-next'}`}
-          style={{ left: `${botAnchor.x}px`, top: `${botAnchor.y}px` }}
-        >
-          <button
-            type="button"
-            className="a24-cd-bot-btn"
-            onClick={() => {
-              if (clampedActiveIndex < films.length - 1) handleNext();
-              else if (films.length > 1) glideToIndex(0);
-            }}
-            aria-label="Spin next CD"
-          >
-            <span
-              className={`a24-cd-bot-nudge ${botTapSeq > 0 ? (botTapSeq % 2 === 1 ? 'tap-phase-a' : 'tap-phase-b') : ''}`}
-            >
-              <CinemaCameraAvatar
-                size={botAnchor.size}
-                mood={isBotTapping ? 'working' : 'default'}
-                isExcited={isBotTapping}
-                actionSeq={botTapSeq}
-                defaultFacing="left"
-              />
-            </span>
-          </button>
-        </div>
-      )}
 
       {/* Foreground UI Overlay */}
       <div className="a24-experience-wrap">

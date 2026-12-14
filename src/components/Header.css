@@ -1646,3 +1646,109 @@ header .logo {
 .search-motion-pill:focus-within {
   border-color: rgba(255, 255, 255, 0.45);
 }
+
+
+/* Vintage 3D Cinema Camera Header Logo + Projector Beam */
+header {
+  overflow: visible;
+}
+
+.header-cinema-logo {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  overflow: visible !important;
+  background: transparent;
+  border: none;
+}
+
+.header-camera-stage {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  overflow: visible;
+  z-index: 3;
+}
+
+.header-camera-walker {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform, opacity;
+  overflow: visible;
+}
+
+.header-wordmark-stage {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  overflow: visible;
+  z-index: 2;
+}
+
+/* Volumetric golden projector cone cast from the camera matte box across CINEVERSE */
+.cinema-logo-beam {
+  position: absolute;
+  left: -26px;
+  top: 50%;
+  width: calc(100% + 44px);
+  height: 74px;
+  transform: translateY(-50%) scaleX(0.15);
+  transform-origin: left center;
+  pointer-events: none;
+  opacity: 0;
+  z-index: -1;
+  clip-path: polygon(0% 42%, 100% 0%, 100% 100%, 0% 58%);
+  background: linear-gradient(
+    90deg,
+    rgba(255, 224, 152, 0.56) 0%,
+    rgba(255, 206, 122, 0.24) 44%,
+    rgba(255, 192, 102, 0.08) 78%,
+    rgba(255, 192, 102, 0) 100%
+  );
+  filter: blur(4px);
+  transition: opacity 0.35s ease, transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cinema-logo-beam.is-igniting {
+  opacity: 0.75;
+  transform: translateY(-50%) scaleX(0.45);
+}
+
+.cinema-logo-beam.is-projecting {
+  opacity: 0.96;
+  transform: translateY(-50%) scaleX(1);
+  animation: cinemaBeamFlicker 0.22s infinite alternate ease-in-out;
+}
+
+.cinema-logo-beam.is-glow {
+  opacity: 0.42;
+  transform: translateY(-50%) scaleX(0.92);
+}
+
+@keyframes cinemaBeamFlicker {
+  0%   { opacity: 0.88; }
+  50%  { opacity: 0.98; }
+  100% { opacity: 0.91; }
+}
+
+@media (max-width: 640px) {
+  .header-cinema-logo {
+    gap: 5px;
+  }
+  .cinema-logo-beam {
+    left: -18px;
+    height: 54px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cinema-logo-beam {
+    animation: none !important;
+    transition: none !important;
+  }
+}

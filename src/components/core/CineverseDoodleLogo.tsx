@@ -1,61 +1,153 @@
 import { useEffect, useRef, type PointerEvent } from 'react';
 import gsap from 'gsap';
 
-export function CineverseDoodleLogo() {
+export interface CineverseDoodleLogoProps {
+  /** When true, projects C-I-N-E-V-E-R-S-E one by one out of the camera beam */
+  revealActive?: boolean;
+  /** Increment to replay the letter-by-letter projection */
+  replayKey?: number;
+  /** Reports 0..1 sweep progress back to the camera head */
+  onProgress?: (progress: number) => void;
+  /** Fires once the final letter locks into place */
+  onRevealComplete?: () => void;
+}
+
+export function CineverseDoodleLogo({
+  revealActive = true,
+  replayKey = 0,
+  onProgress,
+  onRevealComplete,
+}: CineverseDoodleLogoProps) {
   const lettersRef = useRef<(HTMLSpanElement | null)[]>([]);
+  const onProgressRef = useRef(onProgress);
+  const onRevealCompleteRef = useRef(onRevealComplete);
   const text = 'CINEVERSE';
 
   useEffect(() => {
-    const letters = lettersRef.current.filter((el): el is HTMLSpanElement => el !== null);
-    const reduced = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (reduced || letters.length === 0) return;
+    onProgressRef.current = onProgress;
+    onRevealCompleteRef.current = onRevealComplete;
+  }, [onProgress, onRevealComplete]);
 
-    gsap.fromTo(
+  useEffect(() => {
+    const letters = lettersRef.current.filter((el): el is HTMLSpanElement => el !== null);
+    if (letters.length === 0) return;
+
+    const reduced = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+    gsap.killTweensOf(letters);
+
+    if (reduced) {
+      gsap.set(letters, {
+        opacity: 1,
+        x: 0,
+        y: 0,
+        scale: 1,
+        rotationY: 0,
+        filter: 'blur(0px)',
+        color: '#fff8ec',
+        textShadow: '0 4px 12px rgba(0,0,0,0.5)',
+      });
+      if (revealActive) {
+        onProgressRef.current?.(1);
+        onRevealCompleteRef.current?.();
+      }
+      return;
+    }
+
+    // Hold letters dark & unprojected while the camera walks in from the left and switches ON
+    if (!revealActive) {
+      gsap.set(letters, {
+        opacity: 0,
+        x: -16,
+        y: 3,
+        scale: 0.78,
+        rotationY: -28,
+        filter: 'blur(7px)',
+        color: '#ffe2a3',
+        textShadow: '0 0 22px rgba(255, 208, 120, 0.9), 0 4px 12px rgba(0,0,0,0.5)',
+      });
+      return;
+    }
+
+    // Project C -> I -> N -> E -> V -> E -> R -> S -> E one by one out of the golden projector beam
+    const tl = gsap.timeline({
+      onUpdate: () => {
+        onProgressRef.current?.(tl.progress());
+      },
+      onComplete: () => {
+        onProgressRef.current?.(1);
+        onRevealCompleteRef.current?.();
+      },
+    });
+
+    tl.fromTo(
       letters,
       {
-        y: 30,
         opacity: 0,
-        rotationX: -90,
+        x: -16,
+        y: 3,
+        scale: 0.78,
+        rotationY: -28,
+        filter: 'blur(7px)',
+        color: '#ffe2a3',
+        textShadow: '0 0 22px rgba(255, 210, 125, 0.92), 0 4px 12px rgba(0,0,0,0.5)',
       },
       {
-        y: 0,
         opacity: 1,
-        rotationX: 0,
-        duration: 0.8,
-        stagger: 0.05,
-        ease: 'back.out(2)',
-        delay: 0.2,
-        overwrite: 'auto',
+        x: 0,
+        y: 0,
+        scale: 1,
+        rotationY: 0,
+        filter: 'blur(0px)',
+        duration: 0.36,
+        stagger: 0.105,
+        ease: 'power3.out',
       }
+    ).to(
+      letters,
+      {
+        color: '#fff8ec',
+        textShadow: '0 4px 12px rgba(0,0,0,0.5)',
+        duration: 0.42,
+        stagger: 0.085,
+        ease: 'power2.out',
+      },
+      0.24
     );
 
     return () => {
-      gsap.killTweensOf(letters);
+      tl.kill();
     };
-  }, []);
+  }, [revealActive, replayKey]);
 
   const handlePointerEnter = (e: PointerEvent<HTMLDivElement>) => {
-    if (e.pointerType !== 'mouse') return;
+    if (e.pointerType !== 'mouse' || !revealActive) return;
     if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
 
     const letters = lettersRef.current.filter((el): el is HTMLSpanElement => el !== null);
     if (letters.length === 0) return;
 
-    const gradientColors = ['#feb944', '#fe6842', '#df5584', '#5a5ca8'];
+    const cinemaPalette = ['#ffe19c', '#f5b856', '#ff9d5c', '#fff4d9'];
     gsap.killTweensOf(letters);
 
     gsap.to(letters, {
-      y: -8,
-      color: (i) => gradientColors[i % gradientColors.length],
-      duration: 0.25,
+      y: -6,
+      color: (i) => cinemaPalette[i % cinemaPalette.length],
+      textShadow: '0 0 16px rgba(255, 208, 120, 0.7), 0 4px 12px rgba(0,0,0,0.5)',
+      duration: 0.22,
       stagger: {
-        each: 0.03,
+        each: 0.032,
         yoyo: true,
         repeat: 1,
       },
       ease: 'power2.out',
       onComplete: () => {
-        gsap.to(letters, { color: '#fff8ec', y: 0, duration: 0.3, overwrite: 'auto' });
+        gsap.to(letters, {
+          color: '#fff8ec',
+          textShadow: '0 4px 12px rgba(0,0,0,0.5)',
+          y: 0,
+          duration: 0.28,
+          overwrite: 'auto',
+        });
       },
     });
   };
@@ -71,7 +163,7 @@ export function CineverseDoodleLogo() {
         margin: 0,
         lineHeight: 1,
         cursor: 'pointer',
-        perspective: '400px',
+        perspective: '420px',
         touchAction: 'manipulation',
       }}
     >
@@ -97,9 +189,10 @@ export function CineverseDoodleLogo() {
             style={{
               display: 'inline-block',
               lineHeight: 1,
+              willChange: 'transform, opacity, filter',
             }}
           >
-            {char === ' ' ? '\u00A0' : char}
+            {char === ' ' ? ' ' : char}
           </span>
         ))}
       </div>

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useWatchlist } from '../context/watchlistStore';
 import { Dock, DockIcon, DockItem, DockLabel } from './core/dock';
 import { CineverseDoodleLogo } from './core/CineverseDoodleLogo';
+import { CinemaCameraAvatar, type CameraLogoPhase } from './CinemaCameraAvatar';
 import { SearchArrowMetalButton } from './SearchArrowMetalButton';
 import gsap from 'gsap';
 import { lockBodyScroll, unlockBodyScroll } from '../utils/scrollLock';
@@ -58,9 +59,10 @@ const LANGUAGES = [
 interface HeaderProps {
   onSearch?: (query: string) => void;
   onDiscover?: (genreId: number, langCode: string) => void;
+  introReady?: boolean;
 }
 
-const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
+const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true }) => {
   const { watchlist } = useWatchlist();
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -73,6 +75,94 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
   const isHeaderHiddenRef = useRef(false);
   const navScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isDockVisible, setIsDockVisible] = useState(false);
+  const [logoPhase, setLogoPhase] = useState<CameraLogoPhase>(() =>
+    typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      ? 'ready'
+      : 'waiting'
+  );
+  const [logoReplayKey, setLogoReplayKey] = useState(0);
+  const [logoProjectProgress, setLogoProjectProgress] = useState(0);
+  const [isLogoHovered, setIsLogoHovered] = useState(false);
+  const [cameraFlashSeq, setCameraFlashSeq] = useState(0);
+  const [cameraSize, setCameraSize] = useState(() => (typeof window !== 'undefined' && window.innerWidth < 640 ? 48 : 58));
+  const cameraWalkerRef = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    const onResize = () => setCameraSize(window.innerWidth < 640 ? 48 : 58);
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  // Every refresh (and on logo click): vintage camera walks in from the left on its tripod sticks,
+  // plants down, switches ON, and projects C-I-N-E-V-E-R-S-E one letter at a time.
+  useEffect(() => {
+    if (!introReady) return;
+    const walker = cameraWalkerRef.current;
+    const reduced = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
+    if (reduced) {
+      if (walker) gsap.set(walker, { x: 0, y: 0, opacity: 1 });
+      queueMicrotask(() => {
+        setLogoPhase('ready');
+        setLogoProjectProgress(1);
+      });
+      return;
+    }
+
+    const startOffset = window.innerWidth < 640 ? -62 : -118;
+    const timers: Array<ReturnType<typeof setTimeout>> = [];
+
+    if (walker) {
+      gsap.killTweensOf(walker);
+      gsap.set(walker, { x: startOffset, y: 0, opacity: 0 });
+    }
+
+    const startWalk = setTimeout(() => {
+      setLogoProjectProgress(0);
+      setLogoPhase('walking');
+
+      if (walker) {
+        const walkTl = gsap.timeline();
+        walkTl
+          .to(walker, { opacity: 1, duration: 0.24, ease: 'power1.out' }, 0)
+          .to(walker, { x: 0, duration: 1.12, ease: 'power2.out' }, 0)
+          // Subtle physical step hops synced with tripod stick strides
+          .to(
+            walker,
+            {
+              y: -5,
+              duration: 0.11,
+              repeat: 9,
+              yoyo: true,
+              ease: 'sine.inOut',
+            },
+            0.02
+          )
+          .to(walker, { y: 0, duration: 0.14, ease: 'bounce.out' }, 1.12);
+      }
+
+      // Plant tripod & switch camera ON
+      timers.push(
+        setTimeout(() => {
+          setLogoPhase('powering');
+          setCameraFlashSeq((s) => s + 1);
+        }, 1150)
+      );
+
+      // Open golden beam & project C-I-N-E-V-E-R-S-E one letter at a time
+      timers.push(
+        setTimeout(() => {
+          setLogoPhase('projecting');
+        }, 1540)
+      );
+    }, 60);
+    timers.push(startWalk);
+
+    return () => {
+      timers.forEach((t) => clearTimeout(t));
+      if (walker) gsap.killTweensOf(walker);
+    };
+  }, [introReady, logoReplayKey]);
 
   useEffect(() => {
     if (isOpen && activeTab === 'search' && inputRef.current) {
@@ -142,6 +232,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
   };
 
   const handleLogoClick = () => {
+    setLogoReplayKey((k) => k + 1);
     window.scrollTo({ top: 0, behavior: getScrollBehavior() });
   };
 
@@ -246,18 +337,41 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover }) => {
   return (
     <>
       <header ref={headerRef}>
-        <button type="button" className="logo" onClick={handleLogoClick} title="Cineverse Home">
+        <button
+          type="button"
+          className={`logo header-cinema-logo is-phase-${logoPhase}`}
+          onClick={handleLogoClick}
+          onMouseEnter={() => {
+            setIsLogoHovered(true);
+            if (logoPhase === 'ready') setCameraFlashSeq((s) => s + 1);
+          }}
+          onMouseLeave={() => setIsLogoHovered(false)}
+          title="Cineverse Home"
+        >
           <span className="sr-only">Cineverse Home</span>
-          <img
-            src="/movies-gallery-logo.png"
-            alt=""
-            width={44}
-            height={44}
-            decoding="async"
-            fetchPriority="high"
-            className="header-site-logo-img"
-          />
-          <span aria-hidden="true" style={{ display: 'inline-flex', alignItems: 'center' }}><CineverseDoodleLogo /></span>
+          <span className="header-camera-stage">
+            <span ref={cameraWalkerRef} className="header-camera-walker">
+              <CinemaCameraAvatar
+                size={cameraSize}
+                phase={logoPhase}
+                projectProgress={logoProjectProgress}
+                isHovered={isLogoHovered}
+                flashSeq={cameraFlashSeq}
+              />
+            </span>
+          </span>
+          <span className="header-wordmark-stage">
+            <span
+              className={`cinema-logo-beam ${logoPhase === 'projecting' ? 'is-projecting' : logoPhase === 'powering' ? 'is-igniting' : isLogoHovered && logoPhase === 'ready' ? 'is-glow' : ''}`}
+              aria-hidden="true"
+            />
+            <CineverseDoodleLogo
+              revealActive={logoPhase === 'projecting' || logoPhase === 'ready'}
+              replayKey={logoReplayKey}
+              onProgress={setLogoProjectProgress}
+              onRevealComplete={() => setLogoPhase('ready')}
+            />
+          </span>
         </button>
       </header>
 

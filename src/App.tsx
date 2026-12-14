@@ -29,9 +29,6 @@ import { getTopTastes, getTopActors, recordTaste, recordActor } from './utils/ta
 const MoviesGallery = lazy(() =>
   import('./components/MoviesGallery').then((m) => ({ default: m.MoviesGallery }))
 );
-const RoamingBotAvatar = lazy(() =>
-  import('./components/RoamingBotAvatar').then((m) => ({ default: m.RoamingBotAvatar }))
-);
 const MovieModal = lazy(() => import('./components/MovieModal'));
 const ActorModal = lazy(() => import('./components/ActorModal'));
 const FeedbackModalContent = lazy(() =>
@@ -528,6 +525,7 @@ function AppInner() {
       <Header
         onSearch={handleSearch}
         onDiscover={handleDiscover}
+        introReady={!isIntroMounted || isIntroFadingOut}
       />
       <main id="top">
         <ErrorBoundary name="MoviesGallery" fallback={<section id="upcoming-theaters" style={{ minHeight: '120px' }} />}>
@@ -781,9 +779,6 @@ function AppInner() {
           </div>
         </section>
       </main>
-      <Suspense fallback={null}>
-        <RoamingBotAvatar />
-      </Suspense>
       <Footer />
       <Suspense fallback={null}>
         {selectedMovie && (
