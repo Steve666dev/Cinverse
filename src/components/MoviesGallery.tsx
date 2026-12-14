@@ -571,12 +571,52 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
   const clampedActiveIndex = Math.max(0, Math.min(activeIndex, Math.max(0, films.length - 1)));
   const activeFilm = films[clampedActiveIndex] || films[0] || null;
 
-  // Interactive CD Companion Bot state: nudges & reacts to every single CD step
+  // Center-CD bottom-right BotAvatar: sits right at the lower-right rim and nudges each CD on scroll
   const [botTapSeq, setBotTapSeq] = useState(0);
   const [botTapDir, setBotTapDir] = useState<'next' | 'prev'>('next');
   const [isBotTapping, setIsBotTapping] = useState(false);
+  const [botAnchor, setBotAnchor] = useState<{ x: number; y: number; size: number } | null>(null);
   const prevBotFilmIdxRef = useRef<number | null>(null);
   const botTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    const updateBotAnchor = () => {
+      const el = containerRef.current;
+      const w = el ? el.clientWidth : window.innerWidth;
+      const h = el ? el.clientHeight : window.innerHeight;
+      if (w <= 0 || h <= 0) return;
+
+      const cam = getResponsiveCameraConfig(w, h);
+      const halfH = cam.z * Math.tan(((cam.fov * Math.PI) / 180) / 2);
+      const halfW = halfH * (w / h);
+      const cdRadiusPx = (1.18 / halfH) * (h / 2);
+
+      // Lower-right edge of the center CD (radius 1.18 at world origin)
+      const rimX = 1.04;
+      const rimY = 0.22 - 0.90;
+      const screenX = ((rimX - cam.x) / halfW) * (w / 2) + w / 2;
+      const screenY = (-(rimY - cam.y) / halfH) * (h / 2) + h / 2;
+      const avatarSize = Math.round(Math.max(52, Math.min(82, cdRadiusPx * 0.34)));
+
+      setBotAnchor({
+        x: Math.round(Math.min(w - avatarSize * 0.65, Math.max(avatarSize * 0.65, screenX))),
+        y: Math.round(Math.min(h - avatarSize * 0.65, Math.max(avatarSize * 0.65, screenY))),
+        size: avatarSize,
+      });
+    };
+
+    updateBotAnchor();
+    window.addEventListener('resize', updateBotAnchor, { passive: true });
+    const ro = typeof ResizeObserver !== 'undefined' && containerRef.current
+      ? new ResizeObserver(updateBotAnchor)
+      : null;
+    if (ro && containerRef.current) ro.observe(containerRef.current);
+
+    return () => {
+      window.removeEventListener('resize', updateBotAnchor);
+      ro?.disconnect();
+    };
+  }, []);
 
   useEffect(() => {
     if (prevBotFilmIdxRef.current === null) {
@@ -593,7 +633,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     botTapTimerRef.current = setTimeout(() => {
       setIsBotTapping(false);
       botTapTimerRef.current = null;
-    }, 760);
+    }, 680);
   }, [clampedActiveIndex]);
 
   useEffect(() => {
@@ -1660,7 +1700,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         document.getElementById('modalCard') ||
         document.querySelector('.header-motion-search-overlay.open') ||
         document.querySelector('.trailer-lightbox') ||
-        (e.target as HTMLElement)?.closest('.a24-index-drawer, .a24-experience-info button, .a24-experience-info a, .a24-carousel-controls button, .a24-hero-top button, .a24-cd-bot-dock')
+        (e.target as HTMLElement)?.closest('.a24-index-drawer, .a24-experience-info button, .a24-experience-info a, .a24-carousel-controls button, .a24-hero-top button, .a24-cd-bot-anchor')
       ) {
         return;
       }
@@ -1914,6 +1954,40 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       )}
       {isApiLoading && <div className="a24-hologram-disc-loader" />}
 
+      {/* Bot Avatar at the bottom-right rim of the center CD */}
+      {!isApiLoading && botAnchor && (
+        <div
+          className={`a24-cd-bot-anchor ${isBotTapping ? 'is-tapping' : ''} ${botTapDir === 'prev' ? 'is-prev' : 'is-next'}`}
+          style={{ left: `${botAnchor.x}px`, top: `${botAnchor.y}px` }}
+        >
+          <button
+            type="button"
+            className="a24-cd-bot-btn"
+            onClick={() => {
+              if (clampedActiveIndex < films.length - 1) handleNext();
+              else if (films.length > 1) glideToIndex(0);
+            }}
+            aria-label="Spin next CD"
+          >
+            <span
+              className={`a24-cd-bot-nudge ${botTapSeq > 0 ? (botTapSeq % 2 === 1 ? 'tap-phase-a' : 'tap-phase-b') : ''}`}
+            >
+              <BotAvatar
+                type="clover"
+                size={botAnchor.size}
+                shading="fabric"
+                theme="dark"
+                face={isBotTapping ? 'mouth' : 'eyes'}
+                state={isBotTapping ? 'working' : 'default'}
+                speed={isBotTapping ? 1.35 : 1}
+                jumpHeight={26}
+                interactive
+              />
+            </span>
+          </button>
+        </div>
+      )}
+
       {/* Foreground UI Overlay */}
       <div className="a24-experience-wrap">
         {/* Top Header Row */}
@@ -2086,76 +2160,33 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
               </div>
             </div>
           )}
-          {/* Right: CD Companion Avatar + Carousel Controls */}
-          <div className="a24-right-dock-stack">
-            <div
-              className={`a24-cd-bot-dock ${isBotTapping ? 'is-tapping' : ''} ${botTapDir === 'prev' ? 'is-prev' : 'is-next'}`}
+          {/* Right: Carousel Controls */}
+          <div className="a24-carousel-controls">
+            <div className="a24-drag-cue">
+              <span>DRAG / SCROLL</span>
+            </div>
+
+            <button
+              type="button"
+              className="a24-nav-btn"
+              onClick={handlePrev}
+              disabled={clampedActiveIndex === 0}
+              title="Previous Disc (Arrow Left)"
+              aria-label="Previous release"
             >
-              <button
-                type="button"
-                className="a24-cd-bot-btn"
-                onClick={() => {
-                  if (clampedActiveIndex < films.length - 1) handleNext();
-                  else if (films.length > 1) glideToIndex(0);
-                }}
-                title={clampedActiveIndex < films.length - 1 ? 'Tap companion to spin next CD' : 'Tap companion to loop back to first CD'}
-                aria-label={`CD companion on disc ${clampedActiveIndex + 1} of ${Math.max(1, films.length)}. Click to spin next disc.`}
-              >
-                <span
-                  className={`a24-cd-bot-nudge ${botTapSeq > 0 ? (botTapSeq % 2 === 1 ? 'tap-phase-a' : 'tap-phase-b') : ''}`}
-                >
-                  <BotAvatar
-                    type="clover"
-                    size={76}
-                    shading="fabric"
-                    theme="dark"
-                    headphones
-                    face={isBotTapping ? 'mouth' : 'eyes'}
-                    state={isBotTapping ? 'working' : 'default'}
-                    speed={isBotTapping ? 1.35 : 1}
-                    whirl={isBotTapping ? 1 : 0}
-                    jumpHeight={30}
-                    interactive
-                  />
-                </span>
-                {botTapSeq > 0 && (
-                  <span key={`bot-ripple-${botTapSeq}`} className="a24-cd-bot-touch-ripple" aria-hidden="true" />
-                )}
-              </button>
-              <span className="a24-cd-bot-label" aria-hidden="true">
-                {isBotTapping
-                  ? `DISC ${String(clampedActiveIndex + 1).padStart(2, '0')} ${botTapDir === 'next' ? '\u2192' : '\u2190'}`
-                  : 'TAP DISC'}
-              </span>
-            </div>
+              <ChevronLeft size={18} />
+            </button>
 
-            <div className="a24-carousel-controls">
-              <div className="a24-drag-cue">
-                <span>DRAG / SCROLL</span>
-              </div>
-
-              <button
-                type="button"
-                className="a24-nav-btn"
-                onClick={handlePrev}
-                disabled={clampedActiveIndex === 0}
-                title="Previous Disc (Arrow Left)"
-                aria-label="Previous release"
-              >
-                <ChevronLeft size={18} />
-              </button>
-
-              <button
-                type="button"
-                className="a24-nav-btn"
-                onClick={handleNext}
-                disabled={clampedActiveIndex >= films.length - 1}
-                title="Next Disc (Arrow Right)"
-                aria-label="Next release"
-              >
-                <ChevronRight size={18} />
-              </button>
-            </div>
+            <button
+              type="button"
+              className="a24-nav-btn"
+              onClick={handleNext}
+              disabled={clampedActiveIndex >= films.length - 1}
+              title="Next Disc (Arrow Right)"
+              aria-label="Next release"
+            >
+              <ChevronRight size={18} />
+            </button>
           </div>
         </div>
       </div>
