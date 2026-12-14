@@ -874,3 +874,181 @@
     padding-bottom: max(76px, calc(72px + env(safe-area-inset-bottom, 0px))) !important;
   }
 }
+
+
+/* ═══════════════════════════════════════════════════════════════════
+   BOTTOM-RIGHT CD COMPANION BOT AVATAR (Taps CDs one by one on scroll)
+   ═══════════════════════════════════════════════════════════════════ */
+.a24-right-dock-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.a24-cd-bot-dock {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  pointer-events: auto;
+  z-index: 4;
+}
+
+.a24-cd-bot-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 86px;
+  height: 86px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  outline: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.a24-cd-bot-btn:focus-visible {
+  outline: 2px solid rgba(245, 197, 24, 0.75);
+  outline-offset: 4px;
+  border-radius: 50%;
+}
+
+.a24-cd-bot-nudge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  will-change: transform;
+  filter: drop-shadow(0 10px 22px rgba(0, 0, 0, 0.55));
+  transition: filter 0.25s ease;
+}
+
+.a24-cd-bot-dock.is-tapping .a24-cd-bot-nudge {
+  filter: drop-shadow(0 12px 24px rgba(245, 197, 24, 0.28));
+}
+
+.a24-cd-bot-dock.is-next .a24-cd-bot-nudge.tap-phase-a {
+  animation: a24BotTouchNextA 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.a24-cd-bot-dock.is-next .a24-cd-bot-nudge.tap-phase-b {
+  animation: a24BotTouchNextB 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.a24-cd-bot-dock.is-prev .a24-cd-bot-nudge.tap-phase-a {
+  animation: a24BotTouchPrevA 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.a24-cd-bot-dock.is-prev .a24-cd-bot-nudge.tap-phase-b {
+  animation: a24BotTouchPrevB 0.48s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes a24BotTouchNextA {
+  0%   { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+  28%  { transform: translate3d(-20px, -11px, 0) rotate(-15deg) scale(1.08); }
+  56%  { transform: translate3d(-6px, 3px, 0) rotate(5deg) scale(0.96); }
+  100% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+}
+
+@keyframes a24BotTouchNextB {
+  0%   { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+  28%  { transform: translate3d(-20px, -11px, 0) rotate(-15deg) scale(1.08); }
+  56%  { transform: translate3d(-6px, 3px, 0) rotate(5deg) scale(0.96); }
+  100% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+}
+
+@keyframes a24BotTouchPrevA {
+  0%   { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+  28%  { transform: translate3d(-16px, 5px, 0) rotate(13deg) scale(1.06); }
+  56%  { transform: translate3d(-4px, -4px, 0) rotate(-5deg) scale(0.97); }
+  100% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+}
+
+@keyframes a24BotTouchPrevB {
+  0%   { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+  28%  { transform: translate3d(-16px, 5px, 0) rotate(13deg) scale(1.06); }
+  56%  { transform: translate3d(-4px, -4px, 0) rotate(-5deg) scale(0.97); }
+  100% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
+}
+
+.a24-cd-bot-touch-ripple {
+  position: absolute;
+  left: -8px;
+  top: 50%;
+  width: 24px;
+  height: 24px;
+  margin-top: -12px;
+  border-radius: 50%;
+  border: 2px solid rgba(245, 197, 24, 0.85);
+  box-shadow: 0 0 14px rgba(245, 197, 24, 0.55);
+  pointer-events: none;
+  animation: a24BotTouchRipple 0.52s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes a24BotTouchRipple {
+  0%   { opacity: 0.95; transform: scale(0.35); }
+  100% { opacity: 0; transform: scale(2.1); }
+}
+
+.a24-cd-bot-label {
+  font-family: var(--font-mono);
+  font-size: 0.58rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.55);
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(10, 10, 12, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: color 0.2s ease, border-color 0.2s ease;
+  user-select: none;
+}
+
+.a24-cd-bot-dock.is-tapping .a24-cd-bot-label {
+  color: #f5c518;
+  border-color: rgba(245, 197, 24, 0.4);
+}
+
+@media (max-width: 900px) {
+  .a24-right-dock-stack {
+    width: 100%;
+    align-items: flex-end;
+    gap: 4px;
+  }
+  .a24-cd-bot-btn {
+    width: 68px;
+    height: 68px;
+  }
+  .a24-cd-bot-nudge {
+    transform: scale(0.8);
+  }
+  .a24-cd-bot-label {
+    font-size: 0.54rem;
+  }
+}
+
+@media (max-height: 450px) {
+  .a24-cd-bot-btn {
+    width: 58px;
+    height: 58px;
+  }
+  .a24-cd-bot-nudge {
+    transform: scale(0.68);
+  }
+  .a24-cd-bot-label {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .a24-cd-bot-dock .a24-cd-bot-nudge,
+  .a24-cd-bot-touch-ripple {
+    animation: none !important;
+  }
+}
