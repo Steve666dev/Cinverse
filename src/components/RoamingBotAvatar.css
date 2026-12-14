@@ -3,7 +3,7 @@
   inset: 0;
   pointer-events: none;
   z-index: 45;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .roaming-bot-actor {
@@ -12,18 +12,14 @@
   left: 0;
   pointer-events: auto;
   will-change: transform;
-  animation: roamingBotFadeIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+  background: transparent;
+  overflow: visible;
+  animation: roamingBotFadeIn 0.35s ease-out;
 }
 
 @keyframes roamingBotFadeIn {
-  0% {
-    opacity: 0;
-    filter: blur(4px);
-  }
-  100% {
-    opacity: 1;
-    filter: blur(0);
-  }
+  0% { opacity: 0; }
+  100% { opacity: 1; }
 }
 
 .roaming-bot-btn {
@@ -32,11 +28,25 @@
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: none;
-  background: transparent;
+  margin: 0;
+  border: none !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  appearance: none;
+  -webkit-appearance: none;
+  overflow: visible;
   cursor: pointer;
   outline: none;
   -webkit-tap-highlight-color: transparent;
+}
+
+.roaming-bot-btn:hover,
+.roaming-bot-btn:active,
+.roaming-bot-btn:focus {
+  background: transparent !important;
+  box-shadow: none !important;
+  border: none !important;
 }
 
 .roaming-bot-btn:focus-visible {
@@ -49,23 +59,17 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  background: transparent;
+  overflow: visible;
   will-change: transform;
-  filter: drop-shadow(0 12px 22px rgba(0, 0, 0, 0.58));
 }
 
-.roaming-bot-shadow {
-  position: absolute;
-  left: 50%;
-  bottom: 0;
-  width: 66%;
-  height: 12px;
-  transform: translateX(-50%);
-  border-radius: 50%;
-  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.6) 0%, rgba(0, 0, 0, 0.2) 52%, transparent 76%);
-  filter: blur(2.5px);
-  pointer-events: none;
-  z-index: -1;
-  will-change: transform, opacity;
+.roaming-bot-btn canvas.ba {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  filter: none !important;
+  display: block;
 }
 
 @media (prefers-reduced-motion: reduce) {

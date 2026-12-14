@@ -1983,7 +1983,6 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
                 jumpHeight={28}
               />
             </span>
-            <span className="a24-cd-bot-shadow" aria-hidden="true" />
           </button>
         </div>
       )}

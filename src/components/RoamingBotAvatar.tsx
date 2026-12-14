@@ -65,12 +65,11 @@ export const RoamingBotAvatar: React.FC = () => {
 
   const actorRef = useRef<HTMLDivElement>(null);
   const bodyRef = useRef<HTMLSpanElement>(null);
-  const shadowRef = useRef<HTMLSpanElement>(null);
-
+  
   const posRef = useRef({ x: 0, y: 0, initialized: false });
   const planRef = useRef<RoamPlan | null>(null);
   const nextMoveAtRef = useRef(0);
-  const lastUserActivityRef = useRef(Date.now());
+  const lastUserActivityRef = useRef(0);
   const scrollInertiaRef = useRef(0);
   const lastScrollYRef = useRef(0);
   const excitedTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -87,6 +86,7 @@ export const RoamingBotAvatar: React.FC = () => {
   useEffect(() => {
     let rafId: number | null = null;
     lastScrollYRef.current = window.scrollY || 0;
+    if (lastUserActivityRef.current === 0) lastUserActivityRef.current = Date.now();
 
     const evaluate = () => {
       const y = window.scrollY || document.documentElement.scrollTop || 0;
@@ -162,13 +162,6 @@ export const RoamingBotAvatar: React.FC = () => {
       }
       if (bodyRef.current) {
         bodyRef.current.style.transform = `translate3d(0, ${(-hopY).toFixed(1)}px, 0) rotate(${tiltDeg.toFixed(2)}deg) scale(${scaleX.toFixed(3)}, ${scaleY.toFixed(3)})`;
-      }
-      if (shadowRef.current) {
-        const lift = clamp(hopY / 38, 0, 1);
-        const sScale = 1 - lift * 0.36;
-        const sOpacity = 0.85 - lift * 0.42;
-        shadowRef.current.style.transform = `translateX(-50%) scale(${sScale.toFixed(3)})`;
-        shadowRef.current.style.opacity = sOpacity.toFixed(3);
       }
     };
 
@@ -393,7 +386,6 @@ export const RoamingBotAvatar: React.FC = () => {
               jumpEvery={activeState === 'default' ? 6 : 0}
             />
           </span>
-          <span ref={shadowRef} className="roaming-bot-shadow" aria-hidden="true" />
         </button>
       </div>
     </div>

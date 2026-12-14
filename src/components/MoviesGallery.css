@@ -881,6 +881,8 @@
   transform: translate(-50%, -50%);
   z-index: 6;
   pointer-events: auto;
+  background: transparent;
+  overflow: visible;
 }
 
 .a24-cd-bot-btn {
@@ -889,11 +891,25 @@
   align-items: center;
   justify-content: center;
   padding: 0;
-  border: none;
-  background: transparent;
+  margin: 0;
+  border: none !important;
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  appearance: none;
+  -webkit-appearance: none;
+  overflow: visible;
   cursor: pointer;
   outline: none;
   -webkit-tap-highlight-color: transparent;
+}
+
+.a24-cd-bot-btn:hover,
+.a24-cd-bot-btn:active,
+.a24-cd-bot-btn:focus {
+  background: transparent !important;
+  box-shadow: none !important;
+  border: none !important;
 }
 
 .a24-cd-bot-btn:focus-visible {
@@ -906,8 +922,17 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  background: transparent;
+  overflow: visible;
   will-change: transform;
-  filter: drop-shadow(0 8px 18px rgba(0, 0, 0, 0.45));
+}
+
+.a24-cd-bot-btn canvas.ba {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  filter: none !important;
+  display: block;
 }
 
 .a24-cd-bot-anchor.is-next .a24-cd-bot-nudge.tap-phase-a {
@@ -958,18 +983,4 @@
   .a24-cd-bot-anchor .a24-cd-bot-nudge {
     animation: none !important;
   }
-}
-
-.a24-cd-bot-shadow {
-  position: absolute;
-  left: 50%;
-  bottom: 2px;
-  width: 68%;
-  height: 12px;
-  transform: translateX(-50%);
-  border-radius: 50%;
-  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.62) 0%, rgba(0, 0, 0, 0.22) 52%, transparent 76%);
-  filter: blur(2.5px);
-  pointer-events: none;
-  z-index: -1;
 }
