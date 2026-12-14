@@ -603,6 +603,14 @@
     "numericVotes": 1076,
     "updatedAt": 1797123014000
   },
+  "tt33059523": {
+    "imdbId": "tt33059523",
+    "rating": "9.2",
+    "votes": "95 votes",
+    "numericRating": 9.2,
+    "numericVotes": 95,
+    "updatedAt": 1797123014000
+  },
   "tt33071426": {
     "imdbId": "tt33071426",
     "rating": "7.1",
@@ -681,6 +689,14 @@
     "votes": "76K votes",
     "numericRating": 7.3,
     "numericVotes": 75996,
+    "updatedAt": 1797123014000
+  },
+  "tt34966140": {
+    "imdbId": "tt34966140",
+    "rating": "6.3",
+    "votes": "9.6K votes",
+    "numericRating": 6.3,
+    "numericVotes": 9637,
     "updatedAt": 1797123014000
   },
   "tt35279341": {
@@ -1233,6 +1249,14 @@
     "votes": "2.9K votes",
     "numericRating": 6.5,
     "numericVotes": 2941,
+    "updatedAt": 1797123014000
+  },
+  "tt51595691": {
+    "imdbId": "tt51595691",
+    "rating": "7.3",
+    "votes": "80 votes",
+    "numericRating": 7.3,
+    "numericVotes": 80,
     "updatedAt": 1797123014000
   },
   "tt5311514": {
