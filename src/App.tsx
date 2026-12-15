@@ -12,7 +12,7 @@ import { ScrollArea } from './components/website/scroll-area';
 import MovieReel from './components/MovieReel';
 import Footer from './components/Footer';
 import MovieCard from './components/MovieCard';
-import { fetchMoviesFromAPI, fetchIndiaTrendingMovies, fetchTrendingMovies, fetchScifiMovies, fetchRomanceDramaMovies, fetchByGenreAndLanguage, fetchForYouMovies, fetchTMDBMovieById, MOVIE_METADATA_UPDATED_EVENT, type MovieMetadataPatch } from './data/api';
+import { fetchMoviesFromAPI, fetchIndiaTrendingMovies, fetchTrendingMovies, fetchScifiMovies, fetchRomanceDramaMovies, fetchByGenreAndLanguage, fetchForYouMovies, fetchTMDBMovieById, fetchMovieById, MOVIE_METADATA_UPDATED_EVENT, type MovieMetadataPatch } from './data/api';
 import { useWatchlist } from './context/watchlistStore';
 import { GlowEffectButton } from './components/GlowEffectButton';
 import IntroLoader from './components/IntroLoader';
@@ -20,6 +20,7 @@ import ErrorBoundary from './components/ErrorBoundary';
 import { safeSessionStorage } from './utils/safeStorage';
 import { attachVisualViewportVars } from './utils/visualViewportInset';
 import { prefersReducedMotion } from './utils/motionPrefs';
+import { getMovieIdFromUrl, syncMovieUrl, applyMovieSeoMetadata } from './utils/movieUrlSeo';
 import type { Movie, CastMember } from './types';
 import type { A24Film } from './data/a24Films';
 import { ScrollProvider } from './context/ScrollContext';
@@ -51,9 +52,9 @@ function AppInner() {
   const [hydratedWatchlistMovies, setHydratedWatchlistMovies] = useState<Movie[]>([]);
   const [isExploring, setIsExploring] = useState(false);
   const [hasExplored, setHasExplored] = useState(false);
-  const [isIntroMounted, setIsIntroMounted] = useState(() => !prefersReducedMotion());
+  const [isIntroMounted, setIsIntroMounted] = useState(() => !prefersReducedMotion() && safeSessionStorage.getItem('cinverse_intro_seen') !== '1' && !getMovieIdFromUrl());
   const [isIntroFadingOut, setIsIntroFadingOut] = useState(false);
-  const [shouldMountHero, setShouldMountHero] = useState(() => prefersReducedMotion());
+  const [shouldMountHero, setShouldMountHero] = useState(() => prefersReducedMotion() || safeSessionStorage.getItem('cinverse_intro_seen') === '1' || Boolean(getMovieIdFromUrl()));
   const reelsReadyRef = useRef(false);
   const heroReadyRef = useRef(false);
   const introStartTimeRef = useRef<number>(0);
@@ -237,7 +238,7 @@ function AppInner() {
     const startedAt = introStartTimeRef.current || Date.now();
     const elapsed = Date.now() - startedAt;
     const reduced = prefersReducedMotion();
-    const MIN_INTRO_DURATION = reduced ? 150 : 2800;
+    const MIN_INTRO_DURATION = reduced ? 0 : 1400;
     const MAX_HERO_WAIT = reduced ? 400 : 4800;
     if (elapsed < MIN_INTRO_DURATION) {
       if (readinessTimerRef.current !== null) clearTimeout(readinessTimerRef.current);
@@ -428,10 +429,52 @@ function AppInner() {
   const handleOpenModal = useCallback((movie: Movie) => {
     setSelectedMovie(movie);
     recordTaste(movie);
+    syncMovieUrl(movie.tmdbId ?? movie.id, 'push');
   }, []);
 
   const handleCloseModal = useCallback(() => {
     setSelectedMovie(null);
+    syncMovieUrl(null, 'replace');
+  }, []);
+
+  // Keep <title>, Open Graph tags, and <link rel="canonical"> in sync with active movie
+  useEffect(() => {
+    applyMovieSeoMetadata(selectedMovie);
+  }, [selectedMovie]);
+
+  // Open shared ?movie=<id> URLs automatically and support browser Back/Forward navigation
+  useEffect(() => {
+    let active = true;
+    const openFromUrl = async () => {
+      const movieParam = getMovieIdFromUrl();
+      if (!movieParam) {
+        setSelectedMovie(null);
+        return;
+      }
+      try {
+        const fetched = movieParam.startsWith('tt')
+          ? await fetchMovieById(movieParam, 0)
+          : await fetchTMDBMovieById(movieParam, 0);
+        if (active && fetched) {
+          setSelectedMovie(fetched);
+        }
+      } catch {
+        // Ignore invalid movie ID in URL
+      }
+    };
+
+    if (getMovieIdFromUrl()) {
+      void openFromUrl();
+    }
+
+    const onPopState = () => {
+      void openFromUrl();
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      active = false;
+      window.removeEventListener('popstate', onPopState);
+    };
   }, []);
 
   const handleOpenActor = useCallback((actor: CastMember) => {
@@ -521,7 +564,7 @@ function AppInner() {
 
   return (
     <>
-      {isIntroMounted && <IntroLoader isFadingOut={isIntroFadingOut} />}
+      {isIntroMounted && <IntroLoader isFadingOut={isIntroFadingOut} onSkip={triggerReveal} />}
       <Header
         onSearch={handleSearch}
         onDiscover={handleDiscover}

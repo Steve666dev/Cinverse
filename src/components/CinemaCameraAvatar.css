@@ -1,30 +1,77 @@
 .cinema-cam-shell {
   position: relative;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  overflow: visible;
-  background: transparent;
+  display: inline-grid;
+  place-items: center;
+  width: var(--cam-w, 56px);
+  height: var(--cam-h, 60px);
+  perspective: 420px;
   pointer-events: none;
   user-select: none;
+  overflow: visible;
 }
 
-.cinema-cam-canvas {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  pointer-events: none;
-  display: block;
-  background: transparent !important;
-  border: none !important;
-  box-shadow: none !important;
-  filter: none !important;
-}
-
-.cinema-cam-fallback {
+.cinema-cam-rig {
+  position: relative;
   width: 100%;
   height: 100%;
-  display: block;
+  transform-style: preserve-3d;
+  transform-origin: 50% 62%;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cinema-cam-shell.is-hovered .cinema-cam-rig {
+  transform: rotateY(-8deg) scale(1.03);
+}
+
+.cinema-cam-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
   pointer-events: none;
+  display: block;
+}
+
+.cinema-cam-reel {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  transform-origin: 50% 50%;
+  object-fit: contain;
+  pointer-events: none;
+  display: block;
+  will-change: transform;
+}
+
+.cinema-cam-tally {
+  position: absolute;
+  left: var(--tally-x, 49%);
+  top: var(--tally-y, 24.2%);
+  width: 10%;
+  height: 10%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 248, 228, 0.95) 0%, rgba(255, 214, 138, 0.55) 55%, rgba(255, 196, 110, 0) 100%);
+  z-index: 8;
+  pointer-events: none;
+}
+
+.cinema-cam-aperture-glow {
+  position: absolute;
+  left: var(--aperture-x, 82%);
+  top: var(--aperture-y, 26.5%);
+  width: 22%;
+  height: 22%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 248, 228, 0.85) 0%, rgba(255, 238, 196, 0.32) 52%, rgba(255, 238, 196, 0) 100%);
+  z-index: 8;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cinema-cam-rig {
+    transition: none !important;
+    transform: none !important;
+  }
 }

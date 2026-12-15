@@ -12,7 +12,7 @@ import React, {
   type SetStateAction,
 } from "react";
 import { createPortal } from "react-dom";
-import { motion, MotionConfig, AnimatePresence, type Transition } from "framer-motion";
+import gsap from "gsap";
 import { X } from "lucide-react";
 import { lockBodyScroll, unlockBodyScroll } from "../../utils/scrollLock";
 import { useDialogFocusTrap } from "../../utils/dialogFocusTrap";
@@ -23,7 +23,6 @@ interface MorphingDialogContextType {
   setIsOpen: Dispatch<SetStateAction<boolean>>;
   uniqueId: string;
   triggerRef: React.RefObject<HTMLDivElement | null>;
-  transition?: Transition;
 }
 
 const MorphingDialogContext = createContext<MorphingDialogContextType | null>(null);
@@ -38,21 +37,12 @@ function useMorphingDialog() {
 
 export interface MorphingDialogProps {
   children: React.ReactNode;
-  transition?: Transition;
+  transition?: Record<string, unknown>;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }
 
-export function MorphingDialog({
-  children,
-  transition = {
-    type: "spring",
-    stiffness: 200,
-    damping: 24,
-  },
-  open,
-  onOpenChange,
-}: MorphingDialogProps) {
+export function MorphingDialog({ children, open, onOpenChange }: MorphingDialogProps) {
   const [internalOpen, setInternalOpen] = useState(false);
   const rawId = useId();
   const uniqueId = rawId.replace(/[^a-zA-Z0-9_-]/g, "");
@@ -68,10 +58,8 @@ export function MorphingDialog({
       : setInternalOpen;
 
   return (
-    <MorphingDialogContext.Provider
-      value={{ isOpen, setIsOpen, uniqueId, triggerRef, transition }}
-    >
-      <MotionConfig transition={prefersReducedMotion() ? { duration: 0 } : transition} reducedMotion="user">{children}</MotionConfig>
+    <MorphingDialogContext.Provider value={{ isOpen, setIsOpen, uniqueId, triggerRef }}>
+      {children}
     </MorphingDialogContext.Provider>
   );
 }
@@ -91,7 +79,7 @@ export function MorphingDialogTrigger({
   onClick,
   ariaHidden = false,
 }: MorphingDialogTriggerProps) {
-  const { isOpen, setIsOpen, uniqueId, triggerRef } = useMorphingDialog();
+  const { isOpen, setIsOpen, triggerRef } = useMorphingDialog();
 
   const handleClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -109,9 +97,8 @@ export function MorphingDialogTrigger({
       };
 
   return (
-    <motion.div
+    <div
       ref={triggerRef}
-      layoutId={`morphing-dialog-${uniqueId}`}
       onClick={handleClick}
       className={className}
       style={{
@@ -123,7 +110,7 @@ export function MorphingDialogTrigger({
       {...a11yProps}
     >
       {children}
-    </motion.div>
+    </div>
   );
 }
 
@@ -142,46 +129,44 @@ export function MorphingDialogContainer({
 }: MorphingDialogContainerProps) {
   const { isOpen, setIsOpen } = useMorphingDialog();
   const mounted = useSyncExternalStore(emptySubscribe, () => true, () => false);
+  const backdropRef = useRef<HTMLDivElement>(null);
 
-  if (!mounted) return null;
+  useEffect(() => {
+    if (!isOpen || !backdropRef.current || prefersReducedMotion()) return;
+    gsap.fromTo(backdropRef.current, { opacity: 0 }, { opacity: 1, duration: 0.2, ease: "power2.out" });
+  }, [isOpen]);
+
+  if (!mounted || !isOpen) return null;
 
   return createPortal(
-    <AnimatePresence mode="wait">
-      {isOpen && (
-        <div
-          className={`morphing-dialog-portal ${className}`}
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 99999,
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: "max(16px, env(safe-area-inset-top, 16px)) 16px max(16px, env(safe-area-inset-bottom, 16px))",
-            boxSizing: "border-box",
-            overscrollBehavior: "contain",
-            ...style,
-          }}
-        >
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: prefersReducedMotion() ? 0 : 0.2 }}
-            onClick={() => setIsOpen(false)}
-            style={{
-              position: "absolute",
-              inset: 0,
-              background: "rgba(0, 0, 0, 0.85)",
-              backdropFilter: "blur(8px)",
-              WebkitBackdropFilter: "blur(8px)",
-            }}
-          />
-
-          {children}
-        </div>
-      )}
-    </AnimatePresence>,
+    <div
+      className={`morphing-dialog-portal ${className}`}
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 99999,
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: "max(16px, env(safe-area-inset-top, 16px)) 16px max(16px, env(safe-area-inset-bottom, 16px))",
+        boxSizing: "border-box",
+        overscrollBehavior: "contain",
+        ...style,
+      }}
+    >
+      <div
+        ref={backdropRef}
+        onClick={() => setIsOpen(false)}
+        style={{
+          position: "absolute",
+          inset: 0,
+          background: "rgba(0, 0, 0, 0.85)",
+          backdropFilter: "blur(8px)",
+          WebkitBackdropFilter: "blur(8px)",
+        }}
+      />
+      {children}
+    </div>,
     document.body
   );
 }
@@ -201,32 +186,36 @@ export function MorphingDialogContent({
   "aria-labelledby": ariaLabelledBy,
   "aria-label": ariaLabel,
 }: MorphingDialogContentProps) {
-  const { isOpen, setIsOpen, uniqueId } = useMorphingDialog();
+  const { isOpen, setIsOpen } = useMorphingDialog();
   const contentRef = useRef<HTMLDivElement>(null);
   useDialogFocusTrap(contentRef, isOpen);
+
+  useEffect(() => {
+    if (!isOpen || !contentRef.current || prefersReducedMotion()) return;
+    gsap.fromTo(
+      contentRef.current,
+      { opacity: 0, scale: 0.94, y: 12 },
+      { opacity: 1, scale: 1, y: 0, duration: 0.24, ease: "power3.out" }
+    );
+  }, [isOpen]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") setIsOpen(false);
     };
-    if (isOpen) {
-      window.addEventListener("keydown", handleKeyDown);
-    }
+    if (isOpen) window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, setIsOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
     lockBodyScroll();
-    return () => {
-      unlockBodyScroll();
-    };
+    return () => unlockBodyScroll();
   }, [isOpen]);
 
   return (
-    <motion.div
+    <div
       ref={contentRef}
-      layoutId={`morphing-dialog-${uniqueId}`}
       onClick={(e) => e.stopPropagation()}
       className={className}
       style={{
@@ -243,7 +232,7 @@ export function MorphingDialogContent({
       aria-labelledby={ariaLabel ? undefined : ariaLabelledBy}
     >
       {children}
-    </motion.div>
+    </div>
   );
 }
 
@@ -256,16 +245,7 @@ export function MorphingDialogTitle({
   className?: string;
   style?: React.CSSProperties;
 }) {
-  const { uniqueId } = useMorphingDialog();
-  return (
-    <motion.div
-      layoutId={`morphing-dialog-title-${uniqueId}`}
-      className={className}
-      style={style}
-    >
-      {children}
-    </motion.div>
-  );
+  return <div className={className} style={style}>{children}</div>;
 }
 
 export function MorphingDialogSubtitle({
@@ -277,16 +257,7 @@ export function MorphingDialogSubtitle({
   className?: string;
   style?: React.CSSProperties;
 }) {
-  const { uniqueId } = useMorphingDialog();
-  return (
-    <motion.div
-      layoutId={`morphing-dialog-subtitle-${uniqueId}`}
-      className={className}
-      style={style}
-    >
-      {children}
-    </motion.div>
-  );
+  return <div className={className} style={style}>{children}</div>;
 }
 
 export function MorphingDialogImage({
@@ -300,16 +271,7 @@ export function MorphingDialogImage({
   className?: string;
   style?: React.CSSProperties;
 }) {
-  const { uniqueId } = useMorphingDialog();
-  return (
-    <motion.img
-      layoutId={`morphing-dialog-image-${uniqueId}`}
-      src={src}
-      alt={alt}
-      className={className}
-      style={style}
-    />
-  );
+  return <img src={src} alt={alt} className={className} style={style} />;
 }
 
 export function MorphingDialogClose({

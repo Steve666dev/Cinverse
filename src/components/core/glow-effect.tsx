@@ -1,4 +1,6 @@
-import { motion, useReducedMotion } from 'framer-motion';
+import { useEffect, useRef } from 'react';
+import gsap from 'gsap';
+import { prefersReducedMotion } from '../../utils/motionPrefs';
 
 interface GlowEffectProps {
   colors?: string[];
@@ -16,12 +18,38 @@ export function GlowEffect({
   scale = 1,
   className,
 }: GlowEffectProps) {
-  const prefersReduced = useReducedMotion();
+  const glowRef = useRef<HTMLDivElement>(null);
   const blurValue = blur === 'soft' ? '12px' : blur === 'medium' ? '20px' : '32px';
 
+  useEffect(() => {
+    const el = glowRef.current;
+    if (!el) return;
+    if (prefersReducedMotion()) {
+      gsap.set(el, { opacity: 0.65, scale });
+      return;
+    }
+    const tween = gsap.fromTo(
+      el,
+      { opacity: 0.55, scale },
+      {
+        opacity: 0.85,
+        scale: scale * 1.04,
+        duration: duration * 0.5,
+        repeat: -1,
+        yoyo: true,
+        ease: 'sine.inOut',
+      }
+    );
+    return () => {
+      tween.kill();
+    };
+  }, [duration, scale]);
+
   return (
-    <motion.div
+    <div
+      ref={glowRef}
       className={className}
+      aria-hidden="true"
       style={{
         position: 'absolute',
         inset: 0,
@@ -32,19 +60,6 @@ export function GlowEffect({
         background: `linear-gradient(110deg, ${colors.join(', ')})`,
         willChange: 'transform, opacity',
         transform: `translateZ(0) scale(${scale})`,
-      }}
-      animate={
-        prefersReduced
-          ? { opacity: 0.65 }
-          : {
-              opacity: [0.55, 0.85, 0.55],
-              scale: [scale, scale * 1.04, scale],
-            }
-      }
-      transition={{
-        duration,
-        repeat: prefersReduced ? 0 : Infinity,
-        ease: 'easeInOut',
       }}
     />
   );
