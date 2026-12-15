@@ -1,10 +1,17 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import gsap from 'gsap';
+import React, { createContext, useContext, useRef, useState } from 'react';
+import {
+  motion,
+  MotionValue,
+  useMotionValue,
+  useSpring,
+  useTransform,
+  type SpringOptions,
+  AnimatePresence,
+} from 'framer-motion';
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import { prefersReducedMotion } from '../../utils/motionPrefs';
 import './dock.css';
 
 function cn(...inputs: ClassValue[]) {
@@ -22,7 +29,7 @@ export type DockProps = {
   magnification?: number;
   panelHeight?: number;
   direction?: 'top' | 'middle' | 'bottom';
-  spring?: Record<string, unknown>;
+  spring?: SpringOptions;
 };
 
 export type DockIconProps = {
@@ -40,10 +47,9 @@ export type DockLabelProps = {
   children: React.ReactNode;
 };
 
-type MouseListener = (x: number) => void;
-
 export type DockContextType = {
-  subscribeMouseX: (fn: MouseListener) => () => void;
+  mouseX: MotionValue<number>;
+  spring: SpringOptions;
   distance: number;
   magnification: number;
   direction: 'top' | 'middle' | 'bottom';
@@ -69,29 +75,23 @@ function useDockItem() {
   return useContext(DockItemContext);
 }
 
+/**
+ * Magic UI Dock Container:
+ * Fully transparent, fluid spring-magnification physics, tracks mouseX.
+ */
 export const Dock = React.forwardRef<HTMLDivElement, DockProps>(
   (
     {
       children,
       className,
+      spring = { mass: 0.1, stiffness: 170, damping: 14 },
       distance = DEFAULT_DISTANCE,
       magnification = DEFAULT_MAGNIFICATION,
       direction = 'middle',
     },
     ref
   ) => {
-    const listenersRef = useRef<Set<MouseListener>>(new Set());
-
-    const subscribeMouseX = React.useCallback((fn: MouseListener) => {
-      listenersRef.current.add(fn);
-      return () => {
-        listenersRef.current.delete(fn);
-      };
-    }, []);
-
-    const notify = (x: number) => {
-      listenersRef.current.forEach((fn) => fn(x));
-    };
+    const mouseX = useMotionValue(Infinity);
 
     const directionClass = {
       top: 'items-start',
@@ -100,13 +100,11 @@ export const Dock = React.forwardRef<HTMLDivElement, DockProps>(
     }[direction] || 'items-center';
 
     return (
-      <DockContext.Provider value={{ subscribeMouseX, distance, magnification, direction }}>
+      <DockContext.Provider value={{ mouseX, spring, distance, magnification, direction }}>
         <div
           ref={ref}
-          onPointerMove={(e) => {
-            if (e.pointerType === 'mouse' && !prefersReducedMotion()) notify(e.clientX);
-          }}
-          onPointerLeave={() => notify(Infinity)}
+          onPointerMove={(e) => { if (e.pointerType === 'mouse') mouseX.set(e.clientX); }}
+          onPointerLeave={(e) => { if (e.pointerType === 'mouse') mouseX.set(Infinity); }}
           className={cn(
             'dock dock-container relative flex flex-row w-max mx-auto justify-center gap-3 bg-transparent border-none shadow-none pointer-events-auto',
             directionClass,
@@ -124,6 +122,10 @@ export const Dock = React.forwardRef<HTMLDivElement, DockProps>(
 );
 Dock.displayName = 'Dock';
 
+/**
+ * DockItem: Apple & Magic UI style motion item with spring physics magnification
+ * and foolproof hover state management.
+ */
 export const DockItem = React.forwardRef<HTMLDivElement, DockIconProps>(
   (
     {
@@ -140,46 +142,33 @@ export const DockItem = React.forwardRef<HTMLDivElement, DockIconProps>(
   ) => {
     const innerRef = useRef<HTMLDivElement>(null);
     const ref = (forwardedRef as React.RefObject<HTMLDivElement>) || innerRef;
-    const { distance: defaultDist, magnification: defaultMag, subscribeMouseX } = useDock();
+    const { distance: defaultDist, magnification: defaultMag, mouseX, spring } = useDock();
     const [isHovered, setIsHovered] = useState(false);
 
     const distance = overrideDistance ?? defaultDist;
     const magnification = overrideMagnification ?? defaultMag;
 
-    useEffect(() => {
-      const el = ref.current;
-      if (!el) return;
-      gsap.set(el, { width: size, height: size });
+    const distanceCalc = useTransform(mouseX, (val: number) => {
+      const bounds = ref.current?.getBoundingClientRect() ?? { x: 0, width: 0 };
+      return val - bounds.x - bounds.width / 2;
+    });
 
-      return subscribeMouseX((mouseX) => {
-        const node = ref.current;
-        if (!node) return;
-        let target = size;
-        if (Number.isFinite(mouseX) && !prefersReducedMotion()) {
-          const rect = node.getBoundingClientRect();
-          const dist = Math.abs(mouseX - (rect.left + rect.width / 2));
-          if (dist < distance) {
-            const ratio = 1 - dist / distance;
-            target = size + (magnification - size) * ratio;
-          }
-        }
-        gsap.to(node, {
-          width: target,
-          height: target,
-          duration: prefersReducedMotion() ? 0 : 0.22,
-          ease: 'power3.out',
-          overwrite: 'auto',
-        });
-      });
-    }, [distance, magnification, ref, size, subscribeMouseX]);
+    const widthSync = useTransform(
+      distanceCalc,
+      [-distance, 0, distance],
+      [size, magnification, size],
+      { clamp: true }
+    );
+
+    const width = useSpring(widthSync, spring);
 
     return (
       <DockItemContext.Provider value={{ isHovered }}>
-        <div
+        <motion.div
           ref={ref}
-          style={{ width: size, height: size, touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }}
+          style={{ width, height: width, touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent' }}
           onPointerEnter={(e) => { if (e.pointerType === 'mouse') setIsHovered(true); }}
-          onPointerLeave={() => setIsHovered(false)}
+          onPointerLeave={(e) => { if (e.pointerType === 'mouse') setIsHovered(false); }}
           onFocus={(e) => { if (e.currentTarget.matches(':focus-visible')) setIsHovered(true); }}
           onBlur={() => setIsHovered(false)}
           className={cn(
@@ -191,86 +180,97 @@ export const DockItem = React.forwardRef<HTMLDivElement, DockIconProps>(
           role="button"
           aria-haspopup="true"
           onClick={onClick}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' || e.key === ' ') {
-              e.preventDefault();
-              onClick?.();
-            }
-          }}
-          {...props}
+          onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick?.(); } }}
+          {...(props as any)}
         >
           {children}
-        </div>
+        </motion.div>
       </DockItemContext.Provider>
     );
   }
 );
 DockItem.displayName = 'DockItem';
 
-export const DockIcon = React.forwardRef<HTMLDivElement, DockIconProps>((props, ref) => {
-  const itemContext = useDockItem();
-  if (itemContext) {
-    const { children, className, size: _s, magnification: _m, distance: _d, active: _a, ...rest } = props;
-    return (
-      <div
-        ref={ref}
-        className={cn('dock-icon flex items-center justify-center w-full h-full pointer-events-none', className)}
-        style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', pointerEvents: 'none' }}
-        {...rest}
-      >
-        {children}
-      </div>
-    );
+/**
+ * DockIcon:
+ * When used as a child inside DockItem, renders centered icon content.
+ * When used directly inside Dock, behaves as an animated magnification DockItem.
+ */
+export const DockIcon = React.forwardRef<HTMLDivElement, DockIconProps>(
+  (props, ref) => {
+    const itemContext = useDockItem();
+    if (itemContext) {
+      const { children, className, ...rest } = props as any;
+      return (
+        <div
+          ref={ref}
+          className={cn('dock-icon flex items-center justify-center w-full h-full pointer-events-none', className)}
+          style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', width: '100%', height: '100%', pointerEvents: 'none' }}
+          {...rest}
+        >
+          {children}
+        </div>
+      );
+    }
+    return <DockItem ref={ref} {...props} />;
   }
-  return <DockItem ref={ref} {...props} />;
-});
+);
 DockIcon.displayName = 'DockIcon';
 
+/**
+ * DockLabel: Tooltip label reliably centered above the icon on hover.
+ */
 export function DockLabel({ children, className }: DockLabelProps) {
   const itemContext = useDockItem();
   const isHovered = Boolean(itemContext?.isHovered);
 
-  if (!isHovered) return null;
-
   return (
-    <div
-      style={{
-        position: 'absolute',
-        bottom: 'calc(100% + 12px)',
-        left: '50%',
-        transform: 'translateX(-50%)',
-        pointerEvents: 'none',
-        zIndex: 999999,
-        whiteSpace: 'nowrap',
-        backgroundColor: '#000000',
-        color: '#ffffff',
-        border: '1px solid rgba(255, 255, 255, 0.25)',
-        boxShadow: '0 8px 24px rgba(0, 0, 0, 0.75)',
-        borderRadius: '6px',
-        padding: '4px 10px',
-        fontSize: '11px',
-        fontWeight: 500,
-        letterSpacing: '0.01em',
-        fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
-      }}
-      className={className}
-      role="tooltip"
-    >
-      {children}
-      <div
-        style={{
-          position: 'absolute',
-          top: '100%',
-          left: '50%',
-          transform: 'translateX(-50%)',
-          width: 0,
-          height: 0,
-          borderLeft: '4px solid transparent',
-          borderRight: '4px solid transparent',
-          borderTop: '4px solid #000000',
-        }}
-      />
-    </div>
+    <AnimatePresence>
+      {isHovered && (
+        <motion.div
+          initial={{ opacity: 0, y: 5, x: '-50%', scale: 0.95 }}
+          animate={{ opacity: 1, y: 0, x: '-50%', scale: 1 }}
+          exit={{ opacity: 0, y: 3, x: '-50%', scale: 0.95 }}
+          transition={{ duration: 0.14, ease: 'easeOut' }}
+          style={{
+            position: 'absolute',
+            bottom: 'calc(100% + 12px)',
+            left: '50%',
+            pointerEvents: 'none',
+            zIndex: 999999,
+            whiteSpace: 'nowrap',
+            backgroundColor: '#000000',
+            color: '#ffffff',
+            border: '1px solid rgba(255, 255, 255, 0.25)',
+            boxShadow: '0 8px 24px rgba(0, 0, 0, 0.75)',
+            borderRadius: '6px',
+            padding: '4px 10px',
+            fontSize: '11px',
+            fontWeight: 500,
+            letterSpacing: '0.01em',
+            fontFamily: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif'
+          }}
+          className={className}
+          role="tooltip"
+        >
+          {children}
+          {/* Subtle downward caret arrow */}
+          <div
+            style={{
+              position: 'absolute',
+              top: '100%',
+              left: '50%',
+              transform: 'translateX(-50%)',
+              width: 0,
+              height: 0,
+              borderLeft: '4px solid transparent',
+              borderRight: '4px solid transparent',
+              borderTop: '4px solid #000000'
+            }}
+          />
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }
 

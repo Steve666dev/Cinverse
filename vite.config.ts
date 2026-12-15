@@ -42,6 +42,7 @@ export default defineConfig({
             { name: 'vendor-react', test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/, priority: 20 },
             { name: 'vendor-three-core', test: /node_modules[\\/]three[\\/].*three\.core/, priority: 30 },
             { name: 'vendor-three', test: /node_modules[\\/]three[\\/]/, priority: 20 },
+            { name: 'vendor-motion', test: /node_modules[\\/](framer-motion|motion)[\\/]/, priority: 20 },
             { name: 'vendor-gsap', test: /node_modules[\\/](gsap|@gsap)[\\/]/, priority: 20 },
           ],
         },

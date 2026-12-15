@@ -8,7 +8,7 @@ import { SearchArrowMetalButton } from './SearchArrowMetalButton';
 import gsap from 'gsap';
 import { lockBodyScroll, unlockBodyScroll } from '../utils/scrollLock';
 import { useDialogFocusTrap } from '../utils/dialogFocusTrap';
-import { getScrollBehavior, prefersReducedMotion } from '../utils/motionPrefs';
+import { getScrollBehavior } from '../utils/motionPrefs';
 import './Header.css';
 
 const GENRES = [
@@ -75,52 +75,105 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
   const isHeaderHiddenRef = useRef(false);
   const navScrollTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [isDockVisible, setIsDockVisible] = useState(false);
-  const [isDockPinned, setIsDockPinned] = useState(false);
   const [logoPhase, setLogoPhase] = useState<CameraLogoPhase>(() =>
-    prefersReducedMotion() ? 'ready' : 'waiting'
+    typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      ? 'ready'
+      : 'waiting'
   );
+  const [logoReplayKey, setLogoReplayKey] = useState(0);
+  const [logoProjectProgress, setLogoProjectProgress] = useState(0);
   const [isLogoHovered, setIsLogoHovered] = useState(false);
-  const [cameraSize, setCameraSize] = useState(() => (typeof window !== 'undefined' && window.innerWidth < 640 ? 48 : 60));
+  const [cameraAimY, setCameraAimY] = useState(0);
+  const logoBtnRef = useRef<HTMLButtonElement>(null);
+  const [cameraFlashSeq, setCameraFlashSeq] = useState(0);
+  const [cameraSize, setCameraSize] = useState(() => (typeof window !== 'undefined' && window.innerWidth < 640 ? 50 : 64));
   const cameraWalkerRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
-    const onResize = () => setCameraSize(window.innerWidth < 640 ? 48 : 60);
+    const onResize = () => setCameraSize(window.innerWidth < 640 ? 50 : 64);
     window.addEventListener('resize', onResize, { passive: true });
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  // Sub-second crisp camera glide-in (zero blocking wait; instant under reduced motion)
+  // Every refresh (and on logo click): vintage camera walks in from the left on its tripod sticks,
+  // plants down, switches ON, and projects C-I-N-E-V-E-R-S-E one letter at a time.
   useEffect(() => {
     if (!introReady) return;
     const walker = cameraWalkerRef.current;
+    const reduced = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
-    if (prefersReducedMotion()) {
-      if (walker) gsap.set(walker, { x: 0, opacity: 1 });
-      queueMicrotask(() => setLogoPhase('ready'));
+    if (reduced) {
+      if (walker) gsap.set(walker, { x: 0, y: 0, opacity: 1 });
+      queueMicrotask(() => {
+        setLogoPhase('ready');
+        setLogoProjectProgress(1);
+      });
       return;
     }
 
-    const startOffset = window.innerWidth < 640 ? -24 : -42;
+    const startOffset = window.innerWidth < 640 ? -68 : -132;
     const timers: Array<ReturnType<typeof setTimeout>> = [];
 
     if (walker) {
       gsap.killTweensOf(walker);
-      gsap.fromTo(
-        walker,
-        { x: startOffset, opacity: 0 },
-        { x: 0, opacity: 1, duration: 0.45, ease: 'power3.out' }
-      );
+      gsap.set(walker, { x: startOffset, y: 0, rotation: -3, opacity: 0 });
     }
 
-    timers.push(setTimeout(() => setLogoPhase('walking'), 10));
-    timers.push(setTimeout(() => setLogoPhase('projecting'), 360));
-    timers.push(setTimeout(() => setLogoPhase('ready'), 720));
+    const startWalk = setTimeout(() => {
+      setLogoProjectProgress(0);
+      setLogoPhase('walking');
+
+      if (walker) {
+        const steps = 5;
+        const stepDur = 0.245;
+        const walkTl = gsap.timeline();
+        walkTl.to(walker, { opacity: 1, duration: 0.2, ease: 'power1.out' }, 0);
+
+        // 5 distinct physical strides: lift -> surge forward -> weighted plant
+        for (let i = 0; i < steps; i++) {
+          const t0 = i * stepDur;
+          const progress = (i + 1) / steps;
+          // Slight deceleration on the final braking step
+          const easedX = startOffset * Math.pow(1 - progress, 1.08);
+          const lift = i === steps - 1 ? -4.5 : -7.5;
+          const lean = i % 2 === 0 ? 3.2 : -1.4;
+
+          walkTl
+            .to(walker, { x: easedX, duration: stepDur * 0.84, ease: 'power2.inOut' }, t0)
+            .to(walker, { y: lift, rotation: lean, duration: stepDur * 0.44, ease: 'power2.out' }, t0)
+            .to(walker, { y: 1.2, rotation: 0.8, duration: stepDur * 0.42, ease: 'power3.in' }, t0 + stepDur * 0.44)
+            .to(walker, { y: 0, rotation: 0, duration: stepDur * 0.14, ease: 'power1.out' }, t0 + stepDur * 0.86);
+        }
+
+        // Crisp braking settle right as tripod plants
+        const arriveAt = steps * stepDur;
+        walkTl
+          .to(walker, { x: 2.5, rotation: 2.4, duration: 0.1, ease: 'power2.out' }, arriveAt)
+          .to(walker, { x: 0, y: 0, rotation: 0, duration: 0.26, ease: 'back.out(2.2)' }, arriveAt + 0.1);
+      }
+
+      // Plant tripod & switch camera ON (tally flicker + crank + lens ignition)
+      timers.push(
+        setTimeout(() => {
+          setLogoPhase('powering');
+          setCameraFlashSeq((s) => s + 1);
+        }, 1260)
+      );
+
+      // Open golden beam & project C-I-N-E-V-E-R-S-E one letter at a time
+      timers.push(
+        setTimeout(() => {
+          setLogoPhase('projecting');
+        }, 1680)
+      );
+    }, 60);
+    timers.push(startWalk);
 
     return () => {
       timers.forEach((t) => clearTimeout(t));
       if (walker) gsap.killTweensOf(walker);
     };
-  }, [introReady]);
+  }, [introReady, logoReplayKey]);
 
   useEffect(() => {
     if (isOpen && activeTab === 'search' && inputRef.current) {
@@ -190,6 +243,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
   };
 
   const handleLogoClick = () => {
+    setLogoReplayKey((k) => k + 1);
     window.scrollTo({ top: 0, behavior: getScrollBehavior() });
   };
 
@@ -295,58 +349,56 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
     <>
       <header ref={headerRef}>
         <button
+          ref={logoBtnRef}
           type="button"
           className={`logo header-cinema-logo is-phase-${logoPhase}`}
           onClick={handleLogoClick}
-          onMouseEnter={() => setIsLogoHovered(true)}
-          onMouseLeave={() => setIsLogoHovered(false)}
-          aria-label="Cineverse Home"
+          onMouseEnter={() => {
+            setIsLogoHovered(true);
+            if (logoPhase === 'ready') setCameraFlashSeq((s) => s + 1);
+          }}
+          onMouseMove={(e) => {
+            const btn = logoBtnRef.current;
+            if (!btn) return;
+            const rect = btn.getBoundingClientRect();
+            const ny = Math.max(-1, Math.min(1, ((e.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 2));
+            setCameraAimY(ny);
+            btn.style.setProperty('--beam-tilt', `${(ny * 4.5).toFixed(2)}deg`);
+          }}
+          onMouseLeave={() => {
+            setIsLogoHovered(false);
+            setCameraAimY(0);
+            logoBtnRef.current?.style.setProperty('--beam-tilt', '0deg');
+          }}
           title="Cineverse Home"
         >
-          <span className="header-camera-stage" aria-hidden="true">
+          <span className="sr-only">Cineverse Home</span>
+          <span className="header-camera-stage">
             <span ref={cameraWalkerRef} className="header-camera-walker">
               <CinemaCameraAvatar
                 size={cameraSize}
-                variant="header"
                 phase={logoPhase}
+                projectProgress={logoProjectProgress}
                 isHovered={isLogoHovered}
+                flashSeq={cameraFlashSeq}
+                aimY={cameraAimY}
               />
             </span>
           </span>
           <span className="header-wordmark-stage">
             <span
-              className={`cinema-logo-beam ${logoPhase === 'projecting' ? 'is-projecting' : isLogoHovered && logoPhase === 'ready' ? 'is-glow' : logoPhase === 'ready' ? 'is-ambient' : ''}`}
+              className={`cinema-logo-beam ${logoPhase === 'projecting' ? 'is-projecting' : logoPhase === 'powering' ? 'is-igniting' : isLogoHovered && logoPhase === 'ready' ? 'is-glow' : logoPhase === 'ready' ? 'is-ambient' : ''}`}
               aria-hidden="true"
             />
             <CineverseDoodleLogo
-              revealActive={introReady}
+              revealActive={logoPhase === 'projecting' || logoPhase === 'ready'}
+              replayKey={logoReplayKey}
+              onProgress={setLogoProjectProgress}
+              onRevealComplete={() => setLogoPhase('ready')}
               beamLit={isLogoHovered && logoPhase === 'ready'}
             />
           </span>
         </button>
-
-        <div className="header-quick-nav">
-          <button
-            type="button"
-            className="header-quick-nav-btn"
-            onClick={() => {
-              setIsOpen(true);
-              setActiveTab('search');
-            }}
-            aria-label="Open movie search"
-          >
-            Search
-          </button>
-          <button
-            type="button"
-            className={`header-quick-nav-btn${isDockPinned ? ' is-active' : ''}`}
-            onClick={() => setIsDockPinned((prev) => !prev)}
-            aria-expanded={isDockVisible || isDockPinned}
-            aria-label="Toggle quick navigation dock"
-          >
-            {isDockPinned ? 'Hide Nav' : 'Quick Nav'}
-          </button>
-        </div>
       </header>
 
       {/* Unified Search Drop-down down from CINEVERSE Header */}
@@ -502,7 +554,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
       </svg>
 
       {/* Floating Liquid Glass Apple Style Dock */}
-      <div className={`wrapper apple-dock-wrapper ${isDockVisible || isDockPinned ? 'dock-visible' : 'dock-hidden'}`}>
+      <div className={`wrapper apple-dock-wrapper ${isDockVisible ? 'dock-visible' : 'dock-hidden'}`}>
         <div className="liquidglass">
           <Dock direction="middle" magnification={82} distance={130} className="apple-glass-dock">
             <DockItem

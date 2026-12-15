@@ -36,6 +36,58 @@ header.scrolled {
   transition: color .25s ease;
 }
 
+.header-site-logo-img {
+  width: clamp(44px, 4.2vw, 50px);
+  height: clamp(44px, 4.2vw, 50px);
+  border-radius: 50%;
+  object-fit: contain;
+  flex-shrink: 0;
+  display: block;
+  filter: drop-shadow(0 2px 10px rgba(0, 0, 0, 0.5));
+  transition: transform 0.6s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.logo:hover .header-site-logo-img {
+  transform: rotate(180deg) scale(1.1);
+}
+.logo-icon {
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--blue-neon);
+  filter: drop-shadow(0 0 12px rgba(154,154,154,0.4));
+  transition: transform 0.4s cubic-bezier(0.1, 1, 0.3, 1), opacity 0.2s ease, opacity 0.4s cubic-bezier(0.1, 1, 0.3, 1), opacity 0.2s ease, background-color 0.4s cubic-bezier(0.1, 1, 0.3, 1), opacity 0.2s ease, border-color 0.4s cubic-bezier(0.1, 1, 0.3, 1), opacity 0.2s ease, color 0.4s cubic-bezier(0.1, 1, 0.3, 1), opacity 0.2s ease, box-shadow 0.4s cubic-bezier(0.1, 1, 0.3, 1), opacity 0.2s ease;
+}
+.logo-icon.hidden { opacity: 0; }
+.logo-icon svg {
+  width: 100%;
+  height: 100%;
+}
+.logo:hover { color: var(--blue-bright); }
+.logo:hover .logo-icon {
+  transform: rotate(90deg) scale(1.1);
+  filter: drop-shadow(0 0 16px rgba(154,154,154,0.8));
+}
+
+/* Clapperboard specific styles */
+.clapper-top {
+  transform-origin: 16px 42px;
+  transform: rotate(-15deg);
+  transition: transform 0.3s cubic-bezier(0.1, 1, 0.3, 1);
+}
+.logo:hover .clapper-top {
+  transform: rotate(-35deg);
+}
+
+/* Clapper Overlay Animation */
+.clapper-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999999;
+  pointer-events: none;
+}
 .clapper-backdrop {
   position: absolute;
   inset: 0;
@@ -1596,17 +1648,17 @@ header .logo {
 }
 
 
-/* Vintage 3D Cinema Camera Header Logo + Calm Projector Glow (CSS Grid, Zero Margin Hacks) */
+/* Vintage 3D Cinema Camera Header Logo + Projector Beam */
 header {
   overflow: visible;
 }
 
 .header-cinema-logo {
+  --beam-tilt: 0deg;
   position: relative;
-  display: inline-grid;
-  grid-template-columns: auto auto;
+  display: inline-flex;
   align-items: center;
-  column-gap: 4px;
+  gap: 2px;
   padding: 0;
   overflow: visible !important;
   background: transparent;
@@ -1615,16 +1667,30 @@ header {
 
 .header-camera-stage {
   position: relative;
-  display: inline-grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin: 0;
+  transform: translateY(11px);
   overflow: visible;
   z-index: 3;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.header-cinema-logo:hover .header-camera-stage {
+  transform: translateY(10px) scale(1.03);
+}
+
+.header-cinema-logo:active .header-camera-stage {
+  transform: translateY(12px) scale(0.97);
 }
 
 .header-camera-walker {
   position: relative;
-  display: inline-grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   will-change: transform, opacity;
   overflow: visible;
 }
@@ -1633,114 +1699,86 @@ header {
   position: relative;
   display: inline-flex;
   align-items: center;
+  margin-left: -2px;
+  transform: translateY(-3px);
   overflow: visible;
   z-index: 2;
 }
 
-/* Single calm tungsten-ivory beam matching camera aperture & CINEVERSE light (no flicker) */
+/* Single unified volumetric projector cone matching camera lens & CINEVERSE light (rgba(255, 238, 196)) */
 .cinema-logo-beam {
   position: absolute;
-  left: -14px;
-  top: 46%;
-  width: calc(100% + 34px);
-  height: 64px;
-  transform: translateY(-50%) scaleX(0.15);
+  left: -15px;
+  top: 47%;
+  width: calc(100% + 42px);
+  height: 76px;
+  transform: translateY(-50%) rotate(var(--beam-tilt)) scaleX(0.08);
   transform-origin: left center;
   pointer-events: none;
   opacity: 0;
   z-index: -1;
-  clip-path: polygon(0% 44%, 100% 6%, 100% 94%, 0% 56%);
-  background: linear-gradient(
-    90deg,
-    rgba(255, 244, 214, 0.36) 0%,
-    rgba(255, 238, 196, 0.18) 42%,
-    rgba(255, 232, 184, 0) 100%
-  );
+  clip-path: polygon(0% 44%, 100% 4%, 100% 96%, 0% 56%);
+  background:
+    radial-gradient(ellipse 30% 48% at 4% 50%, rgba(255, 248, 228, 0.52) 0%, rgba(255, 238, 196, 0) 100%),
+    linear-gradient(
+      90deg,
+      rgba(255, 244, 214, 0.44) 0%,
+      rgba(255, 238, 196, 0.24) 36%,
+      rgba(255, 235, 190, 0.09) 72%,
+      rgba(255, 232, 184, 0) 100%
+    );
   filter: blur(7px);
-  transition: opacity 0.32s ease, transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+  transition:
+    opacity 0.42s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.cinema-logo-beam.is-igniting {
+  opacity: 0.72;
+  transform: translateY(-50%) rotate(var(--beam-tilt)) scaleX(0.46);
 }
 
 .cinema-logo-beam.is-projecting {
-  opacity: 0.78;
-  transform: translateY(-50%) scaleX(1);
+  opacity: 0.95;
+  transform: translateY(-50%) rotate(var(--beam-tilt)) scaleX(1);
+  animation: cinemaBeamFlicker 0.24s infinite alternate ease-in-out;
 }
 
 .cinema-logo-beam.is-glow {
-  opacity: 0.52;
-  transform: translateY(-50%) scaleX(0.96);
+  opacity: 0.62;
+  transform: translateY(-50%) rotate(var(--beam-tilt)) scaleX(0.98);
 }
 
 .cinema-logo-beam.is-ambient {
-  opacity: 0.18;
-  transform: translateY(-50%) scaleX(0.86);
+  opacity: 0.2;
+  transform: translateY(-50%) rotate(var(--beam-tilt)) scaleX(0.86);
 }
 
-/* Quick Nav controls positioned cleanly on the right edge of the header */
-.header-quick-nav {
-  position: absolute;
-  right: clamp(12px, 3vw, 28px);
-  top: 50%;
-  transform: translateY(-50%);
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  z-index: 4;
-}
-
-.header-quick-nav-btn {
-  appearance: none;
-  border: 1px solid rgba(255, 245, 222, 0.18);
-  background: rgba(16, 16, 18, 0.72);
-  color: #fff5de;
-  border-radius: 999px;
-  padding: 6px 12px;
-  font-size: 0.74rem;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  cursor: pointer;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  transition: background-color 0.2s ease, border-color 0.2s ease;
-}
-
-.header-quick-nav-btn:hover,
-.header-quick-nav-btn.is-active {
-  background: rgba(255, 238, 196, 0.16);
-  border-color: rgba(255, 238, 196, 0.45);
-}
-
-/* Lightweight CSS metallic sheen for Search submit button (replaces 96 kB metal-fx WebGL) */
-.search-pill-submit-metal {
-  background: linear-gradient(135deg, #2b2d31 0%, #52565e 48%, #26282c 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 4px 12px rgba(0, 0, 0, 0.45);
-  transition: transform 0.18s ease, filter 0.18s ease;
-}
-
-.search-pill-submit-metal:hover {
-  filter: brightness(1.16);
-  transform: scale(1.04);
+@keyframes cinemaBeamFlicker {
+  0%   { opacity: 0.88; }
+  50%  { opacity: 0.97; }
+  100% { opacity: 0.91; }
 }
 
 @media (max-width: 640px) {
-  .header-quick-nav {
-    gap: 5px;
-    right: 10px;
+  .header-cinema-logo {
+    gap: 1px;
   }
-  .header-quick-nav-btn {
-    padding: 5px 9px;
-    font-size: 0.66rem;
+  .header-camera-stage {
+    transform: translateY(8px);
+  }
+  .header-wordmark-stage {
+    transform: translateY(-2px);
   }
   .cinema-logo-beam {
-    left: -10px;
-    height: 46px;
+    left: -12px;
+    height: 54px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .cinema-logo-beam,
-  .header-quick-nav-btn,
-  .search-pill-submit-metal {
+  .header-camera-stage,
+  .cinema-logo-beam {
     animation: none !important;
     transition: none !important;
   }

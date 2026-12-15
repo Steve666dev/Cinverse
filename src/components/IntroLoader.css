@@ -92,15 +92,3 @@
   font-weight: 400;
   will-change: transform, opacity;
 }
-.intro-skip-hint {
-  margin: 0;
-  font-size: 0.75rem;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: rgba(255, 245, 222, 0.58);
-  pointer-events: none;
-}
-
-.intro-loader {
-  cursor: pointer;
-}
