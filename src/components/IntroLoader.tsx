@@ -26,21 +26,18 @@ interface Particle {
   fade: number;
   sprite: HTMLCanvasElement | HTMLImageElement | null;
   spriteKey: string;
-  isDedicated: boolean;
   aspect: number;
 }
 
 const LETTERS = ['C', 'I', 'N', 'E', 'V', 'E', 'R', 'S', 'E'];
-const POSTER_BANK_KEY = 'cineverse_intro_poster_bank_v2';
-const POSTER_RECENT_KEY = 'cineverse_intro_poster_recent_v2';
-const LEGACY_POSTER_KEY = 'cineverse_intro_posters_v1';
+const POSTER_BANK_KEY = 'cineverse_intro_poster_bank_v3';
+const POSTER_RECENT_KEY = 'cineverse_intro_poster_recent_v3';
+const LEGACY_POSTER_KEYS = ['cineverse_intro_poster_bank_v2', 'cineverse_intro_posters_v1'];
 const TMDB_PATH_PARAM = 'path';
-const WORLD_LANGS = ['hi', 'ta', 'te', 'kn', 'ml', 'ko', 'ja', 'fr', 'es'];
-const SORT_MODES = ['popularity.desc', 'vote_count.desc', 'revenue.desc'];
-const MAX_CONCURRENT_IMG_LOADS = 10;
-const MAX_BAKES_PER_FRAME = 4;
+const WORLD_LANGS = ['en', 'hi', 'ta', 'te', 'kn', 'ml', 'ko', 'ja', 'fr', 'es'];
+const SORT_MODES = ['popularity.desc', 'vote_count.desc', 'revenue.desc', 'primary_release_date.desc'];
+const MAX_CONCURRENT_IMG_LOADS = 16;
 
-// Same-origin local posters guarantee instant, zero-blank vortex rendering on every load/refresh
 const LOCAL_SEED_POSTERS = [
   '/posters/12th-fail.jpg',
   '/posters/aavesham.jpg',
@@ -92,6 +89,25 @@ function shuffleArray<T>(items: T[]): T[] {
   return arr;
 }
 
+/**
+ * Builds a stratified slot order around the spiral using a coprime step so the first N
+ * unique posters distribute evenly across all 360 degrees rather than clumping.
+ */
+function buildEvenlyDistributedSlots(count: number): number[] {
+  if (count <= 1) return count === 1 ? [0] : [];
+  const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+  let step = Math.max(1, Math.round(count * 0.61803398875));
+  while (gcd(step, count) !== 1) {
+    step = (step + 1) % count || 1;
+  }
+  const offset = randomInt(0, count - 1);
+  const out: number[] = [];
+  for (let i = 0; i < count; i++) {
+    out.push((offset + i * step) % count);
+  }
+  return out;
+}
+
 function getPosterKey(rawUrl: string): string {
   const trimmed = rawUrl.trim();
   if (!trimmed) return '';
@@ -128,7 +144,7 @@ function dedupeUrls(urls: string[]): string[] {
 function buildRandomTmdbDiscoverQueries(): string[] {
   const usedPages = new Set<number>();
   const pickPage = (min: number, max: number) => {
-    for (let tries = 0; tries < 10; tries++) {
+    for (let tries = 0; tries < 12; tries++) {
       const p = randomInt(min, max);
       if (!usedPages.has(p)) {
         usedPages.add(p);
@@ -141,21 +157,25 @@ function buildRandomTmdbDiscoverQueries(): string[] {
   const sortA = SORT_MODES[randomInt(0, SORT_MODES.length - 1)];
   const sortB = SORT_MODES[randomInt(0, SORT_MODES.length - 1)];
   const langA = WORLD_LANGS[randomInt(0, WORLD_LANGS.length - 1)];
+  const langB = WORLD_LANGS[randomInt(0, WORLD_LANGS.length - 1)];
+  const todayIso = getDeviceToday().iso;
 
   const q1 = new URLSearchParams({
     [TMDB_PATH_PARAM]: 'discover/movie',
     sort_by: sortA,
     include_adult: 'false',
-    'vote_count.gte': '220',
-    page: String(pickPage(1, 18)),
+    'vote_count.gte': '180',
+    'primary_release_date.lte': todayIso,
+    page: String(pickPage(1, 28)),
   });
 
   const q2 = new URLSearchParams({
     [TMDB_PATH_PARAM]: 'discover/movie',
     sort_by: sortB,
     include_adult: 'false',
-    'vote_count.gte': '140',
-    page: String(pickPage(1, 18)),
+    'vote_count.gte': '120',
+    'primary_release_date.lte': todayIso,
+    page: String(pickPage(1, 28)),
   });
 
   const q3 = new URLSearchParams({
@@ -163,16 +183,25 @@ function buildRandomTmdbDiscoverQueries(): string[] {
     sort_by: 'popularity.desc',
     include_adult: 'false',
     with_original_language: langA,
-    'vote_count.gte': '35',
-    page: String(pickPage(1, 8)),
+    'vote_count.gte': '30',
+    page: String(pickPage(1, 12)),
   });
 
   const q4 = new URLSearchParams({
     [TMDB_PATH_PARAM]: 'discover/movie',
     sort_by: 'vote_average.desc',
     include_adult: 'false',
-    'vote_count.gte': '550',
-    page: String(pickPage(1, 15)),
+    with_original_language: langB,
+    'vote_count.gte': '80',
+    page: String(pickPage(1, 14)),
+  });
+
+  const q5 = new URLSearchParams({
+    [TMDB_PATH_PARAM]: 'discover/movie',
+    sort_by: 'vote_count.desc',
+    include_adult: 'false',
+    'vote_count.gte': '500',
+    page: String(pickPage(1, 24)),
   });
 
   return [
@@ -180,6 +209,7 @@ function buildRandomTmdbDiscoverQueries(): string[] {
     `/api/tmdb?${q2.toString()}`,
     `/api/tmdb?${q3.toString()}`,
     `/api/tmdb?${q4.toString()}`,
+    `/api/tmdb?${q5.toString()}`,
   ];
 }
 
@@ -249,7 +279,7 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
     const prefersReduced = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const isSmallDevice = Math.min(cw, ch) < 768;
     const particleCount = prefersReduced ? 0 : (isSmallDevice ? 52 : 72);
-    const maxDeckSize = isSmallDevice ? 80 : 112;
+    const maxDeckSize = isSmallDevice ? 96 : 132;
     const loopDuration = 5;
 
     const particles: Particle[] = Array.from({ length: particleCount }, () => ({
@@ -261,12 +291,11 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
       fade: 0,
       sprite: null,
       spriteKey: '',
-      isDedicated: false,
       aspect: 1.5,
     }));
     const indices = Array.from({ length: particleCount }, (_, i) => i);
-    const slotOrder = shuffleArray(indices);
-    let dedicatedCursor = 0;
+    const slotOrder = buildEvenlyDistributedSlots(particleCount);
+    let nextSlotCursor = 0;
     let tl: gsap.core.Timeline | null = null;
     let isActive = true;
     let hasSeededPrevScale = false;
@@ -275,19 +304,36 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
     const activeKeys = new Set<string>();
     const enqueuedKeys = new Set<string>();
     const shownThisRefresh = new Set<string>();
-    const urlQueue: Array<{ url: string; key: string; priority: boolean }> = [];
-    const pendingBakeQueue: Array<{ img: HTMLImageElement; key: string }> = [];
+    const urlQueue: Array<{ url: string; key: string }> = [];
     let inFlight = 0;
     let poolCursor = 0;
 
-    const recordRecentHistory = () => {
+    const persistRecentHistory = () => {
       if (shownThisRefresh.size === 0) return;
-      safeLocalStorage.setJson(POSTER_RECENT_KEY, Array.from(shownThisRefresh).slice(-96));
+      safeLocalStorage.setJson(POSTER_RECENT_KEY, Array.from(shownThisRefresh).slice(-120));
     };
 
-    const pickUnusedSprite = (excludeKey?: string): SpriteEntry | null => {
+    /**
+     * Strict 1-to-1 assignment: each unique poster is assigned to at most ONE particle.
+     * Never duplicates an active sprite across multiple slots.
+     */
+    const assignUniqueSprite = (entry: SpriteEntry) => {
+      if (!isActive || activeKeys.has(entry.key)) return;
+      if (nextSlotCursor >= particleCount) return;
+
+      const slotIdx = slotOrder[nextSlotCursor++];
+      const p = particles[slotIdx];
+      p.sprite = entry.sprite;
+      p.spriteKey = entry.key;
+      p.aspect = entry.aspect;
+      p.fade = 0.2;
+      activeKeys.add(entry.key);
+      shownThisRefresh.add(entry.key);
+    };
+
+    const pickUnusedReserveSprite = (excludeKey?: string): SpriteEntry | null => {
       const len = spritePool.length;
-      if (len === 0) return null;
+      if (len <= activeKeys.size) return null;
       for (let step = 0; step < len; step++) {
         const idx = (poolCursor + step) % len;
         const candidate = spritePool[idx];
@@ -299,51 +345,14 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
       return null;
     };
 
-    /**
-     * Ensures the entire vortex is immediately populated as soon as the first sprites decode,
-     * while upgrading every slot to a 100% unique movie as additional sprites arrive.
-     */
-    const integrateNewSprite = (entry: SpriteEntry) => {
-      if (!isActive) return;
-
-      // 1. Assign dedicated 1-to-1 ownership to the next non-dedicated slot
-      if (!activeKeys.has(entry.key) && dedicatedCursor < particleCount) {
-        const targetIdx = slotOrder[dedicatedCursor++];
-        const p = particles[targetIdx];
-        p.sprite = entry.sprite;
-        p.spriteKey = entry.key;
-        p.aspect = entry.aspect;
-        p.isDedicated = true;
-        if (p.fade === 0) p.fade = 0.15;
-        activeKeys.add(entry.key);
-        shownThisRefresh.add(entry.key);
-      }
-
-      // 2. Backfill any still-empty slots with decoded sprites so the vortex is never sparse on frame 1
-      if (spritePool.length > 0) {
-        for (let i = 0; i < particleCount; i++) {
-          const p = particles[slotOrder[i]];
-          if (!p.sprite) {
-            const fallback = spritePool[i % spritePool.length];
-            p.sprite = fallback.sprite;
-            p.spriteKey = fallback.key;
-            p.aspect = fallback.aspect;
-            p.isDedicated = false;
-            p.fade = 0.25;
-          }
-        }
-      }
-    };
-
     const rotateParticleSprite = (p: Particle) => {
       const oldKey = p.spriteKey;
-      const next = pickUnusedSprite(oldKey);
+      const next = pickUnusedReserveSprite(oldKey);
       if (!next) return;
-      if (oldKey && p.isDedicated) activeKeys.delete(oldKey);
+      if (oldKey) activeKeys.delete(oldKey);
       p.sprite = next.sprite;
       p.spriteKey = next.key;
       p.aspect = next.aspect;
-      p.isDedicated = true;
       p.fade = 1;
       activeKeys.add(next.key);
       shownThisRefresh.add(next.key);
@@ -408,14 +417,15 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
             finish();
           };
 
-          // If direct TMDB image stalls >1400ms (e.g. ISP throttling), switch automatically to /api/poster-proxy
           const stallTimer = setTimeout(() => {
             if (!img.complete) fallbackToProxy();
           }, 1400);
 
           img.onload = () => {
             if (isActive && !isFadingOutRef.current && img.naturalWidth > 0) {
-              pendingBakeQueue.push({ img, key: next.key });
+              const entry = createPosterSprite(img, next.key);
+              spritePool.push(entry);
+              assignUniqueSprite(entry);
             }
             finish();
           };
@@ -427,9 +437,9 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
       }
     };
 
-    const enqueuePosterUrls = (urls: string[], priority = false) => {
+    const enqueuePosterUrls = (urls: string[], front = false) => {
       if (!isActive || isFadingOutRef.current) return;
-      const itemsToAdd: Array<{ url: string; key: string; priority: boolean }> = [];
+      const itemsToAdd: Array<{ url: string; key: string }> = [];
       for (const rawUrl of urls) {
         if (enqueuedKeys.size >= maxDeckSize) break;
         const key = getPosterKey(rawUrl);
@@ -437,9 +447,9 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
         const u = toIntroPosterUrl(rawUrl);
         if (!u) continue;
         enqueuedKeys.add(key);
-        itemsToAdd.push({ url: u, key, priority });
+        itemsToAdd.push({ url: u, key });
       }
-      if (priority) {
+      if (front) {
         urlQueue.unshift(...itemsToAdd);
       } else {
         urlQueue.push(...itemsToAdd);
@@ -449,15 +459,6 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
 
     function draw() {
       if (!ctx || !isActive || document.hidden || isFadingOutRef.current) return;
-
-      let bakedThisFrame = 0;
-      while (pendingBakeQueue.length > 0 && bakedThisFrame < MAX_BAKES_PER_FRAME) {
-        const item = pendingBakeQueue.shift()!;
-        const entry = createPosterSprite(item.img, item.key);
-        spritePool.push(entry);
-        integrateNewSprite(entry);
-        bakedThisFrame++;
-      }
 
       if (hasSeededPrevScale) {
         for (let i = 0; i < particleCount; i++) {
@@ -488,7 +489,7 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
         if (p.scale <= 0.02 || !p.sprite) continue;
 
         if (p.fade < 1) {
-          p.fade = Math.min(1, p.fade + 0.14);
+          p.fade = Math.min(1, p.fade + 0.16);
         }
 
         const w = baseWidth * p.scale;
@@ -553,27 +554,28 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
         Array.isArray(recentRaw) ? recentRaw.filter((k): k is string => typeof k === 'string' && k.length > 0) : []
       );
 
-      // 1. Immediately enqueue shuffled same-origin local posters so the vortex is 100% populated within ~40ms on EVERY load
+      const bankRaw = safeLocalStorage.getJson<unknown[]>(POSTER_BANK_KEY, []);
+      const legacyLists = LEGACY_POSTER_KEYS.flatMap((k) => {
+        const raw = safeLocalStorage.getJson<unknown[]>(k, []);
+        return Array.isArray(raw) ? raw.filter((u): u is string => typeof u === 'string') : [];
+      });
+      const combinedCached = dedupeUrls([
+        ...(Array.isArray(bankRaw) ? bankRaw.filter((u): u is string => typeof u === 'string') : []),
+        ...legacyLists,
+      ]);
+
+      // 1. Prioritize unseen cached remote posters + unseen local posters first so EVERY refresh shows different movies
+      const unseenCached = shuffleArray(combinedCached.filter((u) => !recentSet.has(getPosterKey(u))));
+      const seenCached = shuffleArray(combinedCached.filter((u) => recentSet.has(getPosterKey(u))));
+
       const shuffledLocal = shuffleArray(LOCAL_SEED_POSTERS);
       const unseenLocal = shuffledLocal.filter((u) => !recentSet.has(getPosterKey(u)));
       const seenLocal = shuffledLocal.filter((u) => recentSet.has(getPosterKey(u)));
-      enqueuePosterUrls([...unseenLocal, ...seenLocal], true);
 
-      // 2. Also enqueue cached remote bank (prioritizing unseen posters)
-      const bankRaw = safeLocalStorage.getJson<unknown[]>(POSTER_BANK_KEY, []);
-      const legacyRaw = safeLocalStorage.getJson<unknown[]>(LEGACY_POSTER_KEY, []);
-      const combinedCached = dedupeUrls([
-        ...(Array.isArray(bankRaw) ? bankRaw.filter((u): u is string => typeof u === 'string') : []),
-        ...(Array.isArray(legacyRaw) ? legacyRaw.filter((u): u is string => typeof u === 'string') : []),
-      ]);
+      // Interleave unseen local posters with unseen cached remote posters for immediate 0ms + rich variety
+      enqueuePosterUrls([...unseenLocal, ...unseenCached.slice(0, 48)], true);
 
-      if (combinedCached.length > 0) {
-        const unseenCached = shuffleArray(combinedCached.filter((u) => !recentSet.has(getPosterKey(u))));
-        const seenCached = shuffleArray(combinedCached.filter((u) => recentSet.has(getPosterKey(u))));
-        enqueuePosterUrls([...unseenCached, ...seenCached]);
-      }
-
-      // 3. Fetch fresh randomized TMDB discover pages + live /api/movies on EVERY refresh
+      // 2. Fetch fresh randomized TMDB discover pages + live /api/movies on EVERY refresh
       const loadFreshPosters = async () => {
         if (!isActive || isFadingOutRef.current) return;
         try {
@@ -610,13 +612,17 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
           if (liveUnique.length > 0) {
             const unseenLive = liveUnique.filter((u) => !recentSet.has(getPosterKey(u)));
             const seenLive = liveUnique.filter((u) => recentSet.has(getPosterKey(u)));
-            enqueuePosterUrls([...unseenLive, ...seenLive]);
+            // Push newly fetched unseen movies to the front of the queue so they fill open & rotating slots immediately
+            enqueuePosterUrls([...unseenLive, ...seenLive, ...seenCached, ...seenLocal], true);
 
-            const mergedBank = dedupeUrls([...liveUnique, ...shuffleArray(combinedCached)]).slice(0, 240);
+            const mergedBank = dedupeUrls([...liveUnique, ...shuffleArray(combinedCached)]).slice(0, 300);
             safeLocalStorage.setJson(POSTER_BANK_KEY, mergedBank);
+          } else {
+            enqueuePosterUrls([...seenCached, ...seenLocal]);
           }
         } catch (err) {
           console.warn('[IntroLoader] Failed loading live poster textures:', err);
+          enqueuePosterUrls([...seenCached, ...seenLocal]);
         }
       };
 
@@ -635,15 +641,17 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
 
     window.addEventListener('resize', handleResize, { passive: true });
     window.addEventListener('orientationchange', handleResize, { passive: true });
+    window.addEventListener('pagehide', persistRecentHistory, { passive: true });
 
     init();
 
     return () => {
-      recordRecentHistory();
+      persistRecentHistory();
       isActive = false;
       if (resizeTimer) clearTimeout(resizeTimer);
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('orientationchange', handleResize);
+      window.removeEventListener('pagehide', persistRecentHistory);
       if (tl) tl.kill();
     };
   }, { scope: containerRef });
