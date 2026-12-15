@@ -12,6 +12,8 @@ export interface CinemaCameraAvatarProps {
   isHovered?: boolean;
   /** Increment for a crisp mechanical shutter flash + 3D showcase turn */
   flashSeq?: number;
+  /** Interactive vertical aim (-1 top .. +1 bottom) synced with the unified projector beam */
+  aimY?: number;
 }
 
 interface SpringState {
@@ -87,10 +89,10 @@ function createGlowTexture(): THREE.CanvasTexture {
   const ctx = c.getContext('2d');
   if (ctx) {
     const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
-    g.addColorStop(0, 'rgba(255, 245, 205, 1)');
-    g.addColorStop(0.35, 'rgba(255, 206, 120, 0.65)');
-    g.addColorStop(0.75, 'rgba(255, 165, 65, 0.16)');
-    g.addColorStop(1, 'rgba(255, 150, 50, 0)');
+    g.addColorStop(0, 'rgba(255, 248, 228, 0.98)');
+    g.addColorStop(0.35, 'rgba(255, 238, 196, 0.56)');
+    g.addColorStop(0.72, 'rgba(255, 232, 180, 0.14)');
+    g.addColorStop(1, 'rgba(255, 228, 172, 0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 128, 128);
   }
@@ -433,15 +435,16 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
   projectProgress = 0,
   isHovered = false,
   flashSeq = 0,
+  aimY = 0,
 }) => {
   const shellRef = useRef<HTMLSpanElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [fallbackMode, setFallbackMode] = useState(false);
 
-  const propsRef = useRef({ phase, projectProgress, isHovered });
+  const propsRef = useRef({ phase, projectProgress, isHovered, aimY });
   useEffect(() => {
-    propsRef.current = { phase, projectProgress, isHovered };
-  }, [phase, projectProgress, isHovered]);
+    propsRef.current = { phase, projectProgress, isHovered, aimY };
+  }, [phase, projectProgress, isHovered, aimY]);
 
   const flashPulseRef = useRef({ active: false, startAt: 0 });
   const prevFlashSeqRef = useRef(flashSeq);
@@ -652,14 +655,14 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
 
       const lensGlowMat = new THREE.MeshBasicMaterial({
         map: assets.glowTex,
-        color: 0xffe4a6,
+        color: 0xfff3d4,
         transparent: true,
         opacity: 0,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       });
-      const lensGlow = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.52), lensGlowMat);
-      lensGlow.position.set(toX(0.79) - toX(0.505), toY(0.264) - toY(0.495), 0.045);
+      const lensGlow = new THREE.Mesh(new THREE.PlaneGeometry(0.38, 0.38), lensGlowMat);
+      lensGlow.position.set(toX(0.82) - toX(0.505), toY(0.264) - toY(0.495), 0.045);
       headPivot.add(lensGlow);
 
       const tallyGlowMat = new THREE.MeshBasicMaterial({
@@ -755,8 +758,9 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
           if (el >= 1) {
             flashPulseRef.current.active = false;
           } else {
-            extraFlash = Math.exp(-el * 4.0);
-            showcaseYaw = Math.sin(el * Math.PI * 2) * 0.16;
+            extraFlash = Math.exp(-el * 3.8);
+            showcaseYaw = Math.sin(el * Math.PI * 2) * 0.22;
+            if (el < 0.08) scaleYSpring.vel = -1.6;
           }
         }
 
@@ -821,7 +825,7 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
               ? pointerTarget.ny * 0.14
               : Math.sin(t * 1.15) * 0.035;
             targetRoll = pointerTarget.active ? -pointerTarget.nx * 0.04 : Math.sin(t * 0.65) * 0.02;
-            targetHeadPitch = p.isHovered ? 0.03 : 0;
+            targetHeadPitch = p.isHovered ? -p.aimY * 0.14 + 0.025 : pointerTarget.active ? -pointerTarget.ny * 0.06 : 0;
           }
         }
 
@@ -879,22 +883,20 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
         const gateFlicker =
           p.phase === 'projecting' ? Math.sin(t * 52) * 0.06 + Math.sin(t * 23) * 0.03 : 0;
 
-        const targetBeam =
+        const targetAperture =
           p.phase === 'waiting' || p.phase === 'walking'
             ? 0
             : p.phase === 'powering'
-            ? 0.48 + powerFlash * 0.42
+            ? 0.62 + powerFlash * 0.35
             : p.phase === 'projecting'
-            ? 0.68 + gateFlicker
+            ? 0.78 + gateFlicker
             : p.isHovered
-            ? 0.4 + extraFlash * 0.35
-            : 0.06 + extraFlash * 0.42;
+            ? 0.58 + extraFlash * 0.32
+            : 0.22 + extraFlash * 0.42;
 
-        beamMat.opacity += (targetBeam - beamMat.opacity) * Math.min(1, dt * 12);
-        beamMesh.visible = beamMat.opacity > 0.015;
-        lensGlowMat.opacity = isPoweredOn
-          ? Math.min(0.95, 0.24 + beamMat.opacity * 1.05 + powerFlash * 0.5 + extraFlash * 0.55)
-          : 0;
+        beamMat.opacity = 0;
+        beamMesh.visible = false;
+        lensGlowMat.opacity += (targetAperture - lensGlowMat.opacity) * Math.min(1, dt * 11);
 
         renderer.render(scene, camera);
       };

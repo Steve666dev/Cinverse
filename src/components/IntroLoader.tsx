@@ -36,8 +36,8 @@ const LEGACY_POSTER_KEY = 'cineverse_intro_posters_v1';
 const TMDB_PATH_PARAM = 'path';
 const WORLD_LANGS = ['hi', 'ta', 'te', 'kn', 'ml', 'ko', 'ja', 'fr', 'es'];
 const SORT_MODES = ['popularity.desc', 'vote_count.desc', 'revenue.desc'];
-const MAX_CONCURRENT_IMG_LOADS = 6;
-const MAX_BAKES_PER_FRAME = 2;
+const MAX_CONCURRENT_IMG_LOADS = 8;
+const MAX_BAKES_PER_FRAME = 3;
 
 function randomUnit(): number {
   if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
@@ -97,9 +97,20 @@ function dedupeUrls(urls: string[]): string[] {
 }
 
 function buildRandomTmdbDiscoverQueries(): string[] {
-  const pageA = randomInt(1, 18);
-  const pageB = ((pageA + randomInt(2, 9)) % 18) + 1;
+  const usedPages = new Set<number>();
+  const pickPage = (min: number, max: number) => {
+    for (let tries = 0; tries < 10; tries++) {
+      const p = randomInt(min, max);
+      if (!usedPages.has(p)) {
+        usedPages.add(p);
+        return p;
+      }
+    }
+    return randomInt(min, max);
+  };
+
   const sortA = SORT_MODES[randomInt(0, SORT_MODES.length - 1)];
+  const sortB = SORT_MODES[randomInt(0, SORT_MODES.length - 1)];
   const langA = WORLD_LANGS[randomInt(0, WORLD_LANGS.length - 1)];
 
   const q1 = new URLSearchParams({
@@ -107,21 +118,39 @@ function buildRandomTmdbDiscoverQueries(): string[] {
     sort_by: sortA,
     include_adult: 'false',
     'vote_count.gte': '220',
-    page: String(pageA),
+    page: String(pickPage(1, 18)),
   });
 
   const q2 = new URLSearchParams({
+    [TMDB_PATH_PARAM]: 'discover/movie',
+    sort_by: sortB,
+    include_adult: 'false',
+    'vote_count.gte': '140',
+    page: String(pickPage(1, 18)),
+  });
+
+  const q3 = new URLSearchParams({
     [TMDB_PATH_PARAM]: 'discover/movie',
     sort_by: 'popularity.desc',
     include_adult: 'false',
     with_original_language: langA,
     'vote_count.gte': '35',
-    page: String(Math.min(8, pageB)),
+    page: String(pickPage(1, 8)),
+  });
+
+  const q4 = new URLSearchParams({
+    [TMDB_PATH_PARAM]: 'discover/movie',
+    sort_by: 'vote_average.desc',
+    include_adult: 'false',
+    'vote_count.gte': '550',
+    page: String(pickPage(1, 15)),
   });
 
   return [
     `/api/tmdb?${q1.toString()}`,
     `/api/tmdb?${q2.toString()}`,
+    `/api/tmdb?${q3.toString()}`,
+    `/api/tmdb?${q4.toString()}`,
   ];
 }
 
@@ -166,15 +195,14 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
     let dpr = 1;
     let cw = window.innerWidth;
     let ch = window.innerHeight;
-    let radius = Math.hypot(cw * 0.5, ch * 0.5) * 1.24;
+    let radius = Math.hypot(cw * 0.5, ch * 0.5) * 1.15;
 
     const coarsePointer = !!window.matchMedia?.('(pointer: coarse)').matches;
     const configureCanvas = () => {
       const cssW = Math.max(1, window.innerWidth);
       const cssH = Math.max(1, window.innerHeight);
-      // Cap backing buffer tightly for consistent 60fps fill-rate on all displays
       const targetDpr = coarsePointer ? 1 : Math.min(1.25, window.devicePixelRatio || 1);
-      const maxEdge = 1024;
+      const maxEdge = 1080;
       dpr = Math.max(0.5, Math.min(targetDpr, maxEdge / Math.max(cssW, cssH, 1)));
       c.width = Math.max(1, Math.round(cssW * dpr));
       c.height = Math.max(1, Math.round(cssH * dpr));
@@ -183,7 +211,7 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       cw = cssW;
       ch = cssH;
-      radius = Math.hypot(cw * 0.5, ch * 0.5) * 1.24;
+      radius = Math.hypot(cw * 0.5, ch * 0.5) * 1.15;
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'low';
     };
@@ -191,10 +219,10 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
 
     const prefersReduced = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const isSmallDevice = Math.min(cw, ch) < 768;
-    // Lean card count + spare deck: silky 60fps and 100% unique movies in every loop
-    const particleCount = prefersReduced ? 0 : (isSmallDevice ? 24 : 36);
-    const maxDeckSize = isSmallDevice ? 38 : 56;
-    const loopDuration = 5.2;
+    // Exact original circular spiral format & density (52 mobile / 72 desktop)
+    const particleCount = prefersReduced ? 0 : (isSmallDevice ? 52 : 72);
+    const maxDeckSize = isSmallDevice ? 74 : 104;
+    const loopDuration = 5;
 
     const particles: Particle[] = Array.from({ length: particleCount }, () => ({
       x: 0,
@@ -225,7 +253,7 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
 
     const recordRecentHistory = () => {
       if (shownThisRefresh.size === 0) return;
-      safeLocalStorage.setJson(POSTER_RECENT_KEY, Array.from(shownThisRefresh).slice(-90));
+      safeLocalStorage.setJson(POSTER_RECENT_KEY, Array.from(shownThisRefresh).slice(-96));
     };
 
     const pickUnusedSprite = (excludeKey?: string): SpriteEntry | null => {
@@ -276,7 +304,7 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
       const natW = img.naturalWidth || 185;
       const natH = img.naturalHeight || 278;
       const aspect = Math.max(1.3, Math.min(1.65, natH / natW));
-      const targetW = Math.round(Math.min(168, Math.max(96, Math.min(cw, ch) * 0.22) * dpr));
+      const targetW = Math.round(Math.min(156, Math.max(92, Math.min(cw, ch) * 0.21) * dpr));
       const targetH = Math.round(targetW * aspect);
       try {
         const off = document.createElement('canvas');
@@ -336,7 +364,6 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
     function draw() {
       if (!ctx || !isActive || document.hidden || isFadingOutRef.current) return;
 
-      // Spread sprite baking across frames (max 2/frame) so decoding never stalls GSAP
       let bakedThisFrame = 0;
       while (pendingBakeQueue.length > 0 && bakedThisFrame < MAX_BAKES_PER_FRAME) {
         const item = pendingBakeQueue.shift()!;
@@ -346,7 +373,6 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
         bakedThisFrame++;
       }
 
-      // Swap each card to a fresh unseen movie strictly at the off-screen outer rim wrap
       if (hasSeededPrevScale) {
         for (let i = 0; i < particleCount; i++) {
           const p = particles[i];
@@ -367,16 +393,16 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
 
       const halfW = cw * 0.5;
       const halfH = ch * 0.5;
-      const baseWidth = Math.max(122, Math.min(235, Math.min(cw, ch) * 0.27));
+      const baseWidth = Math.max(118, Math.min(230, Math.min(cw, ch) * 0.27));
 
       indices.sort((a, b) => particles[a].scale - particles[b].scale);
 
       for (let k = 0; k < particleCount; k++) {
         const p = particles[indices[k]];
-        if (p.scale <= 0.025 || !p.sprite) continue;
+        if (p.scale <= 0.02 || !p.sprite) continue;
 
         if (p.fade < 1) {
-          p.fade = Math.min(1, p.fade + 0.085);
+          p.fade = Math.min(1, p.fade + 0.09);
         }
 
         const w = baseWidth * p.scale;
@@ -391,7 +417,7 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
           continue;
         }
 
-        const scaleAlpha = p.scale < 0.14 ? Math.max(0, (p.scale - 0.025) / 0.115) : 1;
+        const scaleAlpha = p.scale < 0.14 ? Math.max(0, (p.scale - 0.02) / 0.12) : 1;
         ctx.globalAlpha = scaleAlpha * p.fade;
         ctx.setTransform(dpr, 0, 0, dpr, halfW * dpr, halfH * dpr);
         ctx.rotate(p.rotate);
@@ -403,17 +429,16 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
 
     function startAnimation() {
       const staggerEach = -(loopDuration / particleCount);
-      const angleOffset = randomUnit() * Math.PI * 2;
       tl = gsap.timeline({ onUpdate: draw })
         .fromTo(
           particles,
           {
             x: (i) => {
-              const angle = (i / particleCount) * Math.PI * 2 - Math.PI / 2 + angleOffset;
+              const angle = (i / particleCount) * Math.PI * 2 - Math.PI / 2;
               return Math.cos(angle * 10) * radius;
             },
             y: (i) => {
-              const angle = (i / particleCount) * Math.PI * 2 - Math.PI / 2 + angleOffset;
+              const angle = (i / particleCount) * Math.PI * 2 - Math.PI / 2;
               return Math.sin(angle * 10) * radius;
             },
             scale: 1.08,
@@ -492,7 +517,7 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
             const seenLive = liveUnique.filter((u) => recentSet.has(getPosterKey(u)));
             enqueuePosterUrls([...unseenLive, ...seenLive]);
 
-            const mergedBank = dedupeUrls([...liveUnique, ...shuffleArray(combinedCached)]).slice(0, 220);
+            const mergedBank = dedupeUrls([...liveUnique, ...shuffleArray(combinedCached)]).slice(0, 240);
             safeLocalStorage.setJson(POSTER_BANK_KEY, mergedBank);
           }
         } catch (err) {
@@ -500,9 +525,8 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
         }
       };
 
-      // If we already have enough cached unseen posters, yield briefly so the main page API gets first bandwidth
       if (unseenCached.length >= particleCount) {
-        fetchTimer = setTimeout(loadFreshPosters, 260);
+        fetchTimer = setTimeout(loadFreshPosters, 240);
       } else {
         loadFreshPosters();
       }

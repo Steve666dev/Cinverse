@@ -83,6 +83,8 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
   const [logoReplayKey, setLogoReplayKey] = useState(0);
   const [logoProjectProgress, setLogoProjectProgress] = useState(0);
   const [isLogoHovered, setIsLogoHovered] = useState(false);
+  const [cameraAimY, setCameraAimY] = useState(0);
+  const logoBtnRef = useRef<HTMLButtonElement>(null);
   const [cameraFlashSeq, setCameraFlashSeq] = useState(0);
   const [cameraSize, setCameraSize] = useState(() => (typeof window !== 'undefined' && window.innerWidth < 640 ? 50 : 64));
   const cameraWalkerRef = useRef<HTMLSpanElement>(null);
@@ -347,6 +349,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
     <>
       <header ref={headerRef}>
         <button
+          ref={logoBtnRef}
           type="button"
           className={`logo header-cinema-logo is-phase-${logoPhase}`}
           onClick={handleLogoClick}
@@ -354,7 +357,19 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
             setIsLogoHovered(true);
             if (logoPhase === 'ready') setCameraFlashSeq((s) => s + 1);
           }}
-          onMouseLeave={() => setIsLogoHovered(false)}
+          onMouseMove={(e) => {
+            const btn = logoBtnRef.current;
+            if (!btn) return;
+            const rect = btn.getBoundingClientRect();
+            const ny = Math.max(-1, Math.min(1, ((e.clientY - rect.top) / Math.max(1, rect.height) - 0.5) * 2));
+            setCameraAimY(ny);
+            btn.style.setProperty('--beam-tilt', `${(ny * 4.5).toFixed(2)}deg`);
+          }}
+          onMouseLeave={() => {
+            setIsLogoHovered(false);
+            setCameraAimY(0);
+            logoBtnRef.current?.style.setProperty('--beam-tilt', '0deg');
+          }}
           title="Cineverse Home"
         >
           <span className="sr-only">Cineverse Home</span>
@@ -366,12 +381,13 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
                 projectProgress={logoProjectProgress}
                 isHovered={isLogoHovered}
                 flashSeq={cameraFlashSeq}
+                aimY={cameraAimY}
               />
             </span>
           </span>
           <span className="header-wordmark-stage">
             <span
-              className={`cinema-logo-beam ${logoPhase === 'projecting' ? 'is-projecting' : logoPhase === 'powering' ? 'is-igniting' : isLogoHovered && logoPhase === 'ready' ? 'is-glow' : ''}`}
+              className={`cinema-logo-beam ${logoPhase === 'projecting' ? 'is-projecting' : logoPhase === 'powering' ? 'is-igniting' : isLogoHovered && logoPhase === 'ready' ? 'is-glow' : logoPhase === 'ready' ? 'is-ambient' : ''}`}
               aria-hidden="true"
             />
             <CineverseDoodleLogo
@@ -379,6 +395,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
               replayKey={logoReplayKey}
               onProgress={setLogoProjectProgress}
               onRevealComplete={() => setLogoPhase('ready')}
+              beamLit={isLogoHovered && logoPhase === 'ready'}
             />
           </span>
         </button>
