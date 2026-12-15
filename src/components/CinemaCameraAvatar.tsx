@@ -10,206 +10,8 @@ export interface CinemaCameraAvatarProps {
   /** 0..1 progress while projecting letters left-to-right */
   projectProgress?: number;
   isHovered?: boolean;
-  /** Increment for a crisp mechanical shutter flash + reel surge */
+  /** Increment for a crisp mechanical shutter flash + 3D showcase turn */
   flashSeq?: number;
-}
-
-interface ProceduralTextureBundle {
-  ironMap: THREE.CanvasTexture;
-  ironBump: THREE.CanvasTexture;
-  brassMap: THREE.CanvasTexture;
-  brassBump: THREE.CanvasTexture;
-  woodMap: THREE.CanvasTexture;
-  beamMap: THREE.CanvasTexture;
-}
-
-function seededNoise(seed: number) {
-  let s = seed >>> 0;
-  return () => {
-    s = (s * 1664525 + 1013904223) >>> 0;
-    return s / 4294967296;
-  };
-}
-
-function createProceduralTextures(): ProceduralTextureBundle {
-  const rand = seededNoise(192904);
-
-  const ironCanvas = document.createElement('canvas');
-  ironCanvas.width = 256;
-  ironCanvas.height = 256;
-  const ironCtx = ironCanvas.getContext('2d');
-  if (ironCtx) {
-    ironCtx.fillStyle = '#332f2c';
-    ironCtx.fillRect(0, 0, 256, 256);
-
-    for (let i = 0; i < 4200; i++) {
-      const x = rand() * 256;
-      const y = rand() * 256;
-      const r = 0.7 + rand() * 2.4;
-      const tone = rand();
-      if (tone < 0.16) {
-        ironCtx.fillStyle = `rgba(128, 76, 42, ${(0.08 + rand() * 0.14).toFixed(3)})`;
-      } else if (tone < 0.55) {
-        ironCtx.fillStyle = `rgba(19, 18, 17, ${(0.14 + rand() * 0.18).toFixed(3)})`;
-      } else {
-        ironCtx.fillStyle = `rgba(120, 112, 100, ${(0.08 + rand() * 0.13).toFixed(3)})`;
-      }
-      ironCtx.beginPath();
-      ironCtx.arc(x, y, r, 0, Math.PI * 2);
-      ironCtx.fill();
-    }
-
-    ironCtx.lineWidth = 0.8;
-    for (let i = 0; i < 120; i++) {
-      const x = rand() * 256;
-      const y = rand() * 256;
-      const len = 8 + rand() * 26;
-      const ang = rand() * Math.PI * 2;
-      ironCtx.strokeStyle = `rgba(186, 162, 128, ${(0.05 + rand() * 0.08).toFixed(3)})`;
-      ironCtx.beginPath();
-      ironCtx.moveTo(x, y);
-      ironCtx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
-      ironCtx.stroke();
-    }
-  }
-
-  const ironBumpCanvas = document.createElement('canvas');
-  ironBumpCanvas.width = 256;
-  ironBumpCanvas.height = 256;
-  const ironBumpCtx = ironBumpCanvas.getContext('2d');
-  if (ironBumpCtx) {
-    ironBumpCtx.fillStyle = '#808080';
-    ironBumpCtx.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 5500; i++) {
-      const x = rand() * 256;
-      const y = rand() * 256;
-      const v = Math.floor(85 + rand() * 90);
-      ironBumpCtx.fillStyle = `rgb(${v},${v},${v})`;
-      ironBumpCtx.fillRect(x, y, 1.8, 1.8);
-    }
-  }
-
-  const brassCanvas = document.createElement('canvas');
-  brassCanvas.width = 256;
-  brassCanvas.height = 256;
-  const brassCtx = brassCanvas.getContext('2d');
-  if (brassCtx) {
-    const grad = brassCtx.createLinearGradient(0, 0, 256, 256);
-    grad.addColorStop(0, '#cca35e');
-    grad.addColorStop(0.5, '#a1793e');
-    grad.addColorStop(1, '#c09652');
-    brassCtx.fillStyle = grad;
-    brassCtx.fillRect(0, 0, 256, 256);
-
-    for (let y = 0; y < 256; y += 2) {
-      brassCtx.fillStyle = rand() > 0.5 ? 'rgba(255, 238, 192, 0.08)' : 'rgba(54, 36, 14, 0.08)';
-      brassCtx.fillRect(0, y, 256, 1);
-    }
-    for (let i = 0; i < 900; i++) {
-      const x = rand() * 256;
-      const y = rand() * 256;
-      brassCtx.fillStyle = rand() > 0.35 ? 'rgba(60, 42, 18, 0.14)' : 'rgba(250, 226, 168, 0.13)';
-      brassCtx.fillRect(x, y, 2.2, 2.2);
-    }
-  }
-
-  const brassBumpCanvas = document.createElement('canvas');
-  brassBumpCanvas.width = 128;
-  brassBumpCanvas.height = 128;
-  const brassBumpCtx = brassBumpCanvas.getContext('2d');
-  if (brassBumpCtx) {
-    brassBumpCtx.fillStyle = '#808080';
-    brassBumpCtx.fillRect(0, 0, 128, 128);
-    for (let y = 0; y < 128; y++) {
-      const v = Math.floor(110 + rand() * 36);
-      brassBumpCtx.fillStyle = `rgb(${v},${v},${v})`;
-      brassBumpCtx.fillRect(0, y, 128, 1);
-    }
-  }
-
-  const woodCanvas = document.createElement('canvas');
-  woodCanvas.width = 128;
-  woodCanvas.height = 256;
-  const woodCtx = woodCanvas.getContext('2d');
-  if (woodCtx) {
-    woodCtx.fillStyle = '#794825';
-    woodCtx.fillRect(0, 0, 128, 256);
-    for (let x = 0; x < 128; x += 2) {
-      const dark = rand() > 0.45;
-      woodCtx.fillStyle = dark ? 'rgba(38, 19, 9, 0.28)' : 'rgba(176, 114, 62, 0.2)';
-      woodCtx.fillRect(x, 0, 1 + rand() * 2, 256);
-    }
-  }
-
-  const beamCanvas = document.createElement('canvas');
-  beamCanvas.width = 64;
-  beamCanvas.height = 256;
-  const beamCtx = beamCanvas.getContext('2d');
-  if (beamCtx) {
-    const g = beamCtx.createLinearGradient(0, 0, 0, 256);
-    g.addColorStop(0, 'rgba(255, 232, 174, 0.82)');
-    g.addColorStop(0.32, 'rgba(255, 214, 142, 0.36)');
-    g.addColorStop(0.72, 'rgba(255, 198, 120, 0.08)');
-    g.addColorStop(1, 'rgba(255, 190, 110, 0.0)');
-    beamCtx.fillStyle = g;
-    beamCtx.fillRect(0, 0, 64, 256);
-  }
-
-  const ironMap = new THREE.CanvasTexture(ironCanvas);
-  ironMap.colorSpace = THREE.SRGBColorSpace;
-  ironMap.wrapS = ironMap.wrapT = THREE.RepeatWrapping;
-
-  const ironBump = new THREE.CanvasTexture(ironBumpCanvas);
-  ironBump.wrapS = ironBump.wrapT = THREE.RepeatWrapping;
-
-  const brassMap = new THREE.CanvasTexture(brassCanvas);
-  brassMap.colorSpace = THREE.SRGBColorSpace;
-  brassMap.wrapS = brassMap.wrapT = THREE.RepeatWrapping;
-
-  const brassBump = new THREE.CanvasTexture(brassBumpCanvas);
-  brassBump.wrapS = brassBump.wrapT = THREE.RepeatWrapping;
-
-  const woodMap = new THREE.CanvasTexture(woodCanvas);
-  woodMap.colorSpace = THREE.SRGBColorSpace;
-  woodMap.wrapS = woodMap.wrapT = THREE.RepeatWrapping;
-
-  const beamMap = new THREE.CanvasTexture(beamCanvas);
-  beamMap.colorSpace = THREE.SRGBColorSpace;
-
-  return { ironMap, ironBump, brassMap, brassBump, woodMap, beamMap };
-}
-
-function buildStudioEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  pmrem.compileEquirectangularShader();
-
-  const envScene = new THREE.Scene();
-  envScene.background = new THREE.Color(0x0c0b0a);
-
-  const panelGeo = new THREE.PlaneGeometry(1, 1);
-  const panels: Array<{ pos: [number, number, number]; scale: [number, number]; color: number; look: [number, number, number] }> = [
-    { pos: [4, 7, 5], scale: [10, 6], color: 0xffe3b5, look: [0, 0, 0] },
-    { pos: [5, 5, -6], scale: [11, 4], color: 0xffebd0, look: [0, 0, 0] },
-    { pos: [-7, 2, 4], scale: [8, 6], color: 0x7392be, look: [0, 0, 0] },
-    { pos: [0, -6, 2], scale: [12, 12], color: 0x3d2e1f, look: [0, 0, 0] },
-  ];
-
-  const createdMats: THREE.Material[] = [];
-  for (const p of panels) {
-    const mat = new THREE.MeshBasicMaterial({ color: p.color, side: THREE.DoubleSide });
-    createdMats.push(mat);
-    const mesh = new THREE.Mesh(panelGeo, mat);
-    mesh.position.set(p.pos[0], p.pos[1], p.pos[2]);
-    mesh.scale.set(p.scale[0], p.scale[1], 1);
-    mesh.lookAt(p.look[0], p.look[1], p.look[2]);
-    envScene.add(mesh);
-  }
-
-  const rt = pmrem.fromScene(envScene, 0.04);
-  panelGeo.dispose();
-  createdMats.forEach((m) => m.dispose());
-  pmrem.dispose();
-  return rt;
 }
 
 interface SpringState {
@@ -224,435 +26,376 @@ function stepSpring(s: SpringState, target: number, stiffness: number, damping: 
   return s.val;
 }
 
-interface CameraRig {
-  root: THREE.Group;
-  headGroup: THREE.Group;
-  frontReel: THREE.Group;
-  rearReel: THREE.Group;
-  turretGroup: THREE.Group;
-  crankPivot: THREE.Group;
-  tripodLegs: THREE.Group[];
-  beamMat: THREE.MeshBasicMaterial;
-  beamMesh: THREE.Mesh;
-  lensGlowMat: THREE.MeshBasicMaterial;
-  tallyMat: THREE.MeshStandardMaterial;
+interface ProcessedCameraAssets {
+  aspect: number;
+  upperBodyTex: THREE.CanvasTexture;
+  leftLegTex: THREE.CanvasTexture;
+  centerLegTex: THREE.CanvasTexture;
+  rightLegTex: THREE.CanvasTexture;
+  frontReelTex: THREE.CanvasTexture;
+  rearReelTex: THREE.CanvasTexture;
+  rearBeltTex: THREE.CanvasTexture;
+  rearPulleyTex: THREE.CanvasTexture;
+  governorTex: THREE.CanvasTexture;
+  beamTex: THREE.CanvasTexture;
+  glowTex: THREE.CanvasTexture;
 }
 
-function buildVintageCameraRig(tex: ProceduralTextureBundle): CameraRig {
-  const root = new THREE.Group();
+function splitLeftCenterU(v: number): number {
+  if (v <= 0.5) return 0.405;
+  if (v >= 0.72) return 0.345;
+  const t = (v - 0.5) / 0.22;
+  return 0.405 - t * 0.06;
+}
 
-  const ironMat = new THREE.MeshStandardMaterial({
-    map: tex.ironMap,
-    bumpMap: tex.ironBump,
-    bumpScale: 0.022,
-    metalness: 0.78,
-    roughness: 0.42,
-    envMapIntensity: 1.4,
-  });
+function splitCenterRightU(v: number): number {
+  if (v <= 0.5) return 0.588;
+  if (v >= 0.72) return 0.635;
+  const t = (v - 0.5) / 0.22;
+  return 0.588 + t * 0.047;
+}
 
-  const darkMetalMat = new THREE.MeshStandardMaterial({
-    map: tex.ironMap,
-    bumpMap: tex.ironBump,
-    bumpScale: 0.014,
-    color: 0x56514b,
-    metalness: 0.82,
-    roughness: 0.35,
-    envMapIntensity: 1.5,
-  });
+function makeCanvasTexture(canvas: HTMLCanvasElement): THREE.CanvasTexture {
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
 
-  const brassMat = new THREE.MeshStandardMaterial({
-    map: tex.brassMap,
-    bumpMap: tex.brassBump,
-    bumpScale: 0.012,
-    metalness: 0.9,
-    roughness: 0.26,
-    envMapIntensity: 1.75,
-  });
-
-  const agedBrassMat = new THREE.MeshStandardMaterial({
-    map: tex.brassMap,
-    color: 0xc69e5f,
-    metalness: 0.84,
-    roughness: 0.36,
-    envMapIntensity: 1.5,
-  });
-
-  const woodMat = new THREE.MeshStandardMaterial({
-    map: tex.woodMap,
-    metalness: 0.08,
-    roughness: 0.58,
-    envMapIntensity: 0.75,
-  });
-
-  const glassMat = new THREE.MeshStandardMaterial({
-    color: 0x162c3c,
-    emissive: 0x122c42,
-    emissiveIntensity: 0.65,
-    metalness: 0.95,
-    roughness: 0.08,
-    envMapIntensity: 2.2,
-  });
-
-  const lensGlowMat = new THREE.MeshBasicMaterial({
-    color: 0xffdf9e,
-    transparent: true,
-    opacity: 0,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
-
-  const tallyMat = new THREE.MeshStandardMaterial({
-    color: 0x3b1b12,
-    emissive: 0xff7b29,
-    emissiveIntensity: 0,
-    metalness: 0.2,
-    roughness: 0.2,
-  });
-
-  const beltMat = new THREE.MeshStandardMaterial({
-    color: 0x26211e,
-    metalness: 0.15,
-    roughness: 0.85,
-  });
-
-  // ── HEAD GROUP ──
-  const headGroup = new THREE.Group();
-  headGroup.position.set(0, 0.08, 0);
-  root.add(headGroup);
-
-  const bodyW = 1.08;
-  const bodyH = 0.88;
-  const bodyD = 0.64;
-  const bodyMesh = new THREE.Mesh(new THREE.BoxGeometry(bodyW, bodyH, bodyD), ironMat);
-  bodyMesh.position.set(-0.14, 0.04, 0);
-  headGroup.add(bodyMesh);
-
-  const addBrassFrame = (zSign: number) => {
-    const z = zSign * (bodyD / 2 + 0.012);
-    const frameW = bodyW - 0.14;
-    const frameH = bodyH - 0.14;
-    const bar = 0.044;
-    const topBar = new THREE.Mesh(new THREE.BoxGeometry(frameW, bar, 0.028), brassMat);
-    topBar.position.set(-0.14, 0.04 + frameH / 2, z);
-    const botBar = new THREE.Mesh(new THREE.BoxGeometry(frameW, bar, 0.028), brassMat);
-    botBar.position.set(-0.14, 0.04 - frameH / 2, z);
-    const leftBar = new THREE.Mesh(new THREE.BoxGeometry(bar, frameH, 0.028), brassMat);
-    leftBar.position.set(-0.14 - frameW / 2, 0.04, z);
-    const rightBar = new THREE.Mesh(new THREE.BoxGeometry(bar, frameH, 0.028), brassMat);
-    rightBar.position.set(-0.14 + frameW / 2, 0.04, z);
-    headGroup.add(topBar, botBar, leftBar, rightBar);
-
-    const rivetGeo = new THREE.SphereGeometry(0.024, 10, 10);
-    for (const sx of [-1, 1]) {
-      for (const sy of [-1, 1]) {
-        const rivet = new THREE.Mesh(rivetGeo, brassMat);
-        rivet.position.set(-0.14 + sx * (frameW / 2), 0.04 + sy * (frameH / 2), z + zSign * 0.012);
-        headGroup.add(rivet);
-      }
-    }
-  };
-  addBrassFrame(1);
-  addBrassFrame(-1);
-
-  const topTrim = new THREE.Mesh(new THREE.BoxGeometry(bodyW + 0.04, 0.045, bodyD + 0.03), agedBrassMat);
-  topTrim.position.set(-0.14, 0.04 + bodyH / 2 + 0.01, 0);
-  const botTrim = new THREE.Mesh(new THREE.BoxGeometry(bodyW + 0.04, 0.05, bodyD + 0.04), agedBrassMat);
-  botTrim.position.set(-0.14, 0.04 - bodyH / 2 - 0.015, 0);
-  headGroup.add(topTrim, botTrim);
-
-  // Glowing vintage amber ON-AIR tally jewel lamp
-  const tallyHousing = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.075, 0.05, 16), brassMat);
-  tallyHousing.rotation.x = Math.PI / 2;
-  tallyHousing.position.set(0.18, 0.28, bodyD / 2 + 0.03);
-  const tallyBulb = new THREE.Mesh(new THREE.SphereGeometry(0.052, 14, 14), tallyMat);
-  tallyBulb.position.set(0.18, 0.28, bodyD / 2 + 0.056);
-  headGroup.add(tallyHousing, tallyBulb);
-
-  // Side optical viewfinder tube + bracket + brass knobs
-  const finderBracket = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.14, 0.06), darkMetalMat);
-  finderBracket.position.set(-0.24, 0.12, bodyD / 2 + 0.045);
-  headGroup.add(finderBracket);
-
-  const finderTube = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.068, 0.42, 18), brassMat);
-  finderTube.rotation.z = Math.PI / 2;
-  finderTube.position.set(0.14, 0.12, bodyD / 2 + 0.05);
-  headGroup.add(finderTube);
-
-  const finderEyeStem = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.088, 0.22, 16), darkMetalMat);
-  finderEyeStem.rotation.z = Math.PI / 2;
-  finderEyeStem.position.set(-0.74, 0.12, bodyD / 2 + 0.045);
-  headGroup.add(finderEyeStem);
-
-  const sideDial = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.05, 18), brassMat);
-  sideDial.rotation.x = Math.PI / 2;
-  sideDial.position.set(-0.18, 0.12, bodyD / 2 + 0.075);
-  headGroup.add(sideDial);
-
-  // Articulated winding crank that physically turns when powering ON & projecting
-  const crankPivot = new THREE.Group();
-  crankPivot.position.set(-0.38, -0.18, bodyD / 2 + 0.04);
-  const crankBase = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.045, 16), agedBrassMat);
-  crankBase.rotation.x = Math.PI / 2;
-  const crankArm = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.042, 0.032), brassMat);
-  crankArm.position.set(0.08, 0, 0.022);
-  const crankKnob = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.07, 12), beltMat);
-  crankKnob.rotation.x = Math.PI / 2;
-  crankKnob.position.set(0.16, 0, 0.052);
-  crankPivot.add(crankBase, crankArm, crankKnob);
-  headGroup.add(crankPivot);
-
-  const medallion = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 0.028, 20), agedBrassMat);
-  medallion.rotation.x = Math.PI / 2;
-  medallion.position.set(0.02, -0.15, bodyD / 2 + 0.026);
-  headGroup.add(medallion);
-
-  // Dual Top Film Magazines
-  const reelBridge = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.24, 0.42), ironMat);
-  reelBridge.position.set(-0.18, 0.56, 0);
-  headGroup.add(reelBridge);
-
-  const buildFilmReel = (radius: number, thickness: number, withSpokes: boolean) => {
-    const reelGroup = new THREE.Group();
-
-    const drum = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, thickness, 36), ironMat);
-    drum.rotation.x = Math.PI / 2;
-    reelGroup.add(drum);
-
-    const rimGeo = new THREE.TorusGeometry(radius - 0.015, 0.034, 12, 40);
-    const rimFront = new THREE.Mesh(rimGeo, brassMat);
-    rimFront.position.z = thickness / 2 - 0.005;
-    const rimBack = new THREE.Mesh(rimGeo, brassMat);
-    rimBack.position.z = -thickness / 2 + 0.005;
-    reelGroup.add(rimFront, rimBack);
-
-    const hub = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.25, radius * 0.27, thickness + 0.05, 20), brassMat);
-    hub.rotation.x = Math.PI / 2;
-    reelGroup.add(hub);
-
-    const boltGeo = new THREE.CylinderGeometry(0.024, 0.024, thickness + 0.078, 10);
-    for (let i = 0; i < (withSpokes ? 4 : 3); i++) {
-      const a = (i / (withSpokes ? 4 : 3)) * Math.PI * 2;
-      const b = new THREE.Mesh(boltGeo, withSpokes ? darkMetalMat : agedBrassMat);
-      b.rotation.x = Math.PI / 2;
-      b.position.set(Math.cos(a) * radius * 0.5, Math.sin(a) * radius * 0.5, 0);
-      reelGroup.add(b);
-    }
-
-    if (withSpokes) {
-      const pulleyRing = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.35, 0.028, 10, 24), brassMat);
-      pulleyRing.position.z = thickness / 2 + 0.025;
-      reelGroup.add(pulleyRing);
-
-      for (let i = 0; i < 4; i++) {
-        const spoke = new THREE.Mesh(new THREE.BoxGeometry(radius * 0.66, 0.03, 0.026), brassMat);
-        spoke.rotation.z = (i * Math.PI) / 4;
-        spoke.position.z = thickness / 2 + 0.024;
-        reelGroup.add(spoke);
-      }
-    }
-
-    return reelGroup;
-  };
-
-  const frontReel = buildFilmReel(0.56, 0.27, false);
-  frontReel.position.set(0.24, 1.06, 0.02);
-  headGroup.add(frontReel);
-
-  const rearReel = buildFilmReel(0.49, 0.25, true);
-  rearReel.position.set(-0.62, 0.96, 0.0);
-  headGroup.add(rearReel);
-
-  const lowerPulley = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.06, 16), brassMat);
-  lowerPulley.rotation.x = Math.PI / 2;
-  lowerPulley.position.set(-0.34, 0.56, 0.16);
-  headGroup.add(lowerPulley);
-
-  const beltUpper = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.022, 0.024), beltMat);
-  beltUpper.position.set(-0.46, 0.78, 0.155);
-  beltUpper.rotation.z = -0.94;
-  const beltLower = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.022, 0.024), beltMat);
-  beltLower.position.set(-0.52, 0.72, 0.155);
-  beltLower.rotation.z = -0.88;
-  headGroup.add(beltUpper, beltLower);
-
-  // Multi-Lens Brass Turret
-  const turretGroup = new THREE.Group();
-  turretGroup.position.set(0.42, 0.06, 0);
-  headGroup.add(turretGroup);
-
-  const turretPlate = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.38, 0.08, 28), agedBrassMat);
-  turretPlate.rotation.z = Math.PI / 2;
-  turretGroup.add(turretPlate);
-
-  const addLensBarrel = (yOff: number, zOff: number, rad: number, len: number, isPrimary: boolean) => {
-    const barrel = new THREE.Group();
-    barrel.position.set(0.04, yOff, zOff);
-
-    const outer = new THREE.Mesh(new THREE.CylinderGeometry(rad, rad * 1.08, len, 24), brassMat);
-    outer.rotation.z = Math.PI / 2;
-    outer.position.x = len * 0.5;
-    barrel.add(outer);
-
-    const knurl = new THREE.Mesh(new THREE.CylinderGeometry(rad * 1.06, rad * 1.06, len * 0.28, 24), darkMetalMat);
-    knurl.rotation.z = Math.PI / 2;
-    knurl.position.x = len * 0.58;
-    barrel.add(knurl);
-
-    const glass = new THREE.Mesh(new THREE.SphereGeometry(rad * 0.78, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.45), glassMat);
-    glass.rotation.z = -Math.PI / 2;
-    glass.position.x = len * 0.88;
-    barrel.add(glass);
-
-    if (isPrimary) {
-      const glint = new THREE.Mesh(new THREE.CircleGeometry(rad * 0.68, 20), lensGlowMat);
-      glint.rotation.y = Math.PI / 2;
-      glint.position.x = len + 0.02;
-      barrel.add(glint);
-    }
-
-    turretGroup.add(barrel);
-  };
-
-  addLensBarrel(0.0, 0.0, 0.16, 0.36, true);
-  addLensBarrel(0.14, 0.18, 0.092, 0.24, false);
-  addLensBarrel(-0.14, 0.18, 0.088, 0.24, false);
-
-  // Flared Hollow Matte Box Hood + Twin Brass Support Rails
-  const matteGroup = new THREE.Group();
-  matteGroup.position.set(0.76, 0.06, 0);
-  headGroup.add(matteGroup);
-
-  const hoodNeck = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.42, 0.42), darkMetalMat);
-  hoodNeck.position.set(0.02, 0, 0);
-  matteGroup.add(hoodNeck);
-
-  const wallLen = 0.46;
-  const wallThick = 0.036;
-  const flareAngle = 0.28;
-
-  const topWall = new THREE.Mesh(new THREE.BoxGeometry(wallLen, wallThick, 0.58), darkMetalMat);
-  topWall.position.set(0.28, 0.26, 0);
-  topWall.rotation.z = flareAngle;
-
-  const botWall = new THREE.Mesh(new THREE.BoxGeometry(wallLen, wallThick, 0.58), darkMetalMat);
-  botWall.position.set(0.28, -0.26, 0);
-  botWall.rotation.z = -flareAngle;
-
-  const leftWall = new THREE.Mesh(new THREE.BoxGeometry(wallLen, 0.62, wallThick), darkMetalMat);
-  leftWall.position.set(0.28, 0, 0.29);
-  leftWall.rotation.y = -flareAngle;
-
-  const rightWall = new THREE.Mesh(new THREE.BoxGeometry(wallLen, 0.62, wallThick), darkMetalMat);
-  rightWall.position.set(0.28, 0, -0.29);
-  rightWall.rotation.y = flareAngle;
-
-  matteGroup.add(topWall, botWall, leftWall, rightWall);
-
-  const lipTop = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.035, 0.72), agedBrassMat);
-  lipTop.position.set(0.49, 0.33, 0);
-  const lipBot = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.035, 0.72), agedBrassMat);
-  lipBot.position.set(0.49, -0.33, 0);
-  matteGroup.add(lipTop, lipBot);
-
-  // Volumetric golden cinema beam inside/front of matte box
-  const beamMat = new THREE.MeshBasicMaterial({
-    map: tex.beamMap,
-    color: 0xffdc9a,
-    transparent: true,
-    opacity: 0,
-    blending: THREE.AdditiveBlending,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
-  const beamGeo = new THREE.CylinderGeometry(0.14, 0.64, 1.65, 24, 1, true);
-  beamGeo.translate(0, -0.825, 0);
-  const beamMesh = new THREE.Mesh(beamGeo, beamMat);
-  beamMesh.rotation.z = Math.PI / 2;
-  beamMesh.position.set(0.12, 0, 0);
-  beamMesh.visible = false;
-  matteGroup.add(beamMesh);
-
-  const rodGeo = new THREE.CylinderGeometry(0.026, 0.026, 1.28, 12);
-  for (const zOff of [-0.13, 0.13]) {
-    const rod = new THREE.Mesh(rodGeo, brassMat);
-    rod.rotation.z = Math.PI / 2;
-    rod.position.set(0.76, -0.34, zOff);
-    headGroup.add(rod);
+function createBeamTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    const g = ctx.createLinearGradient(0, 0, 0, 256);
+    g.addColorStop(0, 'rgba(255, 236, 182, 0.88)');
+    g.addColorStop(0.28, 'rgba(255, 218, 148, 0.42)');
+    g.addColorStop(0.68, 'rgba(255, 200, 122, 0.09)');
+    g.addColorStop(1, 'rgba(255, 190, 110, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 256);
   }
-  const railClamp = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.14, 0.34), agedBrassMat);
-  railClamp.position.set(0.92, -0.28, 0);
-  headGroup.add(railClamp);
+  return makeCanvasTexture(c);
+}
 
-  // Pan-Tilt Yoke, Handle & Articulated Walnut Tripod Sticks
-  const yokeBase = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.3, 0.34, 22), darkMetalMat);
-  yokeBase.position.set(-0.08, -0.52, 0);
-  root.add(yokeBase);
+function createGlowTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    const g = ctx.createRadialGradient(64, 64, 2, 64, 64, 62);
+    g.addColorStop(0, 'rgba(255, 245, 205, 1)');
+    g.addColorStop(0.35, 'rgba(255, 206, 120, 0.65)');
+    g.addColorStop(0.75, 'rgba(255, 165, 65, 0.16)');
+    g.addColorStop(1, 'rgba(255, 150, 50, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 128, 128);
+  }
+  return makeCanvasTexture(c);
+}
 
-  const yokeCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.34, 0.09, 24), brassMat);
-  yokeCollar.position.set(-0.08, -0.69, 0);
-  root.add(yokeCollar);
+/**
+ * Cleans white/near-white background via edge flood-fill + tripod-slat interior gap cleanup +
+ * dark-background defringing, crops tightly, and extracts articulated layers & circling reels.
+ */
+function processCameraArtwork(img: HTMLImageElement): ProcessedCameraAssets {
+  const maxDim = 960;
+  const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
+  const srcW = Math.max(1, Math.round((img.naturalWidth || 512) * scale));
+  const srcH = Math.max(1, Math.round((img.naturalHeight || 512) * scale));
 
-  const yokeKnob = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.12, 16), brassMat);
-  yokeKnob.rotation.x = Math.PI / 2;
-  yokeKnob.position.set(-0.08, -0.5, 0.24);
-  headGroup.add(yokeKnob);
+  const work = document.createElement('canvas');
+  work.width = srcW;
+  work.height = srcH;
+  const wCtx = work.getContext('2d', { willReadFrequently: true });
+  if (!wCtx) {
+    throw new Error('Canvas 2D context unavailable');
+  }
+  wCtx.drawImage(img, 0, 0, srcW, srcH);
 
-  const handleShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.66, 12), brassMat);
-  handleShaft.rotation.z = -1.16;
-  handleShaft.position.set(-0.56, -0.62, 0.12);
-  const handleGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.036, 0.28, 14), beltMat);
-  handleGrip.rotation.z = -1.16;
-  handleGrip.position.set(-0.84, -0.74, 0.12);
-  headGroup.add(handleShaft, handleGrip);
+  const imgData = wCtx.getImageData(0, 0, srcW, srcH);
+  const data = imgData.data;
+  const total = srcW * srcH;
 
-  // 3 expressive walnut-wood tripod sticks
-  const tripodLegs: THREE.Group[] = [];
-  const legAngles = [0.32, 2.52, 4.72];
-  for (let i = 0; i < 3; i++) {
-    const legPivot = new THREE.Group();
-    const ang = legAngles[i];
-    const rx = Math.cos(ang) * 0.22;
-    const rz = Math.sin(ang) * 0.22;
-    legPivot.position.set(-0.08 + rx, -0.72, rz);
+  // 1. Edge flood-fill to remove connected outer white/transparent backdrop cleanly
+  const visited = new Uint8Array(total);
+  const queue = new Int32Array(total);
+  let head = 0;
+  let tail = 0;
 
-    const hinge = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.13, 0.12), agedBrassMat);
-    legPivot.add(hinge);
+  const isBgCandidate = (idx: number): boolean => {
+    const o = idx * 4;
+    const a = data[o + 3];
+    if (a < 24) return true;
+    const r = data[o];
+    const g = data[o + 1];
+    const b = data[o + 2];
+    const max = Math.max(r, g, b);
+    const min = Math.min(r, g, b);
+    const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+    return luma > 228 && max - min < 28;
+  };
 
-    for (const sOff of [-0.038, 0.038]) {
-      const slat = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.88, 0.052), woodMat);
-      slat.position.set(
-        Math.cos(ang) * 0.16 + sOff * -Math.sin(ang),
-        -0.42,
-        Math.sin(ang) * 0.16 + sOff * Math.cos(ang)
-      );
-      slat.rotation.z = Math.cos(ang) * 0.34;
-      slat.rotation.x = -Math.sin(ang) * 0.34;
-      legPivot.add(slat);
+  const pushIfBg = (x: number, y: number) => {
+    const idx = y * srcW + x;
+    if (visited[idx]) return;
+    if (isBgCandidate(idx)) {
+      visited[idx] = 1;
+      queue[tail++] = idx;
     }
+  };
 
-    const foot = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.14, 10), brassMat);
-    foot.rotation.x = Math.PI;
-    foot.position.set(Math.cos(ang) * 0.31, -0.84, Math.sin(ang) * 0.31);
-    legPivot.add(foot);
-
-    root.add(legPivot);
-    tripodLegs.push(legPivot);
+  for (let x = 0; x < srcW; x++) {
+    pushIfBg(x, 0);
+    pushIfBg(x, srcH - 1);
+  }
+  for (let y = 1; y < srcH - 1; y++) {
+    pushIfBg(0, y);
+    pushIfBg(srcW - 1, y);
   }
 
-  root.position.set(-0.08, 0.02, 0);
+  while (head < tail) {
+    const idx = queue[head++];
+    data[idx * 4 + 3] = 0;
+    const x = idx % srcW;
+    const y = (idx - x) / srcW;
+    if (x > 0) pushIfBg(x - 1, y);
+    if (x + 1 < srcW) pushIfBg(x + 1, y);
+    if (y > 0) pushIfBg(x, y - 1);
+    if (y + 1 < srcH) pushIfBg(x, y + 1);
+  }
+
+  // Compute tight bounding box of remaining opaque artwork
+  let minX = srcW;
+  let minY = srcH;
+  let maxX = 0;
+  let maxY = 0;
+  for (let y = 0; y < srcH; y++) {
+    for (let x = 0; x < srcW; x++) {
+      if (data[(y * srcW + x) * 4 + 3] > 28) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+    }
+  }
+  if (maxX <= minX || maxY <= minY) {
+    minX = 0;
+    minY = 0;
+    maxX = srcW - 1;
+    maxY = srcH - 1;
+  }
+
+  const bboxW = maxX - minX + 1;
+  const bboxH = maxY - minY + 1;
+
+  // 2. Remove enclosed pure-white gaps inside the twin-slat wooden tripod legs & beneath matte box rods
+  for (let y = minY; y <= maxY; y++) {
+    const v = (y - minY) / bboxH;
+    for (let x = minX; x <= maxX; x++) {
+      const o = (y * srcW + x) * 4;
+      if (data[o + 3] === 0) continue;
+      const u = (x - minX) / bboxW;
+      const inTripodGaps = v > 0.47;
+      const inRodGaps = v > 0.28 && v < 0.45 && u > 0.62;
+      if (!inTripodGaps && !inRodGaps) continue;
+
+      const r = data[o];
+      const g = data[o + 1];
+      const b = data[o + 2];
+      const max = Math.max(r, g, b);
+      const min = Math.min(r, g, b);
+      const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+      if (luma > 234 && max - min < 22) {
+        data[o + 3] = 0;
+      }
+    }
+  }
+
+  // 3. Soft edge defringing so no white halo appears against Cinverse's dark header
+  const alphaCopy = new Uint8Array(total);
+  for (let i = 0; i < total; i++) alphaCopy[i] = data[i * 4 + 3];
+
+  for (let y = Math.max(1, minY); y < Math.min(srcH - 1, maxY); y++) {
+    for (let x = Math.max(1, minX); x < Math.min(srcW - 1, maxX); x++) {
+      const idx = y * srcW + x;
+      const a = alphaCopy[idx];
+      if (a === 0) continue;
+      const nearClear =
+        alphaCopy[idx - 1] === 0 ||
+        alphaCopy[idx + 1] === 0 ||
+        alphaCopy[idx - srcW] === 0 ||
+        alphaCopy[idx + srcW] === 0;
+      if (!nearClear) continue;
+
+      const o = idx * 4;
+      const r = data[o];
+      const g = data[o + 1];
+      const b = data[o + 2];
+      const max = Math.max(r, g, b);
+      const min = Math.min(r, g, b);
+      const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+
+      if (luma > 185 && max - min < 32) {
+        const keep = Math.max(0, Math.min(1, (242 - luma) / 60));
+        data[o + 3] = Math.round(a * keep);
+        data[o] = Math.round(r * 0.55);
+        data[o + 1] = Math.round(g * 0.52);
+        data[o + 2] = Math.round(b * 0.48);
+      }
+    }
+  }
+
+  wCtx.putImageData(imgData, 0, 0);
+
+  // Tightly cropped clean master artwork
+  const tight = document.createElement('canvas');
+  tight.width = bboxW;
+  tight.height = bboxH;
+  const tCtx = tight.getContext('2d', { willReadFrequently: true });
+  if (!tCtx) {
+    throw new Error('Canvas 2D context unavailable');
+  }
+  tCtx.drawImage(work, minX, minY, bboxW, bboxH, 0, 0, bboxW, bboxH);
+  const tightData = tCtx.getImageData(0, 0, bboxW, bboxH);
+
+  // Helper to build a masked layer of the tight artwork
+  const buildLayer = (keepPixel: (u: number, v: number) => boolean): THREE.CanvasTexture => {
+    const c = document.createElement('canvas');
+    c.width = bboxW;
+    c.height = bboxH;
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      const out = ctx.createImageData(bboxW, bboxH);
+      const src = tightData.data;
+      const dst = out.data;
+      for (let y = 0; y < bboxH; y++) {
+        const v = y / bboxH;
+        for (let x = 0; x < bboxW; x++) {
+          const u = x / bboxW;
+          const o = (y * bboxW + x) * 4;
+          if (src[o + 3] > 0 && keepPixel(u, v)) {
+            dst[o] = src[o];
+            dst[o + 1] = src[o + 1];
+            dst[o + 2] = src[o + 2];
+            dst[o + 3] = src[o + 3];
+          }
+        }
+      }
+      ctx.putImageData(out, 0, 0);
+    }
+    return makeCanvasTexture(c);
+  };
+
+  // Helper to extract a perspective-elliptical reel into a square circular spinning disc
+  // with crisp brass accent sheen so continuous circling is unmistakable even at header size
+  const extractSpinningDisc = (
+    uCenter: number,
+    vCenter: number,
+    ru: number,
+    rv: number,
+    rimNotches: number,
+    emphasizeMotion: boolean
+  ): THREE.CanvasTexture => {
+    const dim = 256;
+    const c = document.createElement('canvas');
+    c.width = dim;
+    c.height = dim;
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      const cx = uCenter * bboxW;
+      const cy = vCenter * bboxH;
+      const rx = ru * bboxW;
+      const ry = rv * bboxH;
+
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(dim / 2, dim / 2, dim * 0.485, 0, Math.PI * 2);
+      ctx.clip();
+
+      // Desquash the elliptical region from the exact artwork into a true circle
+      ctx.drawImage(tight, cx - rx, cy - ry, rx * 2, ry * 2, 0, 0, dim, dim);
+
+      // Subtle machined radial glint & brass bolt markers to make circling silky and legible
+      if (emphasizeMotion) {
+        const sheen = ctx.createConicGradient(0, dim / 2, dim / 2);
+        sheen.addColorStop(0, 'rgba(255, 224, 158, 0.22)');
+        sheen.addColorStop(0.18, 'rgba(255, 224, 158, 0.0)');
+        sheen.addColorStop(0.5, 'rgba(18, 14, 10, 0.16)');
+        sheen.addColorStop(0.68, 'rgba(255, 218, 142, 0.18)');
+        sheen.addColorStop(1, 'rgba(255, 224, 158, 0.22)');
+        ctx.fillStyle = sheen;
+        ctx.fillRect(0, 0, dim, dim);
+
+        for (let i = 0; i < rimNotches; i++) {
+          const ang = (i / rimNotches) * Math.PI * 2;
+          const bx = dim / 2 + Math.cos(ang) * (dim * 0.34);
+          const by = dim / 2 + Math.sin(ang) * (dim * 0.34);
+          ctx.fillStyle = 'rgba(232, 190, 112, 0.55)';
+          ctx.beginPath();
+          ctx.arc(bx, by, 5.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+
+      // Feather outer 6% rim smoothly into the static brass drum bezel
+      ctx.globalCompositeOperation = 'destination-in';
+      const mask = ctx.createRadialGradient(dim / 2, dim / 2, dim * 0.42, dim / 2, dim / 2, dim * 0.495);
+      mask.addColorStop(0, 'rgba(255,255,255,1)');
+      mask.addColorStop(0.84, 'rgba(255,255,255,0.96)');
+      mask.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = mask;
+      ctx.fillRect(0, 0, dim, dim);
+    }
+    return makeCanvasTexture(c);
+  };
+
+  // Extract static diagonal drive-belt strap over the rear reel so the rear drum spins cleanly behind it
+  const rearBeltTex = buildLayer((u, v) => {
+    const x1 = 0.238;
+    const y1 = 0.123;
+    const x2 = 0.312;
+    const y2 = 0.192;
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len2 = dx * dx + dy * dy;
+    const t = Math.max(0, Math.min(1, ((u - x1) * dx + (v - y1) * dy) / len2));
+    const px = x1 + t * dx;
+    const py = y1 + t * dy;
+    const dist = Math.hypot((u - px) * 0.56, v - py);
+    return dist < 0.025;
+  });
+
+  // Slice the full artwork cleanly into Upper Camera + 3 Articulated Tripod Legs
+  const upperBodyTex = buildLayer((_u, v) => v <= 0.514);
+  const leftLegTex = buildLayer((u, v) => v >= 0.498 && u < splitLeftCenterU(v));
+  const centerLegTex = buildLayer((u, v) => v >= 0.498 && u >= splitLeftCenterU(v) && u <= splitCenterRightU(v));
+  const rightLegTex = buildLayer((u, v) => v >= 0.498 && u > splitCenterRightU(v));
+
+  // Extract spinning reel discs directly from the exact artwork
+  const frontReelTex = extractSpinningDisc(0.504, 0.1, 0.118, 0.083, 4, true);
+  const rearReelTex = extractSpinningDisc(0.246, 0.125, 0.095, 0.071, 5, true);
+  const rearPulleyTex = extractSpinningDisc(0.238, 0.123, 0.036, 0.024, 6, false);
+  const governorTex = extractSpinningDisc(0.433, 0.329, 0.03, 0.019, 6, false);
 
   return {
-    root,
-    headGroup,
-    frontReel,
-    rearReel,
-    turretGroup,
-    crankPivot,
-    tripodLegs,
-    beamMat,
-    beamMesh,
-    lensGlowMat,
-    tallyMat,
+    aspect: bboxW / bboxH,
+    upperBodyTex,
+    leftLegTex,
+    centerLegTex,
+    rightLegTex,
+    frontReelTex,
+    rearReelTex,
+    rearBeltTex,
+    rearPulleyTex,
+    governorTex,
+    beamTex: createBeamTexture(),
+    glowTex: createGlowTexture(),
   };
 }
 
@@ -665,7 +408,7 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
 }) => {
   const shellRef = useRef<HTMLSpanElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const [webglFailed, setWebglFailed] = useState(false);
+  const [fallbackMode, setFallbackMode] = useState(false);
 
   const propsRef = useRef({ phase, projectProgress, isHovered });
   useEffect(() => {
@@ -683,316 +426,484 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
     }
   }, [flashSeq]);
 
-  // 2.2x transparent overscan guarantees zero clipping during walk strides & beams
-  const overscanPx = Math.round(size * 2.2);
+  // 2.35x transparent overscan canvas guarantees zero clipping during tripod strides & 3D turns
+  const overscanPx = Math.round(size * 2.35);
 
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({
-        canvas,
-        alpha: true,
-        antialias: true,
-        powerPreference: 'high-performance',
-        premultipliedAlpha: true,
-      });
-    } catch {
-      queueMicrotask(() => setWebglFailed(true));
-      return;
-    }
-
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    renderer.setPixelRatio(dpr);
-    renderer.setSize(overscanPx, overscanPx, false);
-    renderer.setClearColor(0x000000, 0);
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.28;
-
-    const scene = new THREE.Scene();
-    const envRT = buildStudioEnvironment(renderer);
-    scene.environment = envRT.texture;
-
-    const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 30);
-    camera.position.set(0, 0.3, 8.75);
-    camera.lookAt(0, 0.0, 0);
-
-    const keyLight = new THREE.DirectionalLight(0xffe1b3, 2.85);
-    keyLight.position.set(4.5, 6.4, 5.4);
-    scene.add(keyLight);
-
-    const rimLight = new THREE.DirectionalLight(0xffebd0, 2.2);
-    rimLight.position.set(3.2, 4.8, -5.8);
-    scene.add(rimLight);
-
-    const coolFill = new THREE.DirectionalLight(0x7fa6d8, 0.98);
-    coolFill.position.set(-5.5, 1.5, 4.2);
-    scene.add(coolFill);
-
-    const ambient = new THREE.AmbientLight(0x4f453a, 0.9);
-    scene.add(ambient);
-
-    const tex = createProceduralTextures();
-    const rig = buildVintageCameraRig(tex);
-    scene.add(rig.root);
-
-    const pointerTarget = { nx: 0, ny: 0, active: false };
-    const onPointerMove = (e: PointerEvent) => {
-      if (e.pointerType === 'touch') return;
-      const host = shellRef.current;
-      if (!host) return;
-      const rect = host.getBoundingClientRect();
-      if (rect.width === 0 || rect.height === 0) return;
-      const cx = rect.left + rect.width * 0.5;
-      const cy = rect.top + rect.height * 0.5;
-      const radius = Math.max(260, window.innerWidth * 0.3);
-      pointerTarget.nx = Math.max(-1, Math.min(1, (e.clientX - cx) / radius));
-      pointerTarget.ny = Math.max(-1, Math.min(1, (e.clientY - cy) / radius));
-      pointerTarget.active = true;
-    };
-    const onPointerLeave = () => {
-      pointerTarget.active = false;
-    };
-
-    window.addEventListener('pointermove', onPointerMove, { passive: true });
-    document.documentElement.addEventListener('mouseleave', onPointerLeave);
-
-    let isIntersecting = true;
-    const io =
-      typeof IntersectionObserver === 'function'
-        ? new IntersectionObserver((entries) => {
-            isIntersecting = entries[0]?.isIntersecting ?? true;
-          })
-        : null;
-    if (io && shellRef.current) io.observe(shellRef.current);
-
-    const reduceMotion = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-
-    // Physical spring-damper states for realistic mechanical mass & follow-through
-    const yawSpring: SpringState = { val: -0.32, vel: 0 };
-    const pitchSpring: SpringState = { val: 0, vel: 0 };
-    const rollSpring: SpringState = { val: 0, vel: 0 };
-    const scaleYSpring: SpringState = { val: 1, vel: 0 };
-    const turretSpring: SpringState = { val: 0, vel: 0 };
-
-    let walkPhase = 0;
-    let reelSpeed = 0;
-    let reelAngle = 0;
-    let crankAngle = 0;
-    let prevPhase: CameraLogoPhase = propsRef.current.phase;
-    let phaseEnteredAt = performance.now();
-    let lastNow = performance.now();
+    let cancelled = false;
+    let renderer: THREE.WebGLRenderer | null = null;
     let rafId = 0;
+    let io: IntersectionObserver | null = null;
+    let cleanupListeners: (() => void) | null = null;
+    let scene: THREE.Scene | null = null;
+    let assets: ProcessedCameraAssets | null = null;
 
-    const animate = (now: number) => {
-      rafId = requestAnimationFrame(animate);
-      if (document.hidden || !isIntersecting) {
-        lastNow = now;
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = '/vintage-camera.png';
+
+    img.onerror = () => {
+      if (!cancelled) queueMicrotask(() => setFallbackMode(true));
+    };
+
+    img.onload = () => {
+      if (cancelled) return;
+
+      try {
+        renderer = new THREE.WebGLRenderer({
+          canvas,
+          alpha: true,
+          antialias: true,
+          powerPreference: 'high-performance',
+          premultipliedAlpha: true,
+        });
+      } catch {
+        queueMicrotask(() => setFallbackMode(true));
         return;
       }
 
-      const dt = Math.min(0.045, Math.max(0.001, (now - lastNow) / 1000));
-      lastNow = now;
-      const p = propsRef.current;
-      const t = now * 0.001;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      renderer.setPixelRatio(dpr);
+      renderer.setSize(overscanPx, overscanPx, false);
+      renderer.setClearColor(0x000000, 0);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
 
-      if (p.phase !== prevPhase) {
-        prevPhase = p.phase;
-        phaseEnteredAt = now;
-        // Inject a realistic physical impulse when braking into 'powering'
-        if (p.phase === 'powering' && !reduceMotion) {
-          scaleYSpring.vel = -2.4;
-          pitchSpring.vel = -2.8;
-          turretSpring.vel = 8.5;
-        }
-      }
-      const phaseElapsed = (now - phaseEnteredAt) * 0.001;
-
-      // Shutter flash pulse on hover/click
-      let extraFlash = 0;
-      if (flashPulseRef.current.active && !reduceMotion) {
-        const el = (now - flashPulseRef.current.startAt) / 560;
-        if (el >= 1) {
-          flashPulseRef.current.active = false;
-        } else {
-          extraFlash = Math.exp(-el * 4.2);
-          if (el < 0.08) turretSpring.vel = 6.5;
-        }
+      try {
+        assets = processCameraArtwork(img);
+      } catch {
+        queueMicrotask(() => setFallbackMode(true));
+        return;
       }
 
-      // 1. Realistic 3-Stick Gait Physics (lift, swing, weight transfer, braking plant)
-      let strideBob = 0;
-      let targetYaw = -0.32;
-      let targetPitch = 0;
-      let targetRoll = 0;
-      const targetScaleY = 1;
+      scene = new THREE.Scene();
 
-      if (p.phase === 'walking' && !reduceMotion) {
-        // 5 crisp strides over ~1.25s
-        walkPhase += dt * 12.6;
-        const stepSin = Math.sin(walkPhase);
-        const stepCos = Math.cos(walkPhase);
+      // True 3D perspective camera framing the entire vintage camera + tall tripod cleanly
+      const camera = new THREE.PerspectiveCamera(28, 1, 0.1, 30);
+      camera.position.set(0, 0.12, 8.6);
+      camera.lookAt(0, 0.0, 0);
 
-        // Asymmetric vertical arc: quick push-off, floating apex, crisp weighted plant
-        strideBob = Math.pow(Math.abs(stepSin), 0.78) * 0.17;
+      const H = 2.68;
+      const W = H * assets.aspect;
+      const toX = (u: number) => (u - 0.5) * W;
+      const toY = (v: number) => (0.5 - v) * H;
 
-        // Weight shift & forward momentum lean
-        targetYaw = -0.2 + stepSin * 0.16;
-        targetPitch = -0.13 + stepCos * 0.055;
-        targetRoll = stepSin * 0.11;
+      const root = new THREE.Group();
+      scene.add(root);
 
-        // Front-right & back-left tripod sticks alternate with clear lift on forward swing
-        const s0 = Math.sin(walkPhase);
-        const s1 = Math.sin(walkPhase + Math.PI);
-        const s2 = Math.sin(walkPhase + Math.PI * 0.55);
+      // Helper to build a solid multi-slice 3D depth card so yaw/pitch reveals sculptural thickness
+      const buildExtrudedCard = (
+        tex: THREE.CanvasTexture,
+        depthThickness: number,
+        slices: number,
+        pivotU: number,
+        pivotV: number
+      ): THREE.Group => {
+        const group = new THREE.Group();
+        const geo = new THREE.PlaneGeometry(W, H);
+        geo.translate(-toX(pivotU), -toY(pivotV), 0);
 
-        rig.tripodLegs[0].rotation.z = s0 * 0.62;
-        rig.tripodLegs[0].rotation.x = Math.max(0, s0) * 0.24;
-        rig.tripodLegs[1].rotation.z = s1 * 0.62;
-        rig.tripodLegs[1].rotation.x = Math.max(0, s1) * 0.24;
-        rig.tripodLegs[2].rotation.z = s2 * 0.44;
-        rig.tripodLegs[2].rotation.x = -Math.max(0, s2) * 0.2;
-      } else {
-        // Firmly plant all 3 tripod sticks with smooth settling
-        const settleEase = Math.min(1, dt * 13);
-        for (let i = 0; i < rig.tripodLegs.length; i++) {
-          const hoverVib = p.isHovered && !reduceMotion ? Math.sin(t * 7.5 + i * 2.1) * 0.03 : 0;
-          rig.tripodLegs[i].rotation.z += (hoverVib - rig.tripodLegs[i].rotation.z) * settleEase;
-          rig.tripodLegs[i].rotation.x += (0 - rig.tripodLegs[i].rotation.x) * settleEase;
+        for (let i = slices; i >= 1; i--) {
+          const z = -(i / slices) * depthThickness;
+          const shade = 0.24 + (1 - i / slices) * 0.26;
+          const backMat = new THREE.MeshBasicMaterial({
+            map: tex,
+            color: new THREE.Color(shade * 1.06, shade * 0.94, shade * 0.78),
+            transparent: true,
+            alphaTest: 0.16,
+            side: THREE.DoubleSide,
+          });
+          const sliceMesh = new THREE.Mesh(geo, backMat);
+          sliceMesh.position.z = z;
+          group.add(sliceMesh);
         }
 
-        if (p.phase === 'powering') {
-          // Confident director's tilt-up as the camera wakes up
-          targetYaw = -0.35;
-          targetPitch = 0.085;
-          targetRoll = 0.02;
-        } else if (p.phase === 'projecting') {
-          // Smooth pan following the letters C -> E left-to-right + subtle 24fps mechanical hum
-          targetYaw = -0.4 + (p.projectProgress - 0.5) * 0.22;
-          targetPitch = 0.03 + Math.sin(t * 24) * 0.008;
-          targetRoll = (p.projectProgress - 0.5) * -0.04;
-        } else {
-          targetYaw = p.isHovered
-            ? -0.37
-            : pointerTarget.active
-            ? -0.32 + pointerTarget.nx * 0.19
-            : -0.32 + Math.sin(t * 0.78) * 0.065;
-          targetPitch = p.isHovered
-            ? 0.045
-            : pointerTarget.active
-            ? -pointerTarget.ny * 0.16
-            : Math.sin(t * 1.15) * 0.022;
-          targetRoll = pointerTarget.active ? -pointerTarget.nx * 0.035 : 0;
+        const frontMat = new THREE.MeshBasicMaterial({
+          map: tex,
+          transparent: true,
+          alphaTest: 0.04,
+          side: THREE.DoubleSide,
+        });
+        const frontMesh = new THREE.Mesh(geo, frontMat);
+        frontMesh.position.z = 0;
+        group.add(frontMesh);
+
+        return group;
+      };
+
+      // ── 1. ARTICULATED 3D TRIPOD LEGS (each pivots around its exact brass crown joint!) ──
+      const leftLegPivot = new THREE.Group();
+      leftLegPivot.position.set(toX(0.365), toY(0.505), -0.025);
+      leftLegPivot.add(buildExtrudedCard(assets.leftLegTex, 0.065, 4, 0.365, 0.505));
+      root.add(leftLegPivot);
+
+      const centerLegPivot = new THREE.Group();
+      centerLegPivot.position.set(toX(0.505), toY(0.505), 0.03);
+      centerLegPivot.add(buildExtrudedCard(assets.centerLegTex, 0.075, 4, 0.505, 0.505));
+      root.add(centerLegPivot);
+
+      const rightLegPivot = new THREE.Group();
+      rightLegPivot.position.set(toX(0.605), toY(0.505), -0.025);
+      rightLegPivot.add(buildExtrudedCard(assets.rightLegTex, 0.065, 4, 0.605, 0.505));
+      root.add(rightLegPivot);
+
+      // ── 2. UPPER CAMERA HEAD & MAGAZINES (pivots around tripod yoke collar for 3D tilt/pan) ──
+      const headPivot = new THREE.Group();
+      headPivot.position.set(toX(0.505), toY(0.495), 0.01);
+      headPivot.add(buildExtrudedCard(assets.upperBodyTex, 0.11, 6, 0.505, 0.495));
+      root.add(headPivot);
+
+      // Helper to mount a continuously circling perspective-matched reel disc onto headPivot
+      const mountCirclingReel = (
+        tex: THREE.CanvasTexture,
+        uCenter: number,
+        vCenter: number,
+        ru: number,
+        rv: number,
+        zOffset: number
+      ): THREE.Mesh => {
+        const wrapper = new THREE.Group();
+        wrapper.position.set(toX(uCenter) - toX(0.505), toY(vCenter) - toY(0.495), zOffset);
+        wrapper.scale.set(ru * W, rv * H, 1);
+
+        const discGeo = new THREE.CircleGeometry(1, 40);
+        const discMat = new THREE.MeshBasicMaterial({
+          map: tex,
+          transparent: true,
+          depthWrite: false,
+        });
+        const discMesh = new THREE.Mesh(discGeo, discMat);
+        wrapper.add(discMesh);
+        headPivot.add(wrapper);
+        return discMesh;
+      };
+
+      // Front (large) circling reel
+      const frontReelDisc = mountCirclingReel(assets.frontReelTex, 0.504, 0.1, 0.118, 0.083, 0.022);
+
+      // Rear (smaller) circling reel + static diagonal drive belt overlay + circling 6-spoke pulley
+      const rearReelDisc = mountCirclingReel(assets.rearReelTex, 0.246, 0.125, 0.095, 0.071, 0.012);
+
+      const beltGeo = new THREE.PlaneGeometry(W, H);
+      beltGeo.translate(-toX(0.505), -toY(0.495), 0);
+      const beltMat = new THREE.MeshBasicMaterial({
+        map: assets.rearBeltTex,
+        transparent: true,
+        depthWrite: false,
+      });
+      const beltMesh = new THREE.Mesh(beltGeo, beltMat);
+      beltMesh.position.z = 0.02;
+      headPivot.add(beltMesh);
+
+      const rearPulleyDisc = mountCirclingReel(assets.rearPulleyTex, 0.238, 0.123, 0.036, 0.024, 0.028);
+
+      // Side 8-spoke brass governor wheel
+      const governorDisc = mountCirclingReel(assets.governorTex, 0.433, 0.329, 0.03, 0.019, 0.026);
+
+      // ── 3. VOLUMETRIC GOLDEN 3D PROJECTOR BEAM, LENS GLOW & AMBER TALLY LAMP ──
+      const beamMat = new THREE.MeshBasicMaterial({
+        map: assets.beamTex,
+        color: 0xffdc96,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      const beamGeo = new THREE.CylinderGeometry(0.11, 0.58, 1.85, 24, 1, true);
+      beamGeo.translate(0, -0.925, 0);
+      const beamMesh = new THREE.Mesh(beamGeo, beamMat);
+      beamMesh.rotation.z = Math.PI / 2;
+      beamMesh.position.set(toX(0.84) - toX(0.505), toY(0.262) - toY(0.495), 0.04);
+      beamMesh.visible = false;
+      headPivot.add(beamMesh);
+
+      const lensGlowMat = new THREE.MeshBasicMaterial({
+        map: assets.glowTex,
+        color: 0xffe4a6,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const lensGlow = new THREE.Mesh(new THREE.PlaneGeometry(0.52, 0.52), lensGlowMat);
+      lensGlow.position.set(toX(0.79) - toX(0.505), toY(0.264) - toY(0.495), 0.045);
+      headPivot.add(lensGlow);
+
+      const tallyGlowMat = new THREE.MeshBasicMaterial({
+        map: assets.glowTex,
+        color: 0xff7b28,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const tallyGlow = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.22), tallyGlowMat);
+      tallyGlow.position.set(toX(0.49) - toX(0.505), toY(0.242) - toY(0.495), 0.045);
+      headPivot.add(tallyGlow);
+
+      // Live cursor tracking for true 3D spatial parallax once settled
+      const pointerTarget = { nx: 0, ny: 0, active: false };
+      const onPointerMove = (e: PointerEvent) => {
+        if (e.pointerType === 'touch') return;
+        const host = shellRef.current;
+        if (!host) return;
+        const rect = host.getBoundingClientRect();
+        if (rect.width === 0 || rect.height === 0) return;
+        const cx = rect.left + rect.width * 0.5;
+        const cy = rect.top + rect.height * 0.5;
+        const radius = Math.max(260, window.innerWidth * 0.3);
+        pointerTarget.nx = Math.max(-1, Math.min(1, (e.clientX - cx) / radius));
+        pointerTarget.ny = Math.max(-1, Math.min(1, (e.clientY - cy) / radius));
+        pointerTarget.active = true;
+      };
+      const onPointerLeave = () => {
+        pointerTarget.active = false;
+      };
+
+      window.addEventListener('pointermove', onPointerMove, { passive: true });
+      document.documentElement.addEventListener('mouseleave', onPointerLeave);
+      cleanupListeners = () => {
+        window.removeEventListener('pointermove', onPointerMove);
+        document.documentElement.removeEventListener('mouseleave', onPointerLeave);
+      };
+
+      let isIntersecting = true;
+      if (typeof IntersectionObserver === 'function' && shellRef.current) {
+        io = new IntersectionObserver((entries) => {
+          isIntersecting = entries[0]?.isIntersecting ?? true;
+        });
+        io.observe(shellRef.current);
+      }
+
+      const reduceMotion = Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
+      // Spring-damped 3D motion channels
+      const yawSpring: SpringState = { val: 0, vel: 0 };
+      const pitchSpring: SpringState = { val: 0, vel: 0 };
+      const rollSpring: SpringState = { val: 0, vel: 0 };
+      const headPitchSpring: SpringState = { val: 0, vel: 0 };
+      const scaleYSpring: SpringState = { val: 1, vel: 0 };
+
+      let walkPhase = 0;
+      let reelSpeed = 0;
+      let reelAngle = 0;
+      let prevPhase: CameraLogoPhase = propsRef.current.phase;
+      let phaseEnteredAt = performance.now();
+      let lastNow = performance.now();
+
+      const animate = (now: number) => {
+        if (cancelled || !renderer || !scene) return;
+        rafId = requestAnimationFrame(animate);
+        if (document.hidden || !isIntersecting) {
+          lastNow = now;
+          return;
         }
-      }
 
-      // Advance spring-dampers (gives weighty, organic cinema-grade motion)
-      const curYaw = stepSpring(yawSpring, targetYaw, 58, 9.5, dt);
-      const curPitch = stepSpring(pitchSpring, targetPitch, 68, 8.8, dt);
-      const curRoll = stepSpring(rollSpring, targetRoll, 64, 9.2, dt);
-      const curScaleY = Math.max(0.84, Math.min(1.16, stepSpring(scaleYSpring, targetScaleY, 130, 11.5, dt)));
-      const curTurret = stepSpring(turretSpring, 0, 110, 9.5, dt);
+        const dt = Math.min(0.045, Math.max(0.001, (now - lastNow) / 1000));
+        lastNow = now;
+        const p = propsRef.current;
+        const t = now * 0.001;
 
-      // 2. Dual Film Reel Torque & Side Winding Crank
-      const targetReelSpeed = reduceMotion
-        ? 0
-        : p.phase === 'waiting' || p.phase === 'walking'
-        ? 0
-        : p.phase === 'powering'
-        ? 5.2
-        : p.phase === 'projecting'
-        ? 7.2
-        : p.isHovered
-        ? 5.4
-        : 1.65 + extraFlash * 5.5;
-      reelSpeed += (targetReelSpeed - reelSpeed) * Math.min(1, dt * 5.8);
-      reelAngle -= dt * reelSpeed;
-      rig.frontReel.rotation.z = reelAngle;
-      rig.rearReel.rotation.z = reelAngle * 1.16;
-
-      // Turn the brass hand-crank during power-on & projection
-      if (!reduceMotion && (p.phase === 'powering' || p.phase === 'projecting' || p.isHovered)) {
-        crankAngle -= dt * (p.phase === 'projecting' ? 7.5 : 5.2);
-        rig.crankPivot.rotation.z = crankAngle;
-      }
-
-      rig.turretGroup.rotation.x = curTurret;
-
-      // Apply root & head transforms
-      const idleBreath = reduceMotion || p.phase === 'walking' ? 0 : Math.sin(t * 2.2) * 0.028;
-      rig.root.position.y = 0.02 + idleBreath + strideBob;
-      rig.root.rotation.y = curYaw;
-      rig.root.scale.set(1 / Math.sqrt(curScaleY), curScaleY, 1 / Math.sqrt(curScaleY));
-      rig.headGroup.rotation.z = curPitch;
-      rig.headGroup.rotation.x = curRoll;
-
-      // 3. Incandescent Tally Lamp Warm-Up + 24fps Projector Gate Flicker
-      const isPoweredOn = p.phase === 'powering' || p.phase === 'projecting' || p.phase === 'ready';
-      let tallyFlicker = 1;
-      if (p.phase === 'powering' && phaseElapsed < 0.34) {
-        // Two crisp filament warm-up blinks before locking steady
-        tallyFlicker = phaseElapsed < 0.09 ? 0.2 : phaseElapsed < 0.17 ? 1.3 : phaseElapsed < 0.24 ? 0.35 : 1.15;
-      }
-      const targetTally = isPoweredOn ? (p.phase === 'projecting' || p.isHovered ? 2.8 : 1.6) * tallyFlicker : 0;
-      rig.tallyMat.emissiveIntensity += (targetTally - rig.tallyMat.emissiveIntensity) * Math.min(1, dt * 16);
-
-      const powerFlash =
-        p.phase === 'powering' && phaseElapsed < 0.44
-          ? Math.sin((phaseElapsed / 0.44) * Math.PI) * 0.72
-          : 0;
-      const gateFlicker =
-        p.phase === 'projecting'
-          ? Math.sin(t * 52) * 0.055 + Math.sin(t * 23) * 0.03
-          : 0;
-
-      const targetBeam =
-        p.phase === 'waiting' || p.phase === 'walking'
-          ? 0
-          : p.phase === 'powering'
-          ? 0.46 + powerFlash * 0.4
-          : p.phase === 'projecting'
-          ? 0.62 + gateFlicker
-          : p.isHovered
-          ? 0.36 + extraFlash * 0.36
-          : 0.14 + extraFlash * 0.44;
-
-      rig.beamMat.opacity += (targetBeam - rig.beamMat.opacity) * Math.min(1, dt * 12);
-      rig.beamMesh.visible = rig.beamMat.opacity > 0.015;
-      rig.lensGlowMat.opacity = isPoweredOn
-        ? Math.min(1, 0.26 + rig.beamMat.opacity * 1.15 + powerFlash * 0.55 + extraFlash * 0.6)
-        : 0;
-
-      renderer.render(scene, camera);
-    };
-
-    rafId = requestAnimationFrame(animate);
-
-    return () => {
-      cancelAnimationFrame(rafId);
-      io?.disconnect();
-      window.removeEventListener('pointermove', onPointerMove);
-      document.documentElement.removeEventListener('mouseleave', onPointerLeave);
-
-      scene.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) {
-          obj.geometry.dispose();
-          if (Array.isArray(obj.material)) {
-            obj.material.forEach((m) => m.dispose());
-          } else {
-            obj.material.dispose();
+        if (p.phase !== prevPhase) {
+          prevPhase = p.phase;
+          phaseEnteredAt = now;
+          if (p.phase === 'powering' && !reduceMotion) {
+            scaleYSpring.vel = -2.1;
+            headPitchSpring.vel = -2.2;
+            yawSpring.vel = -2.8;
           }
         }
-      });
-      tex.ironMap.dispose();
-      tex.ironBump.dispose();
-      tex.brassMap.dispose();
-      tex.brassBump.dispose();
-      tex.woodMap.dispose();
-      tex.beamMap.dispose();
-      envRT.dispose();
-      renderer.dispose();
+        const phaseElapsed = (now - phaseEnteredAt) * 0.001;
+
+        let extraFlash = 0;
+        let showcaseYaw = 0;
+        if (flashPulseRef.current.active && !reduceMotion) {
+          const el = (now - flashPulseRef.current.startAt) / 680;
+          if (el >= 1) {
+            flashPulseRef.current.active = false;
+          } else {
+            extraFlash = Math.exp(-el * 4.0);
+            showcaseYaw = Math.sin(el * Math.PI * 2) * 0.16;
+          }
+        }
+
+        // 1. Articulated 3-Leg Tripod Stride + 3D Body Sway
+        let strideBob = 0;
+        let targetYaw = 0;
+        let targetPitch = 0;
+        let targetRoll = 0;
+        let targetHeadPitch = 0;
+
+        if (p.phase === 'walking' && !reduceMotion) {
+          walkPhase += dt * 12.6;
+          const stepSin = Math.sin(walkPhase);
+          const stepCos = Math.cos(walkPhase);
+
+          strideBob = Math.pow(Math.abs(stepSin), 0.78) * 0.14;
+          targetYaw = 0.08 + stepSin * 0.22;
+          targetPitch = 0.05 + stepCos * 0.04;
+          targetRoll = -0.05 + stepSin * 0.075;
+          targetHeadPitch = -0.06 + stepCos * 0.03;
+
+          const sL = Math.sin(walkPhase);
+          const sR = Math.sin(walkPhase + Math.PI);
+          const sC = Math.sin(walkPhase + Math.PI * 0.55);
+
+          leftLegPivot.rotation.z = sL * 0.34;
+          leftLegPivot.rotation.x = Math.max(0, sL) * 0.18;
+
+          rightLegPivot.rotation.z = sR * 0.34;
+          rightLegPivot.rotation.x = Math.max(0, sR) * 0.18;
+
+          centerLegPivot.rotation.z = sC * 0.28;
+          centerLegPivot.rotation.x = -Math.max(0, sC) * 0.16;
+        } else {
+          const settle = Math.min(1, dt * 13);
+          const legs = [leftLegPivot, centerLegPivot, rightLegPivot];
+          for (let i = 0; i < legs.length; i++) {
+            const hoverVib = p.isHovered && !reduceMotion ? Math.sin(t * 7 + i * 2.1) * 0.018 : 0;
+            legs[i].rotation.z += (hoverVib - legs[i].rotation.z) * settle;
+            legs[i].rotation.x += (0 - legs[i].rotation.x) * settle;
+          }
+
+          if (p.phase === 'powering') {
+            targetYaw = -0.14;
+            targetPitch = -0.04;
+            targetHeadPitch = 0.06;
+          } else if (p.phase === 'projecting') {
+            targetYaw = -0.18 + (p.projectProgress - 0.5) * 0.26;
+            targetPitch = -0.02 + Math.sin(t * 24) * 0.008;
+            targetRoll = (p.projectProgress - 0.5) * -0.03;
+            targetHeadPitch = 0.035;
+          } else {
+            targetYaw =
+              (p.isHovered
+                ? -0.18
+                : pointerTarget.active
+                ? pointerTarget.nx * 0.24
+                : Math.sin(t * 0.85) * 0.11) + showcaseYaw;
+            targetPitch = p.isHovered
+              ? -0.05
+              : pointerTarget.active
+              ? pointerTarget.ny * 0.14
+              : Math.sin(t * 1.15) * 0.035;
+            targetRoll = pointerTarget.active ? -pointerTarget.nx * 0.04 : Math.sin(t * 0.65) * 0.02;
+            targetHeadPitch = p.isHovered ? 0.03 : 0;
+          }
+        }
+
+        const curYaw = stepSpring(yawSpring, targetYaw, 56, 9.0, dt);
+        const curPitch = stepSpring(pitchSpring, targetPitch, 60, 9.0, dt);
+        const curRoll = stepSpring(rollSpring, targetRoll, 64, 9.2, dt);
+        const curHeadPitch = stepSpring(headPitchSpring, targetHeadPitch, 72, 9.0, dt);
+        const curScaleY = Math.max(0.88, Math.min(1.12, stepSpring(scaleYSpring, 1, 130, 11.5, dt)));
+
+        // 2. Continuous Film Reel Circling (front drum, rear drum, 6-spoke pulley, side governor)
+        const targetReelSpeed = reduceMotion
+          ? 0
+          : p.phase === 'waiting'
+          ? 0
+          : p.phase === 'walking'
+          ? 0.9
+          : p.phase === 'powering'
+          ? 5.8
+          : p.phase === 'projecting'
+          ? 8.2
+          : p.isHovered
+          ? 6.4
+          : 2.35 + extraFlash * 6.0;
+
+        reelSpeed += (targetReelSpeed - reelSpeed) * Math.min(1, dt * 6.0);
+        reelAngle -= dt * reelSpeed;
+
+        frontReelDisc.rotation.z = reelAngle;
+        rearReelDisc.rotation.z = reelAngle * 1.14;
+        rearPulleyDisc.rotation.z = reelAngle * 1.65;
+        governorDisc.rotation.z = -reelAngle * 1.8;
+
+        // 3. Apply 3D spatial transforms
+        const idleBreath = reduceMotion || p.phase === 'walking' ? 0 : Math.sin(t * 2.2) * 0.024;
+        root.position.y = idleBreath + strideBob;
+        root.rotation.y = curYaw;
+        root.rotation.x = curPitch;
+        root.rotation.z = curRoll;
+        root.scale.set(1 / Math.sqrt(curScaleY), curScaleY, 1 / Math.sqrt(curScaleY));
+        headPivot.rotation.z = curHeadPitch;
+
+        // 4. Incandescent Tally Warm-Up + 24fps Golden Projector Beam
+        const isPoweredOn = p.phase === 'powering' || p.phase === 'projecting' || p.phase === 'ready';
+        let tallyFlicker = 1;
+        if (p.phase === 'powering' && phaseElapsed < 0.34) {
+          tallyFlicker = phaseElapsed < 0.09 ? 0.15 : phaseElapsed < 0.17 ? 1.25 : phaseElapsed < 0.24 ? 0.3 : 1.15;
+        }
+        const targetTally = isPoweredOn ? (p.phase === 'projecting' || p.isHovered ? 0.92 : 0.56) * tallyFlicker : 0;
+        tallyGlowMat.opacity += (targetTally - tallyGlowMat.opacity) * Math.min(1, dt * 15);
+
+        const powerFlash =
+          p.phase === 'powering' && phaseElapsed < 0.44
+            ? Math.sin((phaseElapsed / 0.44) * Math.PI) * 0.65
+            : 0;
+        const gateFlicker =
+          p.phase === 'projecting' ? Math.sin(t * 52) * 0.06 + Math.sin(t * 23) * 0.03 : 0;
+
+        const targetBeam =
+          p.phase === 'waiting' || p.phase === 'walking'
+            ? 0
+            : p.phase === 'powering'
+            ? 0.48 + powerFlash * 0.42
+            : p.phase === 'projecting'
+            ? 0.68 + gateFlicker
+            : p.isHovered
+            ? 0.4 + extraFlash * 0.35
+            : 0.16 + extraFlash * 0.44;
+
+        beamMat.opacity += (targetBeam - beamMat.opacity) * Math.min(1, dt * 12);
+        beamMesh.visible = beamMat.opacity > 0.015;
+        lensGlowMat.opacity = isPoweredOn
+          ? Math.min(0.95, 0.24 + beamMat.opacity * 1.05 + powerFlash * 0.5 + extraFlash * 0.55)
+          : 0;
+
+        renderer.render(scene, camera);
+      };
+
+      rafId = requestAnimationFrame(animate);
+    };
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(rafId);
+      io?.disconnect();
+      cleanupListeners?.();
+
+      if (scene) {
+        scene.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.geometry.dispose();
+            if (Array.isArray(obj.material)) {
+              obj.material.forEach((m) => m.dispose());
+            } else {
+              obj.material.dispose();
+            }
+          }
+        });
+      }
+      if (assets) {
+        assets.upperBodyTex.dispose();
+        assets.leftLegTex.dispose();
+        assets.centerLegTex.dispose();
+        assets.rightLegTex.dispose();
+        assets.frontReelTex.dispose();
+        assets.rearReelTex.dispose();
+        assets.rearBeltTex.dispose();
+        assets.rearPulleyTex.dispose();
+        assets.governorTex.dispose();
+        assets.beamTex.dispose();
+        assets.glowTex.dispose();
+      }
+      renderer?.dispose();
     };
   }, [overscanPx]);
 
@@ -1000,23 +911,21 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
     <span
       ref={shellRef}
       className="cinema-cam-shell"
-      style={{ width: `${size}px`, height: `${size}px` }}
+      style={{ width: size + 'px', height: size + 'px' }}
       aria-hidden="true"
     >
-      {webglFailed ? (
-        <svg className="cinema-cam-fallback" viewBox="0 0 100 100" fill="none">
-          <circle cx="38" cy="28" r="14" fill="#3a3531" stroke="#c8a15e" strokeWidth="3" />
-          <circle cx="62" cy="25" r="16" fill="#3a3531" stroke="#c8a15e" strokeWidth="3" />
-          <rect x="26" y="42" width="44" height="30" rx="4" fill="#322e2b" stroke="#b9914e" strokeWidth="2.5" />
-          <polygon points="70,48 92,40 92,72 70,64" fill="#2c2825" stroke="#b9914e" strokeWidth="2.2" />
-          <line x1="48" y1="72" x2="36" y2="95" stroke="#7c4a26" strokeWidth="4" strokeLinecap="round" />
-          <line x1="48" y1="72" x2="60" y2="95" stroke="#7c4a26" strokeWidth="4" strokeLinecap="round" />
-        </svg>
+      {fallbackMode ? (
+        <img
+          src="/vintage-camera.png"
+          alt=""
+          className="cinema-cam-fallback"
+          style={{ objectFit: 'contain' }}
+        />
       ) : (
         <canvas
           ref={canvasRef}
           className="cinema-cam-canvas"
-          style={{ width: `${overscanPx}px`, height: `${overscanPx}px` }}
+          style={{ width: overscanPx + 'px', height: overscanPx + 'px' }}
         />
       )}
     </span>

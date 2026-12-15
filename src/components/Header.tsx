@@ -84,11 +84,11 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
   const [logoProjectProgress, setLogoProjectProgress] = useState(0);
   const [isLogoHovered, setIsLogoHovered] = useState(false);
   const [cameraFlashSeq, setCameraFlashSeq] = useState(0);
-  const [cameraSize, setCameraSize] = useState(() => (typeof window !== 'undefined' && window.innerWidth < 640 ? 48 : 58));
+  const [cameraSize, setCameraSize] = useState(() => (typeof window !== 'undefined' && window.innerWidth < 640 ? 58 : 74));
   const cameraWalkerRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
-    const onResize = () => setCameraSize(window.innerWidth < 640 ? 48 : 58);
+    const onResize = () => setCameraSize(window.innerWidth < 640 ? 58 : 74);
     window.addEventListener('resize', onResize, { passive: true });
     return () => window.removeEventListener('resize', onResize);
   }, []);

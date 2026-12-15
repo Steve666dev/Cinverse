@@ -1693,8 +1693,8 @@ header {
 /* Volumetric golden projector cone cast from the camera matte box across CINEVERSE */
 .cinema-logo-beam {
   position: absolute;
-  left: -26px;
-  top: 50%;
+  left: -22px;
+  top: 40%;
   width: calc(100% + 44px);
   height: 74px;
   transform: translateY(-50%) scaleX(0.15);
