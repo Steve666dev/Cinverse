@@ -129,6 +129,7 @@ function sendJson(res, status, payload, cacheControl) {
 }
 
 export default async function handler(req, res) {
+  const startedAt = Date.now();
   if (!applyApiSecurity(req, res)) return;
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Content-Type', 'application/json');
@@ -200,6 +201,10 @@ export default async function handler(req, res) {
 
   const cachedEntry = responseCache.get(cacheKey);
   if (cachedEntry && Date.now() < cachedEntry.expiresAt) {
+    responseCache.delete(cacheKey);
+    responseCache.set(cacheKey, cachedEntry);
+    res.setHeader('X-Cache', 'HIT');
+    res.setHeader('Server-Timing', `total;dur=${Date.now() - startedAt}`);
     return sendJson(res, 200, cachedEntry.payload, cachedEntry.cacheControl || SUCCESS_CACHE_CONTROL);
   }
 
@@ -304,5 +309,7 @@ export default async function handler(req, res) {
   }
 
   const outcome = await runPromise;
+  res.setHeader('X-Cache', 'MISS');
+  res.setHeader('Server-Timing', `total;dur=${Date.now() - startedAt}`);
   return sendJson(res, outcome.status, outcome.payload, outcome.cacheControl);
 }

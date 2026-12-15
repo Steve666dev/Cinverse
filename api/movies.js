@@ -61,6 +61,7 @@ function buildSnapshotOutcome(todayStr, region) {
 }
 
 export default async function handler(req, res) {
+  const startedAt = Date.now();
   if (!applyApiSecurity(req, res)) return;
   res.setHeader('Access-Control-Allow-Methods', 'GET, OPTIONS');
   res.setHeader('Content-Type', 'application/json');
@@ -91,6 +92,10 @@ export default async function handler(req, res) {
 
   const cached = responseCacheByDay.get(todayStr);
   if (cached && now < cached.expiresAt) {
+    responseCacheByDay.delete(todayStr);
+    responseCacheByDay.set(todayStr, cached);
+    res.setHeader('X-Cache', 'HIT');
+    res.setHeader('Server-Timing', `total;dur=${Date.now() - startedAt}`);
     return sendJson(res, 200, cached.payload, LIVE_CACHE_CONTROL);
   }
 
@@ -162,5 +167,7 @@ export default async function handler(req, res) {
   }
 
   const outcome = await runPromise;
+  res.setHeader('X-Cache', outcome.payload?.fallback ? 'STALE' : 'MISS');
+  res.setHeader('Server-Timing', `total;dur=${Date.now() - startedAt}`);
   return sendJson(res, outcome.statusCode, outcome.payload, outcome.cacheControl);
 }

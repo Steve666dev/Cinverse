@@ -2,8 +2,10 @@ import { applyApiSecurity } from '../lib/apiSecurity.js';
 import { applyRateLimit } from '../lib/rateLimit.js';
 import { getTmdbApiKey, getOmdbApiKey } from '../lib/serverKeys.js';
 import { resolveTmdbTrailerSources } from '../lib/trailer.js';
+import { fetchUpstreamWithCache } from '../lib/upstreamProxy.js';
 
-const TRAILER_TTL_MS = 300_000;
+const TRAILER_FOUND_TTL_MS = 60 * 60 * 1000;
+const TRAILER_NULL_TTL_MS = 300_000;
 const FOUND_CACHE_CONTROL = 'public, s-maxage=86400, stale-while-revalidate=86400';
 const NULL_CACHE_CONTROL = 'public, s-maxage=300';
 const YT_ID_RE = /^[a-zA-Z0-9_-]{11}$/;
@@ -21,10 +23,16 @@ export function _resetTrailerCacheForTests() {
 async function resolveImdbMetadata(imdbId, omdbKey) {
   if (!imdbId || !omdbKey) return null;
   try {
-    const url = `https://www.omdbapi.com/?i=${encodeURIComponent(imdbId)}&apikey=${encodeURIComponent(omdbKey)}`;
-    const res = await fetch(url, { signal: AbortSignal.timeout(2500), headers: { Accept: 'application/json' } });
-    if (!res?.ok || typeof res.json !== 'function') return null;
-    const data = await res.json();
+    const canonical = new URLSearchParams({ i: imdbId });
+    const outcome = await fetchUpstreamWithCache({
+      kind: 'omdb',
+      path: '',
+      queryParams: canonical,
+      timeoutMs: 2500,
+      buildUpstreamUrl: () =>
+        `https://www.omdbapi.com/?i=${encodeURIComponent(imdbId)}&apikey=${encodeURIComponent(omdbKey)}`
+    });
+    const data = outcome.status === 200 ? outcome.payload : null;
     if (data && data.Response !== 'False' && data.Title) {
       return {
         title: String(data.Title).trim(),
@@ -94,6 +102,7 @@ async function resolveDailymotionTrailerId(title, year) {
     const res = await fetch(
       `https://api.dailymotion.com/videos?search=${encodeURIComponent(query)}&fields=id,title,duration&limit=10`,
       {
+        redirect: 'error',
         signal: AbortSignal.timeout(4000),
         headers: { Accept: 'application/json' }
       }
@@ -148,6 +157,7 @@ async function resolveDailymotionTrailerId(title, year) {
 }
 
 export default async function handler(req, res) {
+  const startedAt = Date.now();
   if (!applyApiSecurity(req, res)) return;
   if (req.method && req.method !== 'GET') {
     res.setHeader('Cache-Control', 'no-store');
@@ -195,7 +205,11 @@ export default async function handler(req, res) {
   const cacheKey = includeFallback ? `fb:${baseKey}` : baseKey;
   const cached = trailerCache.get(cacheKey);
   if (cached && Date.now() < cached.expiresAt) {
+    trailerCache.delete(cacheKey);
+    trailerCache.set(cacheKey, cached);
     const hasHit = Boolean(cached.videoId || cached.vimeoId || cached.dailymotionId);
+    res.setHeader('X-Cache', 'HIT');
+    res.setHeader('Server-Timing', `total;dur=${Date.now() - startedAt}`);
     res.setHeader('Cache-Control', hasHit ? FOUND_CACHE_CONTROL : NULL_CACHE_CONTROL);
     return res.status(200).json(
       includeFallback
@@ -207,17 +221,22 @@ export default async function handler(req, res) {
   let run = inFlight.get(cacheKey);
   if (!run) {
     run = (async () => {
+      // Run TMDB and Dailymotion fallback concurrently when title is already known
+      const dmEarlyPromise = includeFallback && title
+        ? resolveDailymotionTrailerId(title, year).catch(() => null)
+        : null;
+
       const tmdbSources = tmdbKey
         ? await resolveTmdbTrailerSources({ title, year, tmdbId: rawTmdbId, imdbId: rawImdbId, tmdbKey }).catch(() => ({ videoId: null, vimeoId: null }))
         : { videoId: null, vimeoId: null };
 
       let videoId = tmdbSources.videoId;
       const vimeoId = tmdbSources.vimeoId && VIMEO_ID_RE.test(tmdbSources.vimeoId) ? tmdbSources.vimeoId : null;
-      let dailymotionId = null;
+      let dailymotionId = dmEarlyPromise ? await dmEarlyPromise : null;
 
       let resolvedTitle = title;
       let resolvedYear = year;
-      if ((!resolvedTitle || (includeFallback && !vimeoId)) && rawImdbId && omdbKey && !resolvedTitle) {
+      if (!resolvedTitle && rawImdbId && omdbKey && (includeFallback || (!videoId && process.env.ENABLE_YOUTUBE_SCRAPE === '1'))) {
         const imdbMeta = await resolveImdbMetadata(rawImdbId, omdbKey);
         if (imdbMeta) {
           resolvedTitle = imdbMeta.title || resolvedTitle;
@@ -226,24 +245,19 @@ export default async function handler(req, res) {
       }
 
       // Optional YouTube HTML scrape fallback is disabled by default unless ENABLE_YOUTUBE_SCRAPE=1
-      if (!videoId && process.env.ENABLE_YOUTUBE_SCRAPE === '1') {
-        if (!resolvedTitle && rawImdbId) {
-          const imdbMeta = await resolveImdbMetadata(rawImdbId, omdbKey);
-          resolvedTitle = imdbMeta?.title || resolvedTitle;
-          resolvedYear = imdbMeta?.year || resolvedYear;
-        }
-        if (resolvedTitle) {
-          videoId = await resolveYouTubeTrailerId(resolvedTitle, resolvedYear);
-        }
+      if (!videoId && process.env.ENABLE_YOUTUBE_SCRAPE === '1' && resolvedTitle) {
+        videoId = await resolveYouTubeTrailerId(resolvedTitle, resolvedYear);
       }
 
-      if (includeFallback && resolvedTitle) {
+      if (includeFallback && !dailymotionId && !dmEarlyPromise && resolvedTitle) {
         dailymotionId = await resolveDailymotionTrailerId(resolvedTitle, resolvedYear);
       }
 
       const cleanId = videoId && YT_ID_RE.test(videoId) ? videoId : null;
       const cleanDm = dailymotionId && DM_ID_RE.test(dailymotionId) ? dailymotionId : null;
-      const payload = { videoId: cleanId, vimeoId, dailymotionId: cleanDm, expiresAt: Date.now() + TRAILER_TTL_MS };
+      const hasAny = Boolean(cleanId || vimeoId || cleanDm);
+      const ttlMs = hasAny ? TRAILER_FOUND_TTL_MS : TRAILER_NULL_TTL_MS;
+      const payload = { videoId: cleanId, vimeoId, dailymotionId: cleanDm, expiresAt: Date.now() + ttlMs };
       if (trailerCache.size >= 500) { trailerCache.delete(trailerCache.keys().next().value); }
       trailerCache.set(cacheKey, payload);
       return payload;
@@ -256,6 +270,8 @@ export default async function handler(req, res) {
   try {
     const result = await run;
     const hasHit = Boolean(result.videoId || result.vimeoId || result.dailymotionId);
+    res.setHeader('X-Cache', 'MISS');
+    res.setHeader('Server-Timing', `total;dur=${Date.now() - startedAt}`);
     res.setHeader('Cache-Control', hasHit ? FOUND_CACHE_CONTROL : NULL_CACHE_CONTROL);
     if (rawImdbId && typeof res?.setHeader === 'function') {
       res.setHeader('X-IMDb-Trailer-Url', 'https://www.imdb.com/title/' + encodeURIComponent(rawImdbId) + '/videogallery/');

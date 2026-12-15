@@ -12,6 +12,7 @@ export function _resetOmdbCacheForTests() {
 }
 
 export default async function handler(req, res) {
+  const startedAt = Date.now();
   if (!applyApiSecurity(req, res)) return;
   if (req.method && req.method !== 'GET') {
     res.setHeader('Cache-Control', 'no-store');
@@ -87,6 +88,10 @@ export default async function handler(req, res) {
     }
   });
 
+  if (typeof res?.setHeader === 'function') {
+    res.setHeader('X-Cache', outcome.stale ? 'STALE' : outcome.cacheHit ? 'HIT' : 'MISS');
+    res.setHeader('Server-Timing', `total;dur=${Date.now() - startedAt}`);
+  }
   if (outcome.status === 200) {
     res.setHeader('Cache-Control', OMDB_CACHE_CONTROL);
   } else if (outcome.status === 404) {
