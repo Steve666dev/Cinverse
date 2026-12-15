@@ -427,7 +427,7 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
   }, [flashSeq]);
 
   // 2.35x transparent overscan canvas guarantees zero clipping during tripod strides & 3D turns
-  const overscanPx = Math.round(size * 2.35);
+  const overscanPx = Math.round(size * 2.45);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -482,10 +482,10 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
 
       // True 3D perspective camera framing the entire vintage camera + tall tripod cleanly
       const camera = new THREE.PerspectiveCamera(28, 1, 0.1, 30);
-      camera.position.set(0, 0.12, 8.6);
+      camera.position.set(0, 0.08, 9.5);
       camera.lookAt(0, 0.0, 0);
 
-      const H = 2.68;
+      const H = 2.42;
       const W = H * assets.aspect;
       const toX = (u: number) => (u - 0.5) * W;
       const toY = (v: number) => (0.5 - v) * H;
@@ -612,11 +612,11 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
         side: THREE.DoubleSide,
         depthWrite: false,
       });
-      const beamGeo = new THREE.CylinderGeometry(0.11, 0.58, 1.85, 24, 1, true);
-      beamGeo.translate(0, -0.925, 0);
+      const beamGeo = new THREE.CylinderGeometry(0.09, 0.34, 1.05, 24, 1, true);
+      beamGeo.translate(0, -0.525, 0);
       const beamMesh = new THREE.Mesh(beamGeo, beamMat);
-      beamMesh.rotation.z = Math.PI / 2;
-      beamMesh.position.set(toX(0.84) - toX(0.505), toY(0.262) - toY(0.495), 0.04);
+      beamMesh.rotation.z = Math.PI / 2 - 0.04;
+      beamMesh.position.set(toX(0.83) - toX(0.505), toY(0.266) - toY(0.495), 0.04);
       beamMesh.visible = false;
       headPivot.add(beamMesh);
 
@@ -858,7 +858,7 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
             ? 0.68 + gateFlicker
             : p.isHovered
             ? 0.4 + extraFlash * 0.35
-            : 0.16 + extraFlash * 0.44;
+            : 0.06 + extraFlash * 0.42;
 
         beamMat.opacity += (targetBeam - beamMat.opacity) * Math.min(1, dt * 12);
         beamMesh.visible = beamMat.opacity > 0.015;
