@@ -4,7 +4,7 @@ import { useGSAP } from '@gsap/react';
 import { getDeviceToday } from '../utils/deviceDate';
 import './IntroLoader.css';
 import { safeLocalStorage } from '../utils/safeStorage';
-import { currentCanvasDpr, toThumbnailUrl } from '../utils/canvasSetup';
+import { toThumbnailUrl } from '../utils/canvasSetup';
 
 interface IntroLoaderProps {
   loadProgress?: string;
@@ -23,6 +23,7 @@ interface Particle {
   scale: number;
   prevScale: number;
   rotate: number;
+  fade: number;
   sprite: HTMLCanvasElement | HTMLImageElement | null;
   spriteKey: string;
   aspect: number;
@@ -35,6 +36,8 @@ const LEGACY_POSTER_KEY = 'cineverse_intro_posters_v1';
 const TMDB_PATH_PARAM = 'path';
 const WORLD_LANGS = ['hi', 'ta', 'te', 'kn', 'ml', 'ko', 'ja', 'fr', 'es'];
 const SORT_MODES = ['popularity.desc', 'vote_count.desc', 'revenue.desc'];
+const MAX_CONCURRENT_IMG_LOADS = 6;
+const MAX_BAKES_PER_FRAME = 2;
 
 function randomUnit(): number {
   if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
@@ -60,10 +63,6 @@ function shuffleArray<T>(items: T[]): T[] {
   return arr;
 }
 
-/**
- * Normalizes any TMDB, proxied, or local poster URL to a canonical movie-poster identity
- * so two sizes or proxy wrappers of the same movie can never slip in as duplicates.
- */
 function getPosterKey(rawUrl: string): string {
   const trimmed = rawUrl.trim();
   if (!trimmed) return '';
@@ -98,62 +97,31 @@ function dedupeUrls(urls: string[]): string[] {
 }
 
 function buildRandomTmdbDiscoverQueries(): string[] {
-  const usedPages = new Set<number>();
-  const pickPage = (min: number, max: number) => {
-    for (let tries = 0; tries < 10; tries++) {
-      const p = randomInt(min, max);
-      if (!usedPages.has(p)) {
-        usedPages.add(p);
-        return p;
-      }
-    }
-    return randomInt(min, max);
-  };
-
+  const pageA = randomInt(1, 18);
+  const pageB = ((pageA + randomInt(2, 9)) % 18) + 1;
   const sortA = SORT_MODES[randomInt(0, SORT_MODES.length - 1)];
-  const sortB = SORT_MODES[randomInt(0, SORT_MODES.length - 1)];
   const langA = WORLD_LANGS[randomInt(0, WORLD_LANGS.length - 1)];
-  const recentYear = Math.max(2018, new Date().getFullYear() - randomInt(2, 6));
 
   const q1 = new URLSearchParams({
     [TMDB_PATH_PARAM]: 'discover/movie',
     sort_by: sortA,
     include_adult: 'false',
     'vote_count.gte': '220',
-    page: String(pickPage(1, 18)),
+    page: String(pageA),
   });
 
   const q2 = new URLSearchParams({
-    [TMDB_PATH_PARAM]: 'discover/movie',
-    sort_by: sortB,
-    include_adult: 'false',
-    'vote_count.gte': '140',
-    'primary_release_date.gte': `${recentYear}-01-01`,
-    page: String(pickPage(1, 14)),
-  });
-
-  const q3 = new URLSearchParams({
     [TMDB_PATH_PARAM]: 'discover/movie',
     sort_by: 'popularity.desc',
     include_adult: 'false',
     with_original_language: langA,
     'vote_count.gte': '35',
-    page: String(pickPage(1, 8)),
-  });
-
-  const q4 = new URLSearchParams({
-    [TMDB_PATH_PARAM]: 'discover/movie',
-    sort_by: 'vote_average.desc',
-    include_adult: 'false',
-    'vote_count.gte': '600',
-    page: String(pickPage(1, 15)),
+    page: String(Math.min(8, pageB)),
   });
 
   return [
     `/api/tmdb?${q1.toString()}`,
     `/api/tmdb?${q2.toString()}`,
-    `/api/tmdb?${q3.toString()}`,
-    `/api/tmdb?${q4.toString()}`,
   ];
 }
 
@@ -198,16 +166,16 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
     let dpr = 1;
     let cw = window.innerWidth;
     let ch = window.innerHeight;
-    let radius = Math.hypot(cw * 0.5, ch * 0.5) * 1.15;
+    let radius = Math.hypot(cw * 0.5, ch * 0.5) * 1.24;
 
     const coarsePointer = !!window.matchMedia?.('(pointer: coarse)').matches;
     const configureCanvas = () => {
       const cssW = Math.max(1, window.innerWidth);
       const cssH = Math.max(1, window.innerHeight);
-      const baseDpr = coarsePointer ? 1 : currentCanvasDpr();
-      const maxEdge = 1280;
-      const cappedDpr = Math.max(0.35, Math.min(baseDpr, maxEdge / Math.max(cssW, cssH, 1)));
-      dpr = cappedDpr;
+      // Cap backing buffer tightly for consistent 60fps fill-rate on all displays
+      const targetDpr = coarsePointer ? 1 : Math.min(1.25, window.devicePixelRatio || 1);
+      const maxEdge = 1024;
+      dpr = Math.max(0.5, Math.min(targetDpr, maxEdge / Math.max(cssW, cssH, 1)));
       c.width = Math.max(1, Math.round(cssW * dpr));
       c.height = Math.max(1, Math.round(cssH * dpr));
       c.style.width = `${cssW}px`;
@@ -215,18 +183,18 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       cw = cssW;
       ch = cssH;
-      radius = Math.hypot(cw * 0.5, ch * 0.5) * 1.15;
+      radius = Math.hypot(cw * 0.5, ch * 0.5) * 1.24;
       ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'medium';
+      ctx.imageSmoothingQuality = 'low';
     };
     configureCanvas();
 
     const prefersReduced = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const isSmallDevice = Math.min(cw, ch) < 768;
-    // Sized so every single active card in a loop owns a strictly unique movie with plenty of spare deck for cycling
-    const particleCount = prefersReduced ? 0 : (isSmallDevice ? 36 : 52);
-    const maxDeckSize = isSmallDevice ? 78 : 112;
-    const loopDuration = 5;
+    // Lean card count + spare deck: silky 60fps and 100% unique movies in every loop
+    const particleCount = prefersReduced ? 0 : (isSmallDevice ? 24 : 36);
+    const maxDeckSize = isSmallDevice ? 38 : 56;
+    const loopDuration = 5.2;
 
     const particles: Particle[] = Array.from({ length: particleCount }, () => ({
       x: 0,
@@ -234,12 +202,12 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
       scale: 0,
       prevScale: 0,
       rotate: 0,
+      fade: 0,
       sprite: null,
       spriteKey: '',
       aspect: 1.5,
     }));
     const indices = Array.from({ length: particleCount }, (_, i) => i);
-    // Shuffled fill order so incoming unique posters distribute evenly around the vortex instead of clumping
     const unassignedSlots = shuffleArray(indices);
     let tl: gsap.core.Timeline | null = null;
     let isActive = true;
@@ -249,7 +217,11 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
     const activeKeys = new Set<string>();
     const enqueuedKeys = new Set<string>();
     const shownThisRefresh = new Set<string>();
+    const urlQueue: Array<{ url: string; key: string }> = [];
+    const pendingBakeQueue: Array<{ img: HTMLImageElement; key: string }> = [];
+    let inFlight = 0;
     let poolCursor = 0;
+    let fetchTimer: ReturnType<typeof setTimeout> | null = null;
 
     const recordRecentHistory = () => {
       if (shownThisRefresh.size === 0) return;
@@ -279,6 +251,7 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
           p.sprite = entry.sprite;
           p.spriteKey = entry.key;
           p.aspect = entry.aspect;
+          p.fade = 0;
           activeKeys.add(entry.key);
           shownThisRefresh.add(entry.key);
           return;
@@ -294,15 +267,16 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
       p.sprite = next.sprite;
       p.spriteKey = next.key;
       p.aspect = next.aspect;
+      p.fade = 1;
       activeKeys.add(next.key);
       shownThisRefresh.add(next.key);
     };
 
     const createPosterSprite = (img: HTMLImageElement, key: string): SpriteEntry => {
-      const natW = img.naturalWidth || 200;
-      const natH = img.naturalHeight || 300;
+      const natW = img.naturalWidth || 185;
+      const natH = img.naturalHeight || 278;
       const aspect = Math.max(1.3, Math.min(1.65, natH / natW));
-      const targetW = Math.round(Math.min(220, Math.max(110, Math.min(cw, ch) * 0.26) * dpr));
+      const targetW = Math.round(Math.min(168, Math.max(96, Math.min(cw, ch) * 0.22) * dpr));
       const targetH = Math.round(targetW * aspect);
       try {
         const off = document.createElement('canvas');
@@ -311,19 +285,42 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
         const offCtx = off.getContext('2d');
         if (offCtx) {
           offCtx.imageSmoothingEnabled = true;
-          offCtx.imageSmoothingQuality = 'high';
+          offCtx.imageSmoothingQuality = 'medium';
           offCtx.drawImage(img, 0, 0, targetW, targetH);
           return { key, sprite: off as HTMLCanvasElement, aspect };
         }
       } catch {
-        // Fallback to raw image element if offscreen canvas is unavailable
+        // Fallback to raw image element
       }
       return { key, sprite: img as HTMLImageElement, aspect };
     };
 
     const toIntroPosterUrl = (raw: string) => toThumbnailUrl(raw, 185);
 
+    const pumpImageQueue = () => {
+      if (!isActive || isFadingOutRef.current) return;
+      while (inFlight < MAX_CONCURRENT_IMG_LOADS && urlQueue.length > 0) {
+        const next = urlQueue.shift()!;
+        inFlight++;
+        const img = new Image();
+        img.decoding = 'async';
+        const done = () => {
+          inFlight = Math.max(0, inFlight - 1);
+          pumpImageQueue();
+        };
+        img.onload = () => {
+          if (isActive && !isFadingOutRef.current && img.naturalWidth > 0) {
+            pendingBakeQueue.push({ img, key: next.key });
+          }
+          done();
+        };
+        img.onerror = done;
+        img.src = next.url;
+      }
+    };
+
     const enqueuePosterUrls = (urls: string[]) => {
+      if (!isActive || isFadingOutRef.current) return;
       for (const rawUrl of urls) {
         if (enqueuedKeys.size >= maxDeckSize) break;
         const key = getPosterKey(rawUrl);
@@ -331,23 +328,25 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
         const u = toIntroPosterUrl(rawUrl);
         if (!u) continue;
         enqueuedKeys.add(key);
-
-        const img = new Image();
-        img.decoding = 'async';
-        img.onload = () => {
-          if (!isActive || img.naturalWidth === 0) return;
-          const entry = createPosterSprite(img, key);
-          spritePool.push(entry);
-          assignUniqueSpriteToOpenSlot(entry);
-        };
-        img.src = u;
+        urlQueue.push({ url: u, key });
       }
+      pumpImageQueue();
     };
 
     function draw() {
       if (!ctx || !isActive || document.hidden || isFadingOutRef.current) return;
 
-      // Detect exact loop-wrap at the outer rim (scale jumps from ~0 back to 1.08) and deal a fresh unseen movie
+      // Spread sprite baking across frames (max 2/frame) so decoding never stalls GSAP
+      let bakedThisFrame = 0;
+      while (pendingBakeQueue.length > 0 && bakedThisFrame < MAX_BAKES_PER_FRAME) {
+        const item = pendingBakeQueue.shift()!;
+        const entry = createPosterSprite(item.img, item.key);
+        spritePool.push(entry);
+        assignUniqueSpriteToOpenSlot(entry);
+        bakedThisFrame++;
+      }
+
+      // Swap each card to a fresh unseen movie strictly at the off-screen outer rim wrap
       if (hasSeededPrevScale) {
         for (let i = 0; i < particleCount; i++) {
           const p = particles[i];
@@ -368,13 +367,17 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
 
       const halfW = cw * 0.5;
       const halfH = ch * 0.5;
-      const baseWidth = Math.max(118, Math.min(230, Math.min(cw, ch) * 0.27));
+      const baseWidth = Math.max(122, Math.min(235, Math.min(cw, ch) * 0.27));
 
       indices.sort((a, b) => particles[a].scale - particles[b].scale);
 
       for (let k = 0; k < particleCount; k++) {
         const p = particles[indices[k]];
-        if (p.scale <= 0.02) continue;
+        if (p.scale <= 0.025 || !p.sprite) continue;
+
+        if (p.fade < 1) {
+          p.fade = Math.min(1, p.fade + 0.085);
+        }
 
         const w = baseWidth * p.scale;
         const h = w * p.aspect;
@@ -388,20 +391,11 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
           continue;
         }
 
-        const alpha = p.scale < 0.14 ? Math.max(0, (p.scale - 0.02) / 0.12) : 1;
-        ctx.globalAlpha = alpha;
+        const scaleAlpha = p.scale < 0.14 ? Math.max(0, (p.scale - 0.025) / 0.115) : 1;
+        ctx.globalAlpha = scaleAlpha * p.fade;
         ctx.setTransform(dpr, 0, 0, dpr, halfW * dpr, halfH * dpr);
         ctx.rotate(p.rotate);
-
-        if (p.sprite) {
-          ctx.drawImage(p.sprite, p.x - w * 0.5, p.y - h * 0.5, w, h);
-        } else {
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.035)';
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.08)';
-          ctx.lineWidth = 1;
-          ctx.fillRect(p.x - w * 0.5, p.y - h * 0.5, w, h);
-          ctx.strokeRect(p.x - w * 0.5, p.y - h * 0.5, w, h);
-        }
+        ctx.drawImage(p.sprite, p.x - w * 0.5, p.y - h * 0.5, w, h);
       }
       ctx.globalAlpha = 1;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -409,7 +403,6 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
 
     function startAnimation() {
       const staggerEach = -(loopDuration / particleCount);
-      // Random angular offset every refresh so the spiral pattern itself starts fresh too
       const angleOffset = randomUnit() * Math.PI * 2;
       tl = gsap.timeline({ onUpdate: draw })
         .fromTo(
@@ -443,7 +436,6 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
     function init() {
       if (particleCount > 0) startAnimation();
 
-      // 1. Read previously shown poster keys so THIS refresh starts with unseen movies first
       const recentRaw = safeLocalStorage.getJson<unknown[]>(POSTER_RECENT_KEY, []);
       const recentSet = new Set<string>(
         Array.isArray(recentRaw) ? recentRaw.filter((k): k is string => typeof k === 'string' && k.length > 0) : []
@@ -456,15 +448,14 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
         ...(Array.isArray(legacyRaw) ? legacyRaw.filter((u): u is string => typeof u === 'string') : []),
       ]);
 
+      const unseenCached = shuffleArray(combinedCached.filter((u) => !recentSet.has(getPosterKey(u))));
+      const seenCached = shuffleArray(combinedCached.filter((u) => recentSet.has(getPosterKey(u))));
       if (combinedCached.length > 0) {
-        const unseenCached = shuffleArray(combinedCached.filter((u) => !recentSet.has(getPosterKey(u))));
-        const seenCached = shuffleArray(combinedCached.filter((u) => recentSet.has(getPosterKey(u))));
-        // Prioritize unseen movies immediately; only use older seen movies if bank is still small
         enqueuePosterUrls(unseenCached.length >= particleCount ? unseenCached : [...unseenCached, ...seenCached]);
       }
 
-      // 2. Fetch fresh randomized TMDB discover pages + live /api/movies on EVERY refresh
       const loadFreshPosters = async () => {
+        if (!isActive || isFadingOutRef.current) return;
         try {
           const discoverUrls = buildRandomTmdbDiscoverQueries();
           const requests = [
@@ -493,7 +484,7 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
           ];
 
           const batches = await Promise.all(requests);
-          if (!isActive) return;
+          if (!isActive || isFadingOutRef.current) return;
 
           const liveUnique = shuffleArray(dedupeUrls(batches.flat()));
           if (liveUnique.length > 0) {
@@ -501,8 +492,7 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
             const seenLive = liveUnique.filter((u) => recentSet.has(getPosterKey(u)));
             enqueuePosterUrls([...unseenLive, ...seenLive]);
 
-            // Expand & rotate persistent bank (up to 240 unique posters) for instant unseen refreshes next time
-            const mergedBank = dedupeUrls([...liveUnique, ...shuffleArray(combinedCached)]).slice(0, 240);
+            const mergedBank = dedupeUrls([...liveUnique, ...shuffleArray(combinedCached)]).slice(0, 220);
             safeLocalStorage.setJson(POSTER_BANK_KEY, mergedBank);
           }
         } catch (err) {
@@ -510,7 +500,12 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
         }
       };
 
-      loadFreshPosters();
+      // If we already have enough cached unseen posters, yield briefly so the main page API gets first bandwidth
+      if (unseenCached.length >= particleCount) {
+        fetchTimer = setTimeout(loadFreshPosters, 260);
+      } else {
+        loadFreshPosters();
+      }
     }
 
     let resizeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -531,6 +526,7 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
     return () => {
       recordRecentHistory();
       isActive = false;
+      if (fetchTimer) clearTimeout(fetchTimer);
       if (resizeTimer) clearTimeout(resizeTimer);
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('orientationchange', handleResize);

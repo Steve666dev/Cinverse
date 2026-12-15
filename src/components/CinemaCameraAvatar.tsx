@@ -102,7 +102,7 @@ function createGlowTexture(): THREE.CanvasTexture {
  * dark-background defringing, crops tightly, and extracts articulated layers & circling reels.
  */
 function processCameraArtwork(img: HTMLImageElement): ProcessedCameraAssets {
-  const maxDim = 960;
+  const maxDim = 360;
   const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
   const srcW = Math.max(1, Math.round((img.naturalWidth || 512) * scale));
   const srcH = Math.max(1, Math.round((img.naturalHeight || 512) * scale));
@@ -263,36 +263,7 @@ function processCameraArtwork(img: HTMLImageElement): ProcessedCameraAssets {
   tCtx.drawImage(work, minX, minY, bboxW, bboxH, 0, 0, bboxW, bboxH);
   const tightData = tCtx.getImageData(0, 0, bboxW, bboxH);
 
-  // Helper to build a masked layer of the tight artwork
-  const buildLayer = (keepPixel: (u: number, v: number) => boolean): THREE.CanvasTexture => {
-    const c = document.createElement('canvas');
-    c.width = bboxW;
-    c.height = bboxH;
-    const ctx = c.getContext('2d');
-    if (ctx) {
-      const out = ctx.createImageData(bboxW, bboxH);
-      const src = tightData.data;
-      const dst = out.data;
-      for (let y = 0; y < bboxH; y++) {
-        const v = y / bboxH;
-        for (let x = 0; x < bboxW; x++) {
-          const u = x / bboxW;
-          const o = (y * bboxW + x) * 4;
-          if (src[o + 3] > 0 && keepPixel(u, v)) {
-            dst[o] = src[o];
-            dst[o + 1] = src[o + 1];
-            dst[o + 2] = src[o + 2];
-            dst[o + 3] = src[o + 3];
-          }
-        }
-      }
-      ctx.putImageData(out, 0, 0);
-    }
-    return makeCanvasTexture(c);
-  };
-
-  // Helper to extract a perspective-elliptical reel into a square circular spinning disc
-  // with crisp brass accent sheen so continuous circling is unmistakable even at header size
+  // Extract spinning reel discs directly from the exact artwork
   const extractSpinningDisc = (
     uCenter: number,
     vCenter: number,
@@ -301,7 +272,7 @@ function processCameraArtwork(img: HTMLImageElement): ProcessedCameraAssets {
     rimNotches: number,
     emphasizeMotion: boolean
   ): THREE.CanvasTexture => {
-    const dim = 256;
+    const dim = 128;
     const c = document.createElement('canvas');
     c.width = dim;
     c.height = dim;
@@ -317,10 +288,8 @@ function processCameraArtwork(img: HTMLImageElement): ProcessedCameraAssets {
       ctx.arc(dim / 2, dim / 2, dim * 0.485, 0, Math.PI * 2);
       ctx.clip();
 
-      // Desquash the elliptical region from the exact artwork into a true circle
       ctx.drawImage(tight, cx - rx, cy - ry, rx * 2, ry * 2, 0, 0, dim, dim);
 
-      // Subtle machined radial glint & brass bolt markers to make circling silky and legible
       if (emphasizeMotion) {
         const sheen = ctx.createConicGradient(0, dim / 2, dim / 2);
         sheen.addColorStop(0, 'rgba(255, 224, 158, 0.22)');
@@ -337,13 +306,12 @@ function processCameraArtwork(img: HTMLImageElement): ProcessedCameraAssets {
           const by = dim / 2 + Math.sin(ang) * (dim * 0.34);
           ctx.fillStyle = 'rgba(232, 190, 112, 0.55)';
           ctx.beginPath();
-          ctx.arc(bx, by, 5.2, 0, Math.PI * 2);
+          ctx.arc(bx, by, 2.8, 0, Math.PI * 2);
           ctx.fill();
         }
       }
       ctx.restore();
 
-      // Feather outer 6% rim smoothly into the static brass drum bezel
       ctx.globalCompositeOperation = 'destination-in';
       const mask = ctx.createRadialGradient(dim / 2, dim / 2, dim * 0.42, dim / 2, dim / 2, dim * 0.495);
       mask.addColorStop(0, 'rgba(255,255,255,1)');
@@ -355,27 +323,87 @@ function processCameraArtwork(img: HTMLImageElement): ProcessedCameraAssets {
     return makeCanvasTexture(c);
   };
 
-  // Extract static diagonal drive-belt strap over the rear reel so the rear drum spins cleanly behind it
-  const rearBeltTex = buildLayer((u, v) => {
-    const x1 = 0.238;
-    const y1 = 0.123;
-    const x2 = 0.312;
-    const y2 = 0.192;
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    const len2 = dx * dx + dy * dy;
-    const t = Math.max(0, Math.min(1, ((u - x1) * dx + (v - y1) * dy) / len2));
-    const px = x1 + t * dx;
-    const py = y1 + t * dy;
-    const dist = Math.hypot((u - px) * 0.56, v - py);
-    return dist < 0.025;
-  });
+  // Single fused pass builds upperBody, 3 tripod legs, and rear drive belt (5x faster than separate scans)
+  const makeBlankLayer = () => {
+    const c = document.createElement('canvas');
+    c.width = bboxW;
+    c.height = bboxH;
+    const ctx = c.getContext('2d')!;
+    const out = ctx.createImageData(bboxW, bboxH);
+    return { c, ctx, out, dst: out.data };
+  };
 
-  // Slice the full artwork cleanly into Upper Camera + 3 Articulated Tripod Legs
-  const upperBodyTex = buildLayer((_u, v) => v <= 0.514);
-  const leftLegTex = buildLayer((u, v) => v >= 0.498 && u < splitLeftCenterU(v));
-  const centerLegTex = buildLayer((u, v) => v >= 0.498 && u >= splitLeftCenterU(v) && u <= splitCenterRightU(v));
-  const rightLegTex = buildLayer((u, v) => v >= 0.498 && u > splitCenterRightU(v));
+  const upperL = makeBlankLayer();
+  const leftL = makeBlankLayer();
+  const centerL = makeBlankLayer();
+  const rightL = makeBlankLayer();
+  const beltL = makeBlankLayer();
+
+  const src = tightData.data;
+  const bx1 = 0.238;
+  const by1 = 0.123;
+  const bdx = 0.312 - bx1;
+  const bdy = 0.192 - by1;
+  const blen2 = bdx * bdx + bdy * bdy;
+
+  for (let y = 0; y < bboxH; y++) {
+    const v = y / bboxH;
+    const leftSplit = splitLeftCenterU(v);
+    const rightSplit = splitCenterRightU(v);
+    const inUpper = v <= 0.514;
+    const inLegs = v >= 0.498;
+    const inBeltY = v >= 0.08 && v <= 0.23;
+
+    for (let x = 0; x < bboxW; x++) {
+      const o = (y * bboxW + x) * 4;
+      const a = src[o + 3];
+      if (a === 0) continue;
+
+      const u = x / bboxW;
+      const r = src[o];
+      const g = src[o + 1];
+      const b = src[o + 2];
+
+      if (inUpper) {
+        upperL.dst[o] = r;
+        upperL.dst[o + 1] = g;
+        upperL.dst[o + 2] = b;
+        upperL.dst[o + 3] = a;
+      }
+
+      if (inLegs) {
+        const target = u < leftSplit ? leftL.dst : u <= rightSplit ? centerL.dst : rightL.dst;
+        target[o] = r;
+        target[o + 1] = g;
+        target[o + 2] = b;
+        target[o + 3] = a;
+      }
+
+      if (inBeltY && u >= 0.19 && u <= 0.36) {
+        const bt = Math.max(0, Math.min(1, ((u - bx1) * bdx + (v - by1) * bdy) / blen2));
+        const px = bx1 + bt * bdx;
+        const py = by1 + bt * bdy;
+        if (Math.hypot((u - px) * 0.56, v - py) < 0.025) {
+          beltL.dst[o] = r;
+          beltL.dst[o + 1] = g;
+          beltL.dst[o + 2] = b;
+          beltL.dst[o + 3] = a;
+        }
+      }
+    }
+  }
+
+  upperL.ctx.putImageData(upperL.out, 0, 0);
+  leftL.ctx.putImageData(leftL.out, 0, 0);
+  centerL.ctx.putImageData(centerL.out, 0, 0);
+  rightL.ctx.putImageData(rightL.out, 0, 0);
+  beltL.ctx.putImageData(beltL.out, 0, 0);
+
+  const upperBodyTex = makeCanvasTexture(upperL.c);
+  const leftLegTex = makeCanvasTexture(leftL.c);
+  const centerLegTex = makeCanvasTexture(centerL.c);
+  const rightLegTex = makeCanvasTexture(rightL.c);
+  const rearBeltTex = makeCanvasTexture(beltL.c);
 
   // Extract spinning reel discs directly from the exact artwork
   const frontReelTex = extractSpinningDisc(0.504, 0.1, 0.118, 0.083, 4, true);
@@ -443,7 +471,9 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
 
     const img = new Image();
     img.decoding = 'async';
-    img.src = '/vintage-camera.png';
+    const startLoadTimer = setTimeout(() => {
+      if (!cancelled) img.src = '/vintage-camera.png';
+    }, propsRef.current.phase === 'waiting' ? 450 : 0);
 
     img.onerror = () => {
       if (!cancelled) queueMicrotask(() => setFallbackMode(true));
@@ -536,23 +566,23 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
       // ── 1. ARTICULATED 3D TRIPOD LEGS (each pivots around its exact brass crown joint!) ──
       const leftLegPivot = new THREE.Group();
       leftLegPivot.position.set(toX(0.365), toY(0.505), -0.025);
-      leftLegPivot.add(buildExtrudedCard(assets.leftLegTex, 0.065, 4, 0.365, 0.505));
+      leftLegPivot.add(buildExtrudedCard(assets.leftLegTex, 0.065, 2, 0.365, 0.505));
       root.add(leftLegPivot);
 
       const centerLegPivot = new THREE.Group();
       centerLegPivot.position.set(toX(0.505), toY(0.505), 0.03);
-      centerLegPivot.add(buildExtrudedCard(assets.centerLegTex, 0.075, 4, 0.505, 0.505));
+      centerLegPivot.add(buildExtrudedCard(assets.centerLegTex, 0.075, 2, 0.505, 0.505));
       root.add(centerLegPivot);
 
       const rightLegPivot = new THREE.Group();
       rightLegPivot.position.set(toX(0.605), toY(0.505), -0.025);
-      rightLegPivot.add(buildExtrudedCard(assets.rightLegTex, 0.065, 4, 0.605, 0.505));
+      rightLegPivot.add(buildExtrudedCard(assets.rightLegTex, 0.065, 2, 0.605, 0.505));
       root.add(rightLegPivot);
 
       // ── 2. UPPER CAMERA HEAD & MAGAZINES (pivots around tripod yoke collar for 3D tilt/pan) ──
       const headPivot = new THREE.Group();
       headPivot.position.set(toX(0.505), toY(0.495), 0.01);
-      headPivot.add(buildExtrudedCard(assets.upperBodyTex, 0.11, 6, 0.505, 0.495));
+      headPivot.add(buildExtrudedCard(assets.upperBodyTex, 0.11, 3, 0.505, 0.495));
       root.add(headPivot);
 
       // Helper to mount a continuously circling perspective-matched reel disc onto headPivot
@@ -697,7 +727,7 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
       const animate = (now: number) => {
         if (cancelled || !renderer || !scene) return;
         rafId = requestAnimationFrame(animate);
-        if (document.hidden || !isIntersecting) {
+        if (document.hidden || !isIntersecting || propsRef.current.phase === 'waiting') {
           lastNow = now;
           return;
         }
@@ -874,6 +904,7 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
 
     return () => {
       cancelled = true;
+      clearTimeout(startLoadTimer);
       cancelAnimationFrame(rafId);
       io?.disconnect();
       cleanupListeners?.();
