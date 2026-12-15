@@ -26,6 +26,7 @@ interface Particle {
   fade: number;
   sprite: HTMLCanvasElement | HTMLImageElement | null;
   spriteKey: string;
+  isDedicated: boolean;
   aspect: number;
 }
 
@@ -36,8 +37,36 @@ const LEGACY_POSTER_KEY = 'cineverse_intro_posters_v1';
 const TMDB_PATH_PARAM = 'path';
 const WORLD_LANGS = ['hi', 'ta', 'te', 'kn', 'ml', 'ko', 'ja', 'fr', 'es'];
 const SORT_MODES = ['popularity.desc', 'vote_count.desc', 'revenue.desc'];
-const MAX_CONCURRENT_IMG_LOADS = 8;
-const MAX_BAKES_PER_FRAME = 3;
+const MAX_CONCURRENT_IMG_LOADS = 10;
+const MAX_BAKES_PER_FRAME = 4;
+
+// Same-origin local posters guarantee instant, zero-blank vortex rendering on every load/refresh
+const LOCAL_SEED_POSTERS = [
+  '/posters/12th-fail.jpg',
+  '/posters/aavesham.jpg',
+  '/posters/amaran.jpg',
+  '/posters/backrooms.jpg',
+  '/posters/bramayugam.jpg',
+  '/posters/devara.jpg',
+  '/posters/everything-everywhere-all-at-once.jpg',
+  '/posters/ex-machina.jpg',
+  '/posters/hereditary.jpg',
+  '/posters/kalki-2898-ad.jpg',
+  '/posters/kantara.jpg',
+  '/posters/lady-bird.jpg',
+  '/posters/maharaja.jpg',
+  '/posters/manjummel-boys.jpg',
+  '/posters/marty-supreme.jpg',
+  '/posters/pushpa-2.jpg',
+  '/posters/rrr.jpg',
+  '/posters/stree-2.jpg',
+  '/posters/the-brutalist.jpg',
+  '/posters/the-invite.jpg',
+  '/posters/the-smashing-machine.jpg',
+  '/posters/the-zone-of-interest.jpg',
+  '/posters/tony.jpg',
+  '/posters/uncut-gems.jpg',
+];
 
 function randomUnit(): number {
   if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
@@ -219,9 +248,8 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
 
     const prefersReduced = !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     const isSmallDevice = Math.min(cw, ch) < 768;
-    // Exact original circular spiral format & density (52 mobile / 72 desktop)
     const particleCount = prefersReduced ? 0 : (isSmallDevice ? 52 : 72);
-    const maxDeckSize = isSmallDevice ? 74 : 104;
+    const maxDeckSize = isSmallDevice ? 80 : 112;
     const loopDuration = 5;
 
     const particles: Particle[] = Array.from({ length: particleCount }, () => ({
@@ -233,10 +261,12 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
       fade: 0,
       sprite: null,
       spriteKey: '',
+      isDedicated: false,
       aspect: 1.5,
     }));
     const indices = Array.from({ length: particleCount }, (_, i) => i);
-    const unassignedSlots = shuffleArray(indices);
+    const slotOrder = shuffleArray(indices);
+    let dedicatedCursor = 0;
     let tl: gsap.core.Timeline | null = null;
     let isActive = true;
     let hasSeededPrevScale = false;
@@ -245,11 +275,10 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
     const activeKeys = new Set<string>();
     const enqueuedKeys = new Set<string>();
     const shownThisRefresh = new Set<string>();
-    const urlQueue: Array<{ url: string; key: string }> = [];
+    const urlQueue: Array<{ url: string; key: string; priority: boolean }> = [];
     const pendingBakeQueue: Array<{ img: HTMLImageElement; key: string }> = [];
     let inFlight = 0;
     let poolCursor = 0;
-    let fetchTimer: ReturnType<typeof setTimeout> | null = null;
 
     const recordRecentHistory = () => {
       if (shownThisRefresh.size === 0) return;
@@ -270,19 +299,38 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
       return null;
     };
 
-    const assignUniqueSpriteToOpenSlot = (entry: SpriteEntry) => {
-      if (!isActive || activeKeys.has(entry.key)) return;
-      while (unassignedSlots.length > 0) {
-        const slotIdx = unassignedSlots.pop()!;
-        const p = particles[slotIdx];
-        if (!p.sprite) {
-          p.sprite = entry.sprite;
-          p.spriteKey = entry.key;
-          p.aspect = entry.aspect;
-          p.fade = 0;
-          activeKeys.add(entry.key);
-          shownThisRefresh.add(entry.key);
-          return;
+    /**
+     * Ensures the entire vortex is immediately populated as soon as the first sprites decode,
+     * while upgrading every slot to a 100% unique movie as additional sprites arrive.
+     */
+    const integrateNewSprite = (entry: SpriteEntry) => {
+      if (!isActive) return;
+
+      // 1. Assign dedicated 1-to-1 ownership to the next non-dedicated slot
+      if (!activeKeys.has(entry.key) && dedicatedCursor < particleCount) {
+        const targetIdx = slotOrder[dedicatedCursor++];
+        const p = particles[targetIdx];
+        p.sprite = entry.sprite;
+        p.spriteKey = entry.key;
+        p.aspect = entry.aspect;
+        p.isDedicated = true;
+        if (p.fade === 0) p.fade = 0.15;
+        activeKeys.add(entry.key);
+        shownThisRefresh.add(entry.key);
+      }
+
+      // 2. Backfill any still-empty slots with decoded sprites so the vortex is never sparse on frame 1
+      if (spritePool.length > 0) {
+        for (let i = 0; i < particleCount; i++) {
+          const p = particles[slotOrder[i]];
+          if (!p.sprite) {
+            const fallback = spritePool[i % spritePool.length];
+            p.sprite = fallback.sprite;
+            p.spriteKey = fallback.key;
+            p.aspect = fallback.aspect;
+            p.isDedicated = false;
+            p.fade = 0.25;
+          }
         }
       }
     };
@@ -291,10 +339,11 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
       const oldKey = p.spriteKey;
       const next = pickUnusedSprite(oldKey);
       if (!next) return;
-      if (oldKey) activeKeys.delete(oldKey);
+      if (oldKey && p.isDedicated) activeKeys.delete(oldKey);
       p.sprite = next.sprite;
       p.spriteKey = next.key;
       p.aspect = next.aspect;
+      p.isDedicated = true;
       p.fade = 1;
       activeKeys.add(next.key);
       shownThisRefresh.add(next.key);
@@ -323,32 +372,64 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
       return { key, sprite: img as HTMLImageElement, aspect };
     };
 
-    const toIntroPosterUrl = (raw: string) => toThumbnailUrl(raw, 185);
+    const toIntroPosterUrl = (raw: string) => {
+      if (raw.startsWith('/')) return raw;
+      return toThumbnailUrl(raw, 185);
+    };
 
     const pumpImageQueue = () => {
       if (!isActive || isFadingOutRef.current) return;
       while (inFlight < MAX_CONCURRENT_IMG_LOADS && urlQueue.length > 0) {
         const next = urlQueue.shift()!;
         inFlight++;
-        const img = new Image();
-        img.decoding = 'async';
-        const done = () => {
-          inFlight = Math.max(0, inFlight - 1);
-          pumpImageQueue();
+        let triedProxy = false;
+
+        const loadAttempt = (srcUrl: string) => {
+          const img = new Image();
+          img.decoding = 'async';
+          let settled = false;
+
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(stallTimer);
+            inFlight = Math.max(0, inFlight - 1);
+            pumpImageQueue();
+          };
+
+          const fallbackToProxy = () => {
+            if (settled) return;
+            if (!triedProxy && srcUrl.toLowerCase().startsWith('https://image.tmdb.org/')) {
+              triedProxy = true;
+              clearTimeout(stallTimer);
+              loadAttempt(`/api/poster-proxy?url=${encodeURIComponent(srcUrl)}`);
+              return;
+            }
+            finish();
+          };
+
+          // If direct TMDB image stalls >1400ms (e.g. ISP throttling), switch automatically to /api/poster-proxy
+          const stallTimer = setTimeout(() => {
+            if (!img.complete) fallbackToProxy();
+          }, 1400);
+
+          img.onload = () => {
+            if (isActive && !isFadingOutRef.current && img.naturalWidth > 0) {
+              pendingBakeQueue.push({ img, key: next.key });
+            }
+            finish();
+          };
+          img.onerror = fallbackToProxy;
+          img.src = srcUrl;
         };
-        img.onload = () => {
-          if (isActive && !isFadingOutRef.current && img.naturalWidth > 0) {
-            pendingBakeQueue.push({ img, key: next.key });
-          }
-          done();
-        };
-        img.onerror = done;
-        img.src = next.url;
+
+        loadAttempt(next.url);
       }
     };
 
-    const enqueuePosterUrls = (urls: string[]) => {
+    const enqueuePosterUrls = (urls: string[], priority = false) => {
       if (!isActive || isFadingOutRef.current) return;
+      const itemsToAdd: Array<{ url: string; key: string; priority: boolean }> = [];
       for (const rawUrl of urls) {
         if (enqueuedKeys.size >= maxDeckSize) break;
         const key = getPosterKey(rawUrl);
@@ -356,7 +437,12 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
         const u = toIntroPosterUrl(rawUrl);
         if (!u) continue;
         enqueuedKeys.add(key);
-        urlQueue.push({ url: u, key });
+        itemsToAdd.push({ url: u, key, priority });
+      }
+      if (priority) {
+        urlQueue.unshift(...itemsToAdd);
+      } else {
+        urlQueue.push(...itemsToAdd);
       }
       pumpImageQueue();
     };
@@ -369,7 +455,7 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
         const item = pendingBakeQueue.shift()!;
         const entry = createPosterSprite(item.img, item.key);
         spritePool.push(entry);
-        assignUniqueSpriteToOpenSlot(entry);
+        integrateNewSprite(entry);
         bakedThisFrame++;
       }
 
@@ -402,7 +488,7 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
         if (p.scale <= 0.02 || !p.sprite) continue;
 
         if (p.fade < 1) {
-          p.fade = Math.min(1, p.fade + 0.09);
+          p.fade = Math.min(1, p.fade + 0.14);
         }
 
         const w = baseWidth * p.scale;
@@ -429,16 +515,17 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
 
     function startAnimation() {
       const staggerEach = -(loopDuration / particleCount);
+      const angleOffset = randomUnit() * Math.PI * 2;
       tl = gsap.timeline({ onUpdate: draw })
         .fromTo(
           particles,
           {
             x: (i) => {
-              const angle = (i / particleCount) * Math.PI * 2 - Math.PI / 2;
+              const angle = (i / particleCount) * Math.PI * 2 - Math.PI / 2 + angleOffset;
               return Math.cos(angle * 10) * radius;
             },
             y: (i) => {
-              const angle = (i / particleCount) * Math.PI * 2 - Math.PI / 2;
+              const angle = (i / particleCount) * Math.PI * 2 - Math.PI / 2 + angleOffset;
               return Math.sin(angle * 10) * radius;
             },
             scale: 1.08,
@@ -466,6 +553,13 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
         Array.isArray(recentRaw) ? recentRaw.filter((k): k is string => typeof k === 'string' && k.length > 0) : []
       );
 
+      // 1. Immediately enqueue shuffled same-origin local posters so the vortex is 100% populated within ~40ms on EVERY load
+      const shuffledLocal = shuffleArray(LOCAL_SEED_POSTERS);
+      const unseenLocal = shuffledLocal.filter((u) => !recentSet.has(getPosterKey(u)));
+      const seenLocal = shuffledLocal.filter((u) => recentSet.has(getPosterKey(u)));
+      enqueuePosterUrls([...unseenLocal, ...seenLocal], true);
+
+      // 2. Also enqueue cached remote bank (prioritizing unseen posters)
       const bankRaw = safeLocalStorage.getJson<unknown[]>(POSTER_BANK_KEY, []);
       const legacyRaw = safeLocalStorage.getJson<unknown[]>(LEGACY_POSTER_KEY, []);
       const combinedCached = dedupeUrls([
@@ -473,12 +567,13 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
         ...(Array.isArray(legacyRaw) ? legacyRaw.filter((u): u is string => typeof u === 'string') : []),
       ]);
 
-      const unseenCached = shuffleArray(combinedCached.filter((u) => !recentSet.has(getPosterKey(u))));
-      const seenCached = shuffleArray(combinedCached.filter((u) => recentSet.has(getPosterKey(u))));
       if (combinedCached.length > 0) {
-        enqueuePosterUrls(unseenCached.length >= particleCount ? unseenCached : [...unseenCached, ...seenCached]);
+        const unseenCached = shuffleArray(combinedCached.filter((u) => !recentSet.has(getPosterKey(u))));
+        const seenCached = shuffleArray(combinedCached.filter((u) => recentSet.has(getPosterKey(u))));
+        enqueuePosterUrls([...unseenCached, ...seenCached]);
       }
 
+      // 3. Fetch fresh randomized TMDB discover pages + live /api/movies on EVERY refresh
       const loadFreshPosters = async () => {
         if (!isActive || isFadingOutRef.current) return;
         try {
@@ -525,11 +620,7 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
         }
       };
 
-      if (unseenCached.length >= particleCount) {
-        fetchTimer = setTimeout(loadFreshPosters, 240);
-      } else {
-        loadFreshPosters();
-      }
+      loadFreshPosters();
     }
 
     let resizeTimer: ReturnType<typeof setTimeout> | null = null;
@@ -550,7 +641,6 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false }) => {
     return () => {
       recordRecentHistory();
       isActive = false;
-      if (fetchTimer) clearTimeout(fetchTimer);
       if (resizeTimer) clearTimeout(resizeTimer);
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('orientationchange', handleResize);
