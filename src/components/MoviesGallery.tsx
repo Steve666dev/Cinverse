@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { fetchWithTimeout } from '../utils/fetchWithTimeout';
 import * as THREE from 'three';
 import { cropPosterToSquareCanvas } from '../utils/posterCrop';
 import { safeLocalStorage } from '../utils/safeStorage';
@@ -445,7 +446,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       try {
         // 1. Primary: query live /api/movies backend with cache-busting & no-store
         try {
-          const res = await fetch(`/api/movies?today=${deviceToday.iso}`);
+          const res = await fetchWithTimeout(`/api/movies?today=${deviceToday.iso}`, {}, 12000);
           if (res.ok) {
             const contentType = res.headers.get('content-type') || '';
             if (contentType.includes('application/json')) {
@@ -651,31 +652,36 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       });
     };
 
-    // Query live OMDb/IMDb endpoint first with cache: 'no-store'; fall back to static cache only if unavailable/missing
-    fetch(`/api/imdb-rating?ids=${encodeURIComponent(ids.join(','))}`)
+    const controller = new AbortController();
+
+    // Query live OMDb/IMDb endpoint first with timeout & abort; fall back to static cache only if unavailable/missing
+    fetchWithTimeout(`/api/imdb-rating?ids=${encodeURIComponent(ids.join(','))}`, { signal: controller.signal }, 9000)
       .then(res => res.ok ? res.json() : null)
       .then(data => {
+        if (isCancelled) return;
         if (data && data.ok && data.ratings) {
           applyRatings(data.ratings, { fillMissingOnly: false });
           return;
         }
-        return fetch('/data/cache/imdb_ratings_live.json')
+        return fetchWithTimeout('/data/cache/imdb_ratings_live.json', { signal: controller.signal }, 6000)
           .then(r => r.ok ? r.json() : null)
           .then(map => {
-            if (map && typeof map === 'object') applyRatings(map, { fillMissingOnly: true });
+            if (!isCancelled && map && typeof map === 'object') applyRatings(map, { fillMissingOnly: true });
           });
       })
       .catch(() => {
-        fetch('/data/cache/imdb_ratings_live.json')
+        if (isCancelled) return;
+        fetchWithTimeout('/data/cache/imdb_ratings_live.json', { signal: controller.signal }, 6000)
           .then(r => r.ok ? r.json() : null)
           .then(map => {
-            if (map && typeof map === 'object') applyRatings(map, { fillMissingOnly: true });
+            if (!isCancelled && map && typeof map === 'object') applyRatings(map, { fillMissingOnly: true });
           })
           .catch(() => {});
       });
 
     return () => {
       isCancelled = true;
+      controller.abort();
     };
   }, [filmIdsKey]);
 

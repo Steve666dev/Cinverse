@@ -498,6 +498,23 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
         return;
       }
 
+      const onContextLost = (e: Event) => {
+        e.preventDefault();
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        if (!cancelled) {
+          queueMicrotask(() => setFallbackMode(true));
+        }
+      };
+      canvas.addEventListener('webglcontextlost', onContextLost, false);
+      const prevCleanup = cleanupListeners;
+      cleanupListeners = () => {
+        canvas.removeEventListener('webglcontextlost', onContextLost, false);
+        prevCleanup?.();
+      };
+
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       renderer.setPixelRatio(dpr);
       renderer.setSize(overscanPx, overscanPx, false);
@@ -698,7 +715,11 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
 
       window.addEventListener('pointermove', onPointerMove, { passive: true });
       document.documentElement.addEventListener('mouseleave', onPointerLeave);
+      const prevWebglCleanup = cleanupListeners;
+
       cleanupListeners = () => {
+
+        prevWebglCleanup?.();
         window.removeEventListener('pointermove', onPointerMove);
         document.documentElement.removeEventListener('mouseleave', onPointerLeave);
       };

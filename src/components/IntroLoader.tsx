@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { fetchWithTimeout } from '../utils/fetchWithTimeout';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import { getDeviceToday } from '../utils/deviceDate';
@@ -290,6 +291,7 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false, onLoopCo
     let tl: gsap.core.Timeline | null = null;
     let loopDoneCall: gsap.core.Tween | null = null;
     let isActive = true;
+    const fetchAbortController = new AbortController();
     let hasSeededPrevScale = false;
     let preferProxy = false;
 
@@ -571,7 +573,7 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false, onLoopCo
           const discoverUrls = buildRandomTmdbDiscoverQueries();
           const requests = [
             ...discoverUrls.map((url) =>
-              fetch(url)
+              fetchWithTimeout(url, { signal: fetchAbortController.signal }, 4500)
                 .then((r) => (r.ok ? r.json() : null))
                 .then((d) =>
                   Array.isArray(d?.results)
@@ -582,7 +584,7 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false, onLoopCo
                 )
                 .catch(() => [] as string[])
             ),
-            fetch(`/api/movies?today=${encodeURIComponent(getDeviceToday().iso)}`)
+            fetchWithTimeout(`/api/movies?today=${encodeURIComponent(getDeviceToday().iso)}`, { signal: fetchAbortController.signal }, 4500)
               .then((r) => (r.ok ? r.json() : null))
               .then((d) =>
                 Array.isArray(d?.movies)
@@ -636,6 +638,7 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false, onLoopCo
     return () => {
       recordRecentHistory();
       isActive = false;
+      fetchAbortController.abort();
       if (resizeTimer) clearTimeout(resizeTimer);
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('orientationchange', handleResize);

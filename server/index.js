@@ -4,6 +4,7 @@ import dotenv from 'dotenv';
 import path from 'path';
 import fs from 'fs';
 import os from 'node:os';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'url';
 import cron from 'node-cron';
 import {
@@ -30,6 +31,7 @@ import { validateFeedbackPayload, deliverFeedback } from '../lib/feedback.js';
 import { getTmdbApiKey, getOmdbApiKey } from '../lib/serverKeys.js';
 import tmdbProxyHandler from '../api/tmdb.js';
 import omdbProxyHandler from '../api/omdb.js';
+import ticketLinksHandler from '../api/ticket-links.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -54,8 +56,49 @@ const OMDB_KEY = getOmdbApiKey();
 app.disable('x-powered-by');
 app.set('trust proxy', 1);
 
-// 1. Cloudflare Security Headers & Provenance
+// 1. Cloudflare Security Headers & Provenance + HSTS + Server-Timing + JSON Gzip Compression
 app.use(cloudflareHeadersMiddleware);
+app.use((req, res, next) => {
+  const startedAt = Date.now();
+  const isHttps = req.secure || String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https';
+  if (isHttps) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
+  }
+
+  const origWriteHead = res.writeHead.bind(res);
+  res.writeHead = (statusCode, statusMessage, headers) => {
+    if (!res.headersSent && !res.getHeader('Server-Timing')) {
+      res.setHeader('Server-Timing', `total;dur=${Date.now() - startedAt}`);
+    }
+    return origWriteHead(statusCode, statusMessage, headers);
+  };
+
+  const acceptEnc = String(req.headers['accept-encoding'] || '');
+  if (/\bgzip\b/i.test(acceptEnc)) {
+    const origJson = res.json.bind(res);
+    res.json = (body) => {
+      if (res.headersSent || res.getHeader('Content-Encoding')) {
+        return origJson(body);
+      }
+      try {
+        const serialized = JSON.stringify(body);
+        if (serialized && serialized.length >= 1024) {
+          const gz = zlib.gzipSync(Buffer.from(serialized, 'utf8'));
+          res.setHeader('Content-Type', 'application/json; charset=utf-8');
+          res.setHeader('Content-Encoding', 'gzip');
+          res.setHeader('Vary', 'Accept-Encoding');
+          res.setHeader('Content-Length', String(gz.length));
+          return res.end(gz);
+        }
+      } catch {
+        // Fall back to standard JSON serialization
+      }
+      return origJson(body);
+    };
+  }
+
+  next();
+});
 
 // 2. Malicious Bot & Scanner Safeguard
 app.use(botSafeguardMiddleware);
@@ -571,6 +614,7 @@ app.use('/api/tmdb', (req, res) => {
   return tmdbProxyHandler(proxyReq, res);
 });
 app.get('/api/omdb', (req, res) => omdbProxyHandler(req, res));
+app.get('/api/ticket-links', (req, res) => ticketLinksHandler(req, res));
 
 /**
  * Health check endpoint (minimal surface)
@@ -584,7 +628,7 @@ app.get('/api/health', (_req, res) => {
 
 // Automatic cron refresh every 6 hours: at minute 0 past every 6th hour (with concurrency lock to avoid overlap)
 let isCronRunning = false;
-cron.schedule('0 */6 * * *', async () => {
+const scheduledCronTask = cron.schedule('0 */6 * * *', async () => {
   if (isCronRunning) {
     console.warn('[Cron] Previous scheduled refresh is still executing. Skipping overlapping run.');
     return;
@@ -602,7 +646,24 @@ cron.schedule('0 */6 * * *', async () => {
   }
 });
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`[Cinematix Proxy Server] Listening on http://localhost:${PORT}`);
-  console.log(`[Cinematix Proxy Server] Endpoints: GET /api/movies?today=YYYY-MM-DD&tz=<IANA>&debug=1, GET /api/health`);
+  console.log(`[Cinematix Proxy Server] Endpoints: GET /api/movies, /api/ticket-links, /api/tmdb, /api/omdb, /api/health`);
 });
+
+let shuttingDown = false;
+function gracefulShutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[Cinematix Proxy Server] Received ${signal}, shutting down gracefully...`);
+  try { scheduledCronTask.stop(); } catch { /* ignore */ }
+  const forceExit = setTimeout(() => process.exit(1), 10_000);
+  forceExit.unref?.();
+  server.close(() => {
+    clearTimeout(forceExit);
+    process.exit(0);
+  });
+}
+
+process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+process.on('SIGINT', () => gracefulShutdown('SIGINT'));

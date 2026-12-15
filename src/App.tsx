@@ -68,6 +68,7 @@ function AppInner() {
   const [selectedMovie, setSelectedMovie] = useState<Movie | null>(null);
   const [selectedActor, setSelectedActor] = useState<CastMember | null>(null);
   const [isFeedbackModalOpen, setIsFeedbackModalOpen] = useState(false);
+  const [isOffline, setIsOffline] = useState(() => (typeof navigator !== 'undefined' ? navigator.onLine === false : false));
   const [isFeedbackNear, setIsFeedbackNear] = useState(false);
   const feedbackSectionRef = useRef<HTMLElement | null>(null);
   const [discoverTitle, setDiscoverTitle] = useState('Top Rated Movies');
@@ -105,6 +106,17 @@ function AppInner() {
     return () => {
       clearTimeout(chunkTimer);
       clearTimeout(mountTimer);
+    };
+  }, []);
+
+  useEffect(() => {
+    const onOffline = () => setIsOffline(true);
+    const onOnline = () => setIsOffline(false);
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
     };
   }, []);
 
@@ -527,6 +539,19 @@ function AppInner() {
 
   return (
     <>
+      {isOffline && (
+        <div className="offline-status-banner" role="status" aria-live="polite">
+          <span className="offline-status-dot" aria-hidden="true" />
+          <span>You are offline — showing cached content</span>
+          <button
+            type="button"
+            className="offline-status-retry"
+            onClick={() => window.location.reload()}
+          >
+            Retry
+          </button>
+        </div>
+      )}
       {isIntroMounted && (
         <IntroLoader
           isFadingOut={isIntroFadingOut}
