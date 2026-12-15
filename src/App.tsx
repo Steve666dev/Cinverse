@@ -56,6 +56,7 @@ function AppInner() {
   const [shouldMountHero, setShouldMountHero] = useState(() => prefersReducedMotion());
   const reelsReadyRef = useRef(false);
   const heroReadyRef = useRef(false);
+  const introLoopDoneRef = useRef(prefersReducedMotion());
   const introStartTimeRef = useRef<number>(0);
   const hasTriggeredFadeRef = useRef(false);
   const revealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -237,7 +238,7 @@ function AppInner() {
     const startedAt = introStartTimeRef.current || Date.now();
     const elapsed = Date.now() - startedAt;
     const reduced = prefersReducedMotion();
-    const MIN_INTRO_DURATION = reduced ? 150 : 2800;
+    const MIN_INTRO_DURATION = reduced ? 150 : 3200;
     const MAX_HERO_WAIT = reduced ? 400 : 4800;
     if (elapsed < MIN_INTRO_DURATION) {
       if (readinessTimerRef.current !== null) clearTimeout(readinessTimerRef.current);
@@ -253,7 +254,7 @@ function AppInner() {
       }, MIN_INTRO_DURATION - elapsed);
       return;
     }
-    if (reelsReadyRef.current && (heroReadyRef.current || elapsed >= MAX_HERO_WAIT)) {
+    if ((introLoopDoneRef.current || elapsed >= MAX_HERO_WAIT) && reelsReadyRef.current && (heroReadyRef.current || elapsed >= MAX_HERO_WAIT)) {
       triggerReveal();
       return;
     }
@@ -521,7 +522,15 @@ function AppInner() {
 
   return (
     <>
-      {isIntroMounted && <IntroLoader isFadingOut={isIntroFadingOut} />}
+      {isIntroMounted && (
+        <IntroLoader
+          isFadingOut={isIntroFadingOut}
+          onLoopComplete={() => {
+            introLoopDoneRef.current = true;
+            checkReadiness();
+          }}
+        />
+      )}
       <Header
         onSearch={handleSearch}
         onDiscover={handleDiscover}
