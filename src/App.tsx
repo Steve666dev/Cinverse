@@ -95,12 +95,17 @@ function AppInner() {
   }, []);
 
   useEffect(() => {
-    // Mount 3D Hero quietly behind the intro so /api/movies and disc textures decode before reveal
-    const prefetchTimer = setTimeout(() => {
+    // Prefetch MoviesGallery chunk early, then mount 3D WebGL hero at 1.8s so intro posters decode without main-thread lag
+    const chunkTimer = setTimeout(() => {
       void import('./components/MoviesGallery');
+    }, 400);
+    const mountTimer = setTimeout(() => {
       setShouldMountHero(true);
-    }, 650);
-    return () => clearTimeout(prefetchTimer);
+    }, 1800);
+    return () => {
+      clearTimeout(chunkTimer);
+      clearTimeout(mountTimer);
+    };
   }, []);
 
   useEffect(() => {
@@ -238,8 +243,8 @@ function AppInner() {
     const startedAt = introStartTimeRef.current || Date.now();
     const elapsed = Date.now() - startedAt;
     const reduced = prefersReducedMotion();
-    const MIN_INTRO_DURATION = reduced ? 150 : 3200;
-    const MAX_HERO_WAIT = reduced ? 400 : 4800;
+    const MIN_INTRO_DURATION = reduced ? 150 : 5000;
+    const MAX_HERO_WAIT = reduced ? 400 : 6500;
     if (elapsed < MIN_INTRO_DURATION) {
       if (readinessTimerRef.current !== null) clearTimeout(readinessTimerRef.current);
       readinessTimerRef.current = setTimeout(() => {
