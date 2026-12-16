@@ -1644,74 +1644,34 @@
   gap: 10px;
 }
 
-.ticket-city-select {
-  appearance: auto;
-  background-color: #141418;
-  color: #f4f4f5;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 999px;
-  padding: 5px 12px;
-  font-family: var(--font-mono);
-  font-size: 0.72rem;
-  letter-spacing: 0.04em;
-  cursor: pointer;
-  min-height: 32px;
-  transition: border-color 0.2s ease, background-color 0.2s ease;
-}
 
-.ticket-city-select:hover,
-.ticket-city-select:focus-visible {
-  border-color: rgba(255, 255, 255, 0.5);
-  background-color: #1d1d24;
-  outline: 2px solid var(--blue-bright, #60a5fa);
-  outline-offset: 2px;
-}
-
-.quick-provider-pill.is-direct {
-  border-color: rgba(96, 165, 250, 0.45);
-  background: rgba(59, 130, 246, 0.14);
-}
-
-.quick-provider-pill.is-direct:hover {
-  border-color: rgba(96, 165, 250, 0.8);
-  background: rgba(59, 130, 246, 0.24);
-}
-
-.quick-provider-pill.is-resolving {
-  opacity: 0.78;
-}
-
-@media (pointer: coarse) {
-  .ticket-city-select {
-    min-height: 44px;
-    padding: 8px 14px;
-    font-size: 0.82rem;
-  }
-}
-
-@media (forced-colors: active) {
-  .ticket-city-select,
-  .quick-provider-pill.is-direct {
-    border: 1px solid ButtonText;
-    background: Canvas;
-    color: CanvasText;
-  }
-}
-
-.ticket-bookings-status {
+.theater-running-status {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 9px;
   padding: 8px 14px;
   border-radius: 999px;
   font-family: var(--font-mono);
   font-size: 0.78rem;
-  letter-spacing: 0.03em;
-  color: rgba(237, 237, 237, 0.78);
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px dashed rgba(255, 255, 255, 0.16);
+  letter-spacing: 0.04em;
+  color: #f4f4f5;
+  background: rgba(59, 130, 246, 0.12);
+  border: 1px solid rgba(96, 165, 250, 0.35);
 }
 
-.ticket-bookings-status.is-loading {
-  opacity: 0.75;
+.theater-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #60a5fa;
+  box-shadow: 0 0 8px rgba(96, 165, 250, 0.85);
+  flex-shrink: 0;
+}
+
+@media (forced-colors: active) {
+  .theater-running-status {
+    border: 1px solid ButtonText;
+    background: Canvas;
+    color: CanvasText;
+  }
 }
