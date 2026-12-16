@@ -11,6 +11,7 @@ export interface TicketBookingPlatform {
 export interface TicketLinksResult {
   city: string;
   cityLabel: string;
+  bookingsOpen: boolean;
   platforms: TicketBookingPlatform[];
 }
 
@@ -40,7 +41,8 @@ export const TICKET_CITIES: TicketCityOption[] = [
 ];
 
 const clientCache = new Map<string, { data: TicketLinksResult; expiresAt: number }>();
-const CLIENT_CACHE_TTL_MS = 15 * 60 * 1000;
+const OPEN_CACHE_TTL_MS = 15 * 60 * 1000;
+const CLOSED_CACHE_TTL_MS = 5 * 60 * 1000;
 
 export function getSavedTicketCity(): string {
   const saved = safeLocalStorage.getItem(CITY_STORAGE_KEY);
@@ -85,12 +87,14 @@ export async function fetchTicketBookingLinks(
   title: string,
   city: string,
   year?: string | number,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  releaseDate?: string
 ): Promise<TicketLinksResult | null> {
   const cleanTitle = title.trim();
   if (!cleanTitle) return null;
   const cleanYear = String(year || '').match(/\d{4}/)?.[0] || '';
-  const key = `${cleanTitle.toLowerCase()}|${city}|${cleanYear}`;
+  const cleanReleaseDate = String(releaseDate || '').match(/^\d{4}-\d{2}-\d{2}$/)?.[0] || '';
+  const key = `${cleanTitle.toLowerCase()}|${city}|${cleanYear}|${cleanReleaseDate}`;
 
   const cached = clientCache.get(key);
   if (cached && cached.expiresAt > Date.now()) {
@@ -99,6 +103,7 @@ export async function fetchTicketBookingLinks(
 
   const params = new URLSearchParams({ title: cleanTitle, city });
   if (cleanYear) params.set('year', cleanYear);
+  if (cleanReleaseDate) params.set('releaseDate', cleanReleaseDate);
 
   const res = await fetch(`/api/ticket-links?${params.toString()}`, {
     signal,
@@ -108,11 +113,21 @@ export async function fetchTicketBookingLinks(
   const json = await res.json();
   if (!json?.ok || !Array.isArray(json.platforms)) return null;
 
+  // Strictly keep ONLY direct movie booking pages (never generic browse/homepages)
+  const directPlatforms = (json.platforms as TicketBookingPlatform[]).filter(
+    (p) => Boolean(p && p.direct && p.url)
+  );
+  const bookingsOpen = Boolean(json.bookingsOpen) && directPlatforms.length > 0;
+
   const data: TicketLinksResult = {
     city: json.city || city,
     cityLabel: json.cityLabel || city,
-    platforms: json.platforms,
+    bookingsOpen,
+    platforms: directPlatforms,
   };
-  clientCache.set(key, { data, expiresAt: Date.now() + CLIENT_CACHE_TTL_MS });
+  clientCache.set(key, {
+    data,
+    expiresAt: Date.now() + (bookingsOpen ? OPEN_CACHE_TTL_MS : CLOSED_CACHE_TTL_MS),
+  });
   return data;
 }

@@ -14,7 +14,6 @@ import { useDialogFocusTrap } from '../utils/dialogFocusTrap';
 import {
   TICKET_CITIES,
   fetchTicketBookingLinks,
-  getFallbackTicketBookingPlatforms,
   getSavedTicketCity,
   saveTicketCity,
   type TicketBookingPlatform,
@@ -96,13 +95,6 @@ const isMovieInTheatricalWindow = (movie: Movie): { inTheaters: boolean; isUpcom
   return { inTheaters: false, isUpcoming: false };
 };
 
-const getTicketBookingPlatforms = (
-  cityId: string,
-  resolvedPlatforms?: TicketBookingPlatform[] | null
-): TicketBookingPlatform[] => {
-  if (resolvedPlatforms && resolvedPlatforms.length > 0) return resolvedPlatforms;
-  return getFallbackTicketBookingPlatforms(cityId);
-};
 
 const getYouTubeVideoId = (movie: Movie): string | null => {
   // Parse trailerYoutubeId or trailerUrl if provided from API
@@ -177,8 +169,9 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
   } | null>(null);
   const [ticketFailedKey, setTicketFailedKey] = useState<string>('');
 
+  const movieReleaseDate = displayMovie?.releaseDate || movie?.releaseDate || '';
   const ticketLookupKey = isDisplayInTheaters && movieTitle
-    ? `${movieTitle.trim().toLowerCase()}|${ticketCity}|${movieYear}`
+    ? `${movieTitle.trim().toLowerCase()}|${ticketCity}|${movieYear}|${movieReleaseDate}`
     : '';
   const isResolvingTickets = Boolean(
     ticketLookupKey &&
@@ -190,11 +183,14 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
     if (!ticketLookupKey || !movieTitle) return;
     const controller = new AbortController();
     let cancelled = false;
-    fetchTicketBookingLinks(movieTitle, ticketCity, movieYear, controller.signal)
+    fetchTicketBookingLinks(movieTitle, ticketCity, movieYear, controller.signal, movieReleaseDate)
       .then((res) => {
         if (cancelled) return;
-        if (res?.platforms?.length) {
-          setResolvedTicketLinks({ key: ticketLookupKey, platforms: res.platforms });
+        if (res) {
+          setResolvedTicketLinks({
+            key: ticketLookupKey,
+            platforms: res.bookingsOpen ? res.platforms.filter((p) => p.direct) : [],
+          });
         } else {
           setTicketFailedKey(ticketLookupKey);
         }
@@ -206,7 +202,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
       cancelled = true;
       controller.abort();
     };
-  }, [ticketLookupKey, movieTitle, ticketCity, movieYear]);
+  }, [ticketLookupKey, movieTitle, ticketCity, movieYear, movieReleaseDate]);
 
   // Reset modal state cleanly and enrich full TMDB/IMDb/trailer metadata with zero duplicate waterfalls
   useEffect(() => {
@@ -748,7 +744,8 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                       resolvedTicketLinks && resolvedTicketLinks.key === ticketLookupKey
                         ? resolvedTicketLinks.platforms
                         : null;
-                    const bookingPlatforms = getTicketBookingPlatforms(ticketCity, activeResolvedTickets);
+                    const bookingPlatforms = (activeResolvedTickets || []).filter((p) => p.direct);
+                    const hasOpenBookings = bookingPlatforms.length > 0;
                     const activeCityLabel =
                       TICKET_CITIES.find((c) => c.id === ticketCity)?.label || 'Bengaluru';
                     const justWatchSearchUrl = `https://www.justwatch.com/in/search?q=${encodeURIComponent(activeMovie.t.trim())}`;
@@ -762,7 +759,9 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                               {hasOtt
                                 ? 'Stream on Apps'
                                 : inTheaters
-                                  ? (isUpcoming ? 'Upcoming in Theaters — Book Tickets' : 'In Theaters — Book Tickets')
+                                  ? (hasOpenBookings
+                                    ? (isUpcoming ? 'Advance Bookings Open — Book Tickets' : 'In Theaters — Book Tickets')
+                                    : (isUpcoming ? 'Upcoming in Theaters' : 'In Theaters'))
                                   : 'Find Where to Watch'}
                             </span>
                           </div>
@@ -808,29 +807,33 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                               </a>
                             ))
                           ) : inTheaters ? (
-                            bookingPlatforms.map((platform) => (
-                              <a
-                                key={platform.name}
-                                href={platform.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className={`quick-provider-pill${platform.direct ? ' is-direct' : ''}${isResolvingTickets ? ' is-resolving' : ''}`}
-                                title={
-                                  platform.direct
-                                    ? `Book ${activeMovie.t} tickets in ${activeCityLabel} directly on ${platform.name}`
-                                    : `Browse ${activeCityLabel} movies on ${platform.name}`
-                                }
-                                onClick={e => e.stopPropagation()}
-                              >
-                                <span className="quick-provider-icon" aria-hidden="true" style={{ fontSize: '0.7rem', fontWeight: 700, letterSpacing: '0.04em' }}>
-                                  {platform.badge}
-                                </span>
-                                <span className="quick-provider-name">{platform.name}</span>
-                                <span className="quick-provider-arrow" aria-hidden="true">
-                                  {isResolvingTickets ? '…' : '↗'}
-                                </span>
-                              </a>
-                            ))
+                            isResolvingTickets ? (
+                              <div className="ticket-bookings-status is-loading" role="status" aria-live="polite">
+                                Checking ticket bookings in {activeCityLabel}…
+                              </div>
+                            ) : hasOpenBookings ? (
+                              bookingPlatforms.map((platform) => (
+                                <a
+                                  key={platform.id}
+                                  href={platform.url}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="quick-provider-pill is-direct"
+                                  title={`Book ${activeMovie.t} tickets in ${activeCityLabel} directly on ${platform.name}`}
+                                  onClick={e => e.stopPropagation()}
+                                >
+                                  <span className="quick-provider-icon" aria-hidden="true" style={{ fontSize: '0.7rem', fontWeight: 700, letterSpacing: '0.04em' }}>
+                                    {platform.badge}
+                                  </span>
+                                  <span className="quick-provider-name">{platform.name}</span>
+                                  <span className="quick-provider-arrow" aria-hidden="true">↗</span>
+                                </a>
+                              ))
+                            ) : (
+                              <div className="ticket-bookings-status is-closed" role="status">
+                                Bookings are not opened yet
+                              </div>
+                            )
                           ) : (
                             <a
                               href={justWatchSearchUrl}

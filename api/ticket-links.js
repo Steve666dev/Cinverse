@@ -46,6 +46,7 @@ export default async function handler(req, res) {
   const rawTitle = Array.isArray(req.query?.title) ? req.query.title[0] : req.query?.title;
   const rawCity = Array.isArray(req.query?.city) ? req.query.city[0] : req.query?.city;
   const rawYear = Array.isArray(req.query?.year) ? req.query.year[0] : req.query?.year;
+  const rawReleaseDate = Array.isArray(req.query?.releaseDate) ? req.query.releaseDate[0] : req.query?.releaseDate;
 
   const title = String(rawTitle || '').trim();
   if (!title || title.length > 140) {
@@ -56,7 +57,8 @@ export default async function handler(req, res) {
 
   const city = String(rawCity || '').trim().slice(0, 40);
   const year = String(rawYear || '').match(/\d{4}/)?.[0] || '';
-  const cacheKey = `${title.toLowerCase()}|${city.toLowerCase()}|${year}`;
+  const releaseDate = String(rawReleaseDate || '').match(/^\d{4}-\d{2}-\d{2}$/)?.[0] || '';
+  const cacheKey = `${title.toLowerCase()}|${city.toLowerCase()}|${year}|${releaseDate}`;
 
   const cached = getCachedTicket(cacheKey);
   if (cached) {
@@ -74,14 +76,14 @@ export default async function handler(req, res) {
   try {
     let promise = inFlight.get(cacheKey);
     if (!promise) {
-      promise = resolveAllTicketLinks({ title, city, year }).finally(() => {
+      promise = resolveAllTicketLinks({ title, city, year, releaseDate }).finally(() => {
         inFlight.delete(cacheKey);
       });
       inFlight.set(cacheKey, promise);
     }
 
     const result = await promise;
-    const hasDirect = Array.isArray(result.platforms) && result.platforms.some((p) => p.direct);
+    const hasDirect = Boolean(result.bookingsOpen) || (Array.isArray(result.platforms) && result.platforms.some((p) => p.direct));
     const payload = { ok: true, ...result };
     setCachedTicket(cacheKey, payload, hasDirect);
 

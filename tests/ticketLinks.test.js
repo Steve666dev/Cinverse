@@ -4,6 +4,7 @@ import {
   parseDistrictMovieLinks,
   parsePvrCatalog,
   extractBookMyShowCandidates,
+  computeBookingDateYmd,
   resolveAllTicketLinks,
   _resetTicketLinkCachesForTests,
 } from '../lib/ticketLinks.js';
@@ -25,7 +26,7 @@ function createMockRes() {
   return res;
 }
 
-describe('Movie-specific ticket deep-linking (lib/ticketLinks + api/ticket-links)', () => {
+describe('Movie-specific direct ticket booking links (lib/ticketLinks + api/ticket-links)', () => {
   const origFetch = globalThis.fetch;
 
   beforeEach(() => {
@@ -43,6 +44,12 @@ describe('Movie-specific ticket deep-linking (lib/ticketLinks + api/ticket-links
     expect(scoreTitleMatch('Maatrubhumi: May War Rest in Peace', 'Maatrubhumi')).toBeGreaterThanOrEqual(0.84);
     expect(scoreTitleMatch('Drishyam 3', 'Drishyam 2')).toBe(0);
     expect(scoreTitleMatch('Avengers: Doomsday', 'Hubballi Hunters')).toBe(0);
+  });
+
+  it('computes booking date using future releaseDate for advance bookings and today otherwise', () => {
+    expect(computeBookingDateYmd('2026-12-18', '2026-12-16')).toBe('20261218');
+    expect(computeBookingDateYmd('2026-12-04', '2026-12-16')).toBe('20261216');
+    expect(computeBookingDateYmd('', '2026-12-16')).toBe('20261216');
   });
 
   it('parses District, PVR INOX, and BookMyShow direct movie URLs', () => {
@@ -67,7 +74,7 @@ describe('Movie-specific ticket deep-linking (lib/ticketLinks + api/ticket-links
     expect(bms[0]).toMatchObject({ slug: 'maatrubhumi-may-war-rest-in-peace', code: 'ET00452351' });
   });
 
-  it('resolves all three platforms into city-scoped direct movie URLs and falls back cleanly on failures', async () => {
+  it('resolves direct booking/showtime URLs when open, and returns bookingsOpen=false with empty platforms when not opened', async () => {
     globalThis.fetch = vi.fn(async (url) => {
       const s = String(url);
       if (s.includes('district.in')) {
@@ -82,14 +89,21 @@ describe('Movie-specific ticket deep-linking (lib/ticketLinks + api/ticket-links
       return new Response('', { status: 404 });
     });
 
-    const resolved = await resolveAllTicketLinks({ title: 'Dune: Part Three', city: 'mumbai', year: '2026' });
+    const resolved = await resolveAllTicketLinks({
+      title: 'Dune: Part Three',
+      city: 'mumbai',
+      year: '2026',
+      releaseDate: '2026-12-18',
+      today: '2026-12-16',
+    });
     expect(resolved.city).toBe('mumbai');
+    expect(resolved.bookingsOpen).toBe(true);
     expect(resolved.platforms).toEqual([
       {
         id: 'bms',
         name: 'BookMyShow',
         badge: 'BMS',
-        url: 'https://in.bookmyshow.com/movies/mumbai/dune-part-three/ET00499999',
+        url: 'https://in.bookmyshow.com/buytickets/dune-part-three-mumbai/movie-mumbai-ET00499999-MT/20261218',
         direct: true,
       },
       {
@@ -108,16 +122,28 @@ describe('Movie-specific ticket deep-linking (lib/ticketLinks + api/ticket-links
       },
     ]);
 
-    // Verify clean fallback when all upstreams reject
+    // When a movie ONLY has a BookMyShow info page (bookings not open yet in city), return bookingsOpen=false & empty list
+    _resetTicketLinkCachesForTests();
+    globalThis.fetch = vi.fn(async (url) => {
+      const s = String(url);
+      if (s.includes('district.in')) return new Response('<html></html>', { status: 200 });
+      if (s.includes('pvrcinemas.com')) return new Response(JSON.stringify({ output: { mv: [] } }), { status: 200 });
+      if (s.includes('duckduckgo.com')) return new Response('https://in.bookmyshow.com/movies/chennai/future-film/ET00999999', { status: 200 });
+      return new Response('', { status: 404 });
+    });
+    const unopened = await resolveAllTicketLinks({ title: 'Future Film', city: 'chennai', year: '2027' });
+    expect(unopened.bookingsOpen).toBe(false);
+    expect(unopened.platforms).toEqual([]);
+
+    // Upstream outage also safely reports bookingsOpen=false rather than leaking generic homepages
     _resetTicketLinkCachesForTests();
     globalThis.fetch = vi.fn(async () => { throw new Error('network down'); });
-    const fallback = await resolveAllTicketLinks({ title: 'Unknown Film', city: 'chennai' });
-    expect(fallback.platforms.every((p) => !p.direct)).toBe(true);
-    expect(fallback.platforms[0].url).toBe('https://in.bookmyshow.com/explore/movies-chennai');
-    expect(fallback.platforms[1].url).toBe('https://www.district.in/movies/chennai-movie-tickets');
+    const down = await resolveAllTicketLinks({ title: 'Unknown Film', city: 'chennai' });
+    expect(down.bookingsOpen).toBe(false);
+    expect(down.platforms).toEqual([]);
   });
 
-  it('api/ticket-links validates method/title and sets CDN Cache-Control', async () => {
+  it('api/ticket-links validates method/title, passes releaseDate, and returns bookingsOpen + direct platforms', async () => {
     const badMethodRes = createMockRes();
     await ticketLinksHandler({ method: 'POST', headers: { host: 'localhost:3000' }, query: {} }, badMethodRes);
     expect(badMethodRes._get().statusCode).toBe(405);
@@ -139,14 +165,21 @@ describe('Movie-specific ticket deep-linking (lib/ticketLinks + api/ticket-links
 
     const okRes = createMockRes();
     await ticketLinksHandler(
-      { method: 'GET', headers: { host: 'localhost:3000', 'x-vercel-forwarded-for': '10.0.0.5' }, query: { title: 'Eetha', city: 'bengaluru' } },
+      {
+        method: 'GET',
+        headers: { host: 'localhost:3000', 'x-vercel-forwarded-for': '10.0.0.5' },
+        query: { title: 'Eetha', city: 'bengaluru', releaseDate: '2026-12-04' },
+      },
       okRes
     );
     const out = okRes._get();
     expect(out.statusCode).toBe(200);
     expect(out.headers['cache-control']).toContain('s-maxage=1800');
     expect(out.body.ok).toBe(true);
+    expect(out.body.bookingsOpen).toBe(true);
+    expect(out.body.platforms.every((p) => p.direct)).toBe(true);
     expect(out.body.platforms.find((p) => p.id === 'district').direct).toBe(true);
     expect(out.body.platforms.find((p) => p.id === 'pvr').direct).toBe(true);
+    expect(out.body.platforms.find((p) => p.id === 'bms')).toBeUndefined();
   });
 });
