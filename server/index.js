@@ -614,17 +614,6 @@ app.use('/api/tmdb', (req, res) => {
   return tmdbProxyHandler(proxyReq, res);
 });
 app.get('/api/omdb', (req, res) => omdbProxyHandler(req, res));
-app.get('/api/ticket-links', (req, res) => ticketLinksHandler(req, res));
-
-/**
- * Health check endpoint (minimal surface)
- */
-app.get('/api/health', (_req, res) => {
-  const isHealthy = !tmdbCircuitBreaker.isOpen();
-  res.json({
-    status: isHealthy ? 'ok' : 'degraded'
-  });
-});
 
 // Automatic cron refresh every 6 hours: at minute 0 past every 6th hour (with concurrency lock to avoid overlap)
 let isCronRunning = false;
