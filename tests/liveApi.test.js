@@ -278,21 +278,29 @@ describe('Live TMDB / OMDb Serverless Endpoints & Hardening', () => {
     expect((await invokeHandler(imdbRatingHandler, { id: 'tt27988879', fresh: '1' })).statusCode).toBe(400);
 
     let omdbCalls = 0;
+    let imdbGqlCalls = 0;
     const requestedUrls = [];
     vi.stubGlobal('fetch', vi.fn(async (url) => {
       const u = String(url);
       requestedUrls.push(u);
-      omdbCalls += 1;
       await new Promise((r) => setTimeout(r, 15));
-      if (u.includes('tt27988879')) {
-        return new Response(JSON.stringify({
-          Response: 'True',
-          imdbID: 'tt27988879',
-          imdbRating: '8.7',
-          imdbVotes: '50,120'
-        }), { status: 200 });
+      if (u.includes('caching.graphql.imdb.com')) {
+        imdbGqlCalls += 1;
+        return new Response(JSON.stringify({ data: { title: null } }), { status: 200 });
       }
-      return new Response(JSON.stringify({ Response: 'False', Error: 'Movie not found!' }), { status: 200 });
+      if (u.includes('omdbapi.com')) {
+        omdbCalls += 1;
+        if (u.includes('tt27988879')) {
+          return new Response(JSON.stringify({
+            Response: 'True',
+            imdbID: 'tt27988879',
+            imdbRating: '8.7',
+            imdbVotes: '50,120'
+          }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ Response: 'False', Error: 'Movie not found!' }), { status: 200 });
+      }
+      return new Response('Not found', { status: 404 });
     }));
 
     const [r1, r2, r3] = await Promise.all([
@@ -300,6 +308,7 @@ describe('Live TMDB / OMDb Serverless Endpoints & Hardening', () => {
       invokeHandler(imdbRatingHandler, { id: 'tt27988879', cb: '2', timestamp: '222' }),
       invokeHandler(imdbRatingHandler, { id: 'tt27988879', rand: '3' })
     ]);
+    expect(imdbGqlCalls).toBe(1);
     expect(omdbCalls).toBe(1);
     expect(r1.statusCode).toBe(200);
     expect(r2.statusCode).toBe(200);

@@ -331,9 +331,12 @@ export function verifyMovie(tier1Data, omdbData, todayInput) {
   const rawLang = tier1Data.original_language || (omdbData?.Language && omdbData.Language !== 'N/A' ? omdbData.Language : undefined);
   const industry = mapLanguageToIndustry(rawLang);
 
+  const isUnreleased = Boolean(
+    verifiedYMD && toDayNumber(verifiedYMD.y, verifiedYMD.m, verifiedYMD.d) > todayDayNum
+  );
   let imdbRating = undefined;
   let imdbVotes = undefined;
-  if (omdbData?.imdbRating && omdbData.imdbRating !== 'N/A') {
+  if (!isUnreleased && omdbData?.imdbRating && omdbData.imdbRating !== 'N/A') {
     imdbRating = String(omdbData.imdbRating);
     if (omdbData.imdbVotes && omdbData.imdbVotes !== 'N/A') {
       const v = parseInt(omdbData.imdbVotes.replace(/,/g, ''), 10);

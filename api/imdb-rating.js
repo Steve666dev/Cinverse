@@ -7,7 +7,7 @@ import { clearProxyCache, fetchUpstreamWithCache } from '../lib/upstreamProxy.js
 import { formatImdbVotes } from '../server/imdbDataset.js';
 import { fetchImdbLiveDetails, clearImdbLiveFallbackCache } from '../lib/imdbLiveFallback.js';
 
-const RESPONSE_TTL_MS = 60 * 60 * 1000;
+const RESPONSE_TTL_MS = 15 * 60 * 1000;
 const PARTIAL_RESPONSE_TTL_MS = 120_000;
 const OMDB_TTL_MS = 24 * 60 * 60 * 1000;
 const BATCH_CONCURRENCY = 5;
@@ -216,14 +216,16 @@ export default async function handler(req, res) {
         const fallbackIds = [];
 
         await mapWithConcurrency(uniqueIds, BATCH_CONCURRENCY, async (singleId) => {
-          const omdbLive = OMDB_KEY ? await fetchOmdbCached({ i: singleId }, OMDB_KEY) : null;
-          if (omdbLive) {
-            ratings[singleId] = omdbLive;
-            return;
-          }
+          // 1. Live IMDb.com (GraphQL / Ratings Widget / JSON-LD) FIRST so score matches IMDb.com exactly
           const imdbLive = await fetchImdbLiveDetails(singleId, { timeoutMs: 2500 });
           if (imdbLive && imdbLive.numericRating > 0 && imdbLive.rating) {
             ratings[singleId] = imdbLive;
+            return;
+          }
+          // 2. OMDb API fallback when live IMDb endpoints are unavailable
+          const omdbLive = OMDB_KEY ? await fetchOmdbCached({ i: singleId }, OMDB_KEY) : null;
+          if (omdbLive) {
+            ratings[singleId] = omdbLive;
             return;
           }
           fallbackIds.push(singleId);
@@ -251,6 +253,16 @@ export default async function handler(req, res) {
       }
 
       if (mode === 'single') {
+        // 1. Live IMDb.com (GraphQL / Ratings Widget / JSON-LD) FIRST for exact IMDb.com parity
+        const imdbLive = await fetchImdbLiveDetails(cleanId, { timeoutMs: 2500 });
+        if (imdbLive && imdbLive.numericRating > 0 && imdbLive.rating) {
+          const payload = { ok: true, ...imdbLive };
+          if (responseCache.size >= 500) { responseCache.delete(responseCache.keys().next().value); }
+          responseCache.set(cacheKey, { payload, expiresAt: Date.now() + RESPONSE_TTL_MS });
+          return { status: 200, payload, cacheControl: SUCCESS_CACHE_CONTROL };
+        }
+
+        // 2. OMDb API fallback when live IMDb is unavailable
         if (OMDB_KEY) {
           const live = await fetchOmdbCached({ i: cleanId }, OMDB_KEY);
           if (live) {
@@ -259,14 +271,6 @@ export default async function handler(req, res) {
             responseCache.set(cacheKey, { payload, expiresAt: Date.now() + RESPONSE_TTL_MS });
             return { status: 200, payload, cacheControl: SUCCESS_CACHE_CONTROL };
           }
-        }
-
-        const imdbLive = await fetchImdbLiveDetails(cleanId, { timeoutMs: 2500 });
-        if (imdbLive && imdbLive.numericRating > 0 && imdbLive.rating) {
-          const payload = { ok: true, ...imdbLive };
-          if (responseCache.size >= 500) { responseCache.delete(responseCache.keys().next().value); }
-          responseCache.set(cacheKey, { payload, expiresAt: Date.now() + RESPONSE_TTL_MS });
-          return { status: 200, payload, cacheControl: SUCCESS_CACHE_CONTROL };
         }
 
         const ratingsMap = loadStaticRatingsMap();
@@ -290,7 +294,14 @@ export default async function handler(req, res) {
         if (cleanYear) params.y = cleanYear;
         const live = await fetchOmdbCached(params, OMDB_KEY);
         if (live) {
-          const payload = { ok: true, ...live };
+          let best = live;
+          if (live.imdbId && IMDB_ID_RE.test(live.imdbId)) {
+            const imdbLive = await fetchImdbLiveDetails(live.imdbId, { timeoutMs: 2000 }).catch(() => null);
+            if (imdbLive && imdbLive.numericRating > 0 && imdbLive.rating) {
+              best = { ...live, ...imdbLive };
+            }
+          }
+          const payload = { ok: true, ...best };
           if (responseCache.size >= 500) { responseCache.delete(responseCache.keys().next().value); }
           responseCache.set(cacheKey, { payload, expiresAt: Date.now() + RESPONSE_TTL_MS });
           return { status: 200, payload, cacheControl: SUCCESS_CACHE_CONTROL };

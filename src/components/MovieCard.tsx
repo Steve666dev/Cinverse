@@ -2,7 +2,7 @@ import React, { useRef, useState, useCallback, useEffect } from 'react';
 import type { Movie } from '../types';
 import { useWatchlist } from '../context/watchlistStore';
 import { BookmarkIcon } from './BookmarkIcon';
-import { formatDisplayRating } from '../utils/imdb';
+import { formatDisplayRating, isMovieUnreleased } from '../utils/imdb';
 import './MovieCard.css';
 
 interface MovieCardProps {
@@ -201,7 +201,8 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
         <div className="poster-top-bar">
           {movie.y > 0 && <span className="poster-year-badge">{movie.y}</span>}
           {(() => {
-            const badgeRating = formatDisplayRating(movie.imdbRating, movie.r);
+            if (isMovieUnreleased(movie.releaseDate, movie.y)) return null;
+            const badgeRating = formatDisplayRating(movie.imdbRating);
             return badgeRating ? <span className="poster-rating-badge">★ {badgeRating}</span> : null;
           })()}
         </div>

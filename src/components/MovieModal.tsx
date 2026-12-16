@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import type { Movie, Review, CastMember } from '../types';
 import { useWatchlist } from '../context/watchlistStore';
 import { fetchTMDBMovieById, fetchLiveImdbRatingForMovie, fetchTrailerVideoId, fetchTrailerFallbackSources, broadcastMovieMetadataUpdate, hasFreshLiveImdb, type TrailerFallbackSources } from '../data/api';
-import { formatDisplayRating, getImdbUrl } from '../utils/imdb';
+import { formatDisplayRating, getImdbUrl, isMovieUnreleased } from '../utils/imdb';
 import { getDeviceToday } from '../utils/deviceDate';
 import { parseYMD, toDayNumber } from '../utils/releaseStatus';
 import './MovieModal.css';
@@ -258,7 +258,8 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
       setReplayNonce(0);
     });
 
-    const resolveImdbRating = (targetImdbId: string) => {
+    const resolveImdbRating = (targetImdbId: string, releaseDateOverride?: string, yearOverride?: number) => {
+      if (isMovieUnreleased(releaseDateOverride ?? targetMovie.releaseDate, yearOverride ?? targetMovie.y)) return;
       fetchLiveImdbRatingForMovie(targetImdbId, false)
         .then((live) => {
           if (!isCancelled && live && live.rating) {
@@ -302,15 +303,19 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
           if (full.watchUrl) patch.watchUrl = full.watchUrl;
           if (full.runtime) patch.runtime = full.runtime;
           if (full.dir && full.dir !== 'Unknown') patch.dir = full.dir;
+          const fullUnreleased = isMovieUnreleased(full.releaseDate || targetMovie.releaseDate, full.y || targetMovie.y);
+          if (full.releaseDate) patch.releaseDate = full.releaseDate;
           if (full.imdbId) {
             patch.imdbId = full.imdbId;
-            if (full.imdbRating) {
-              patch.imdbRating = full.imdbRating;
-              if (full.imdbVotes) patch.imdbVotes = full.imdbVotes;
-              if (full.r) patch.r = full.r;
-            }
-            if (!hasFreshLiveImdb(full.imdbId)) {
-              resolveImdbRating(full.imdbId);
+            if (!fullUnreleased) {
+              if (full.imdbRating) {
+                patch.imdbRating = full.imdbRating;
+                if (full.imdbVotes) patch.imdbVotes = full.imdbVotes;
+                if (full.r) patch.r = full.r;
+              }
+              if (!hasFreshLiveImdb(full.imdbId)) {
+                resolveImdbRating(full.imdbId, full.releaseDate || targetMovie.releaseDate, full.y || targetMovie.y);
+              }
             }
           }
           if (full.trailerUrl) {
@@ -692,7 +697,8 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                     )}
                     {(() => {
                       const imdbUrl = getImdbUrl(activeMovie.imdbId, activeMovie.t, activeMovie.y);
-                      const displayImdb = formatDisplayRating(activeMovie.imdbRating);
+                      const unreleased = isMovieUnreleased(activeMovie.releaseDate, activeMovie.y);
+                      const displayImdb = unreleased ? '' : formatDisplayRating(activeMovie.imdbRating);
                       if (displayImdb) {
                         return (
                           <span className="meta-rating" style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
@@ -712,26 +718,8 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                           </span>
                         );
                       }
-                      if (typeof activeMovie.r === 'number' && activeMovie.r > 0) {
-                        return (
-                          <span className="meta-rating" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                            <a
-                              href={imdbUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={(e) => e.stopPropagation()}
-                              className="imdb-link-badge"
-                              title={`View ${activeMovie.t} on IMDb`}
-                              aria-label={`View ${activeMovie.t} on IMDb`}
-                            >
-                              IMDb
-                            </a>
-                            <span>★ {activeMovie.r.toFixed(1)}/10</span>
-                          </span>
-                        );
-                      }
                       return (
-                        <span className="meta-rating" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#888', fontSize: '0.8rem' }}>
+                        <span className="meta-rating" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', color: '#888' }}>
                           <a
                             href={imdbUrl}
                             target="_blank"
@@ -743,7 +731,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                           >
                             IMDb
                           </a>
-                          <span>Unrated</span>
+                          <span>{unreleased ? 'Coming Soon' : 'Unrated'}</span>
                         </span>
                       );
                     })()}

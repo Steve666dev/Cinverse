@@ -17,7 +17,7 @@ import {
   isInDisplayWindow
 } from '../utils/releaseStatus';
 import { fetchLiveImdbRatingForMovie, fetchTrailerVideoId, MOVIE_METADATA_UPDATED_EVENT, type MovieMetadataPatch } from '../data/api';
-import { formatDisplayRating, getImdbUrl } from '../utils/imdb';
+import { formatDisplayRating, getImdbUrl, isMovieUnreleased } from '../utils/imdb';
 import { A24TrailerLightbox } from './A24TrailerLightbox';
 import { ChevronLeft, ChevronRight, Play, Info, List, ExternalLink } from 'lucide-react';
 import { classifySwipe } from '../utils/swipeIntent';
@@ -610,8 +610,9 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     });
   }, [films]);
 
-  // Batch resolve live authentic IMDb ratings and vote counts for all gallery movies globally
+  // Batch resolve live authentic IMDb ratings and vote counts ONLY for released gallery movies
   const filmIdsKey = films
+    .filter(f => !isMovieUnreleased(f.releaseDate, f.year, f.status))
     .map(f => f.imdbId || (f.id && String(f.id).startsWith('tt') ? f.id : null))
     .filter((id): id is string => Boolean(id))
     .join(',');
@@ -631,6 +632,13 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       setFilms(prev => {
         let changed = false;
         const next = prev.map(f => {
+          if (isMovieUnreleased(f.releaseDate, f.year, f.status)) {
+            if (f.imdbRating || f.imdbVotes || f.rating) {
+              changed = true;
+              return { ...f, imdbRating: undefined, imdbVotes: undefined, rating: undefined };
+            }
+            return f;
+          }
           if (fillMissingOnly && f.imdbRating && f.imdbRating !== 'N/A') return f;
           const filmId = f.imdbId || (f.id && String(f.id).startsWith('tt') ? f.id : null);
           const live = filmId ? ratings[filmId] : null;
@@ -693,9 +701,11 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
   const activeFilmTitle = activeFilm?.title;
   const activeFilmReleaseYear = (activeFilm?.releaseDate || '').slice(0, 4) || activeFilm?.year;
 
-  // Connect existing IMDb API globally to ensure active film has live authentic score and votes (skip duplicating recent batch call)
+  const activeFilmUnreleased = Boolean(activeFilm && isMovieUnreleased(activeFilm.releaseDate, activeFilm.year, activeFilm.status));
+
+  // Connect existing IMDb API globally to ensure active film has live authentic score and votes (skip unreleased films)
   useEffect(() => {
-    if (!activeFilmId || !activeImdbId) return;
+    if (!activeFilmId || !activeImdbId || activeFilmUnreleased) return;
     const batchTs = batchRatingResolvedAtRef.current.get(activeImdbId) || 0;
     if (activeFilmHasRating && Date.now() - batchTs < 120_000) return;
     if (Date.now() - batchTs < 15_000) return;
@@ -728,7 +738,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     return () => {
       isCancelled = true;
     };
-  }, [activeFilmId, activeImdbId, activeFilmHasRating]);
+  }, [activeFilmId, activeImdbId, activeFilmHasRating, activeFilmUnreleased]);
 
   // Keep hero discs aligned when a modal or card resolves live IMDb metadata
   useEffect(() => {
@@ -741,6 +751,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
           const matchImdb = Boolean(detail.imdbId && f.imdbId === detail.imdbId);
           const matchTmdb = Boolean(detail.tmdbId && f.tmdbId === detail.tmdbId);
           if (!matchImdb && !matchTmdb) return f;
+          if (isMovieUnreleased(f.releaseDate, f.year, f.status)) return f;
           const nextVotes = detail.imdbVotes || f.imdbVotes;
           const nextNum = detail.r || f.rating;
           if (f.imdbRating === detail.imdbRating && f.imdbVotes === nextVotes && f.rating === nextNum) return f;
@@ -1954,7 +1965,8 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
                       <span className="a24-imdb-inline-pill">IMDb</span>
                     </a>
                     {(() => {
-                      const score = formatDisplayRating(activeFilm.imdbRating, activeFilm.rating);
+                      const unreleased = isMovieUnreleased(activeFilm.releaseDate, activeFilm.year, activeFilm.status, theatricalDate.isoDate);
+                      const score = unreleased ? '' : formatDisplayRating(activeFilm.imdbRating);
                       if (score) {
                         return (
                           <>
@@ -1965,7 +1977,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
                           </>
                         );
                       }
-                      return <span style={{ color: '#888', fontSize: '0.85rem' }}>{activeFilm.status === 'upcoming' ? 'Coming Soon' : 'Not Rated Yet'}</span>;
+                      return <span style={{ color: '#888', fontSize: '0.85rem' }}>{unreleased ? 'Coming Soon' : 'Not Rated Yet'}</span>;
                     })()}
                   </p>
                 </div>
@@ -2120,11 +2132,15 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
                     {film.releaseDate}
                   </span>
                 )}
-                {formatDisplayRating(film.imdbRating, film.rating) ? (
-                  <span>★ {formatDisplayRating(film.imdbRating, film.rating)}</span>
-                ) : (
-                  <span style={{ color: '#888', fontWeight: 500 }}>{film.status === 'upcoming' ? 'Soon' : 'Unrated'}</span>
-                )}
+                {(() => {
+                  const unreleased = isMovieUnreleased(film.releaseDate, film.year, film.status, theatricalDate.isoDate);
+                  const idxScore = unreleased ? '' : formatDisplayRating(film.imdbRating);
+                  return idxScore ? (
+                    <span>★ {idxScore}</span>
+                  ) : (
+                    <span style={{ color: '#888', fontWeight: 500 }}>{unreleased ? 'Soon' : 'Unrated'}</span>
+                  );
+                })()}
               </span>
             </button>
           ))}

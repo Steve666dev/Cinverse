@@ -3,6 +3,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { formatImdbVotes, lookupImdbDatasetRatings } from './imdbDataset.js';
 import { getOmdbApiKey } from '../lib/serverKeys.js';
+import { fetchImdbLiveDetails } from '../lib/imdbLiveFallback.js';
 
 export { formatImdbVotes };
 
@@ -57,7 +58,28 @@ export async function fetchLiveImdbRating(imdbId, { forceLive = false } = {}) {
     }
   }
 
-  // 1. Live OMDb API lookup (authenticated HTTPS only)
+  // 1. Live IMDb.com GraphQL / Widget / JSON-LD lookup FIRST for exact IMDb.com score
+  try {
+    const imdbLive = await fetchImdbLiveDetails(imdbId, { timeoutMs: 2500 });
+    if (imdbLive && imdbLive.numericRating > 0 && imdbLive.rating) {
+      const entry = {
+        imdbId,
+        rating: imdbLive.rating,
+        votes: imdbLive.votes,
+        numericRating: imdbLive.numericRating,
+        numericVotes: imdbLive.numericVotes || 0,
+        source: imdbLive.source,
+        updatedAt: now
+      };
+      ratingsCache.set(imdbId, entry);
+      saveCache();
+      return entry;
+    }
+  } catch {
+    // Fall through to OMDb / dataset
+  }
+
+  // 2. Live OMDb API fallback (authenticated HTTPS only)
   const omdbKey = getOmdbApiKey();
   if (omdbKey) {
     try {
@@ -146,7 +168,7 @@ export async function fetchBatchLiveImdbRatings(ids, { forceLive = false } = {})
   const out = {};
   const unresolvedIds = [];
 
-  if (getOmdbApiKey()) {
+  if (cleanIds.length > 0) {
     await runWithConcurrency(5, cleanIds, async (singleId) => {
       const live = await fetchLiveImdbRating(singleId, { forceLive });
       if (live && live.numericRating > 0 && live.rating) {

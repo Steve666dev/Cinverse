@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
+import { isMovieUnreleased } from './utils/imdb';
 import Header from './components/Header';
 import FeedbackButton from './components/FeedbackButton';
 import { BorderBeam } from './components/ui/border-beam';
@@ -157,14 +158,21 @@ function AppInner() {
 
       const updated: Movie = { ...m };
       let changed = false;
+      const unreleased = isMovieUnreleased(updated.releaseDate, updated.y);
       if (detail.tmdbId && !updated.tmdbId) { updated.tmdbId = detail.tmdbId; changed = true; }
       if (detail.imdbId && updated.imdbId !== detail.imdbId) { updated.imdbId = detail.imdbId; changed = true; }
-      if (detail.imdbRating && detail.imdbRating !== 'N/A' && updated.imdbRating !== detail.imdbRating) {
-        updated.imdbRating = detail.imdbRating;
-        changed = true;
+      if (unreleased) {
+        if (updated.imdbRating !== undefined) { updated.imdbRating = undefined; changed = true; }
+        if (updated.imdbVotes !== undefined) { updated.imdbVotes = undefined; changed = true; }
+        if (updated.r !== 0) { updated.r = 0; changed = true; }
+      } else {
+        if (detail.imdbRating && detail.imdbRating !== 'N/A' && updated.imdbRating !== detail.imdbRating) {
+          updated.imdbRating = detail.imdbRating;
+          changed = true;
+        }
+        if (detail.imdbVotes && updated.imdbVotes !== detail.imdbVotes) { updated.imdbVotes = detail.imdbVotes; changed = true; }
+        if (typeof detail.r === 'number' && detail.r > 0 && updated.r !== detail.r) { updated.r = detail.r; changed = true; }
       }
-      if (detail.imdbVotes && updated.imdbVotes !== detail.imdbVotes) { updated.imdbVotes = detail.imdbVotes; changed = true; }
-      if (typeof detail.r === 'number' && detail.r > 0 && updated.r !== detail.r) { updated.r = detail.r; changed = true; }
       if (typeof detail.runtime === 'number' && detail.runtime > 0 && updated.runtime !== detail.runtime) { updated.runtime = detail.runtime; changed = true; }
       if (detail.dir && detail.dir !== 'Unknown' && (!updated.dir || updated.dir === 'Unknown')) { updated.dir = detail.dir; changed = true; }
       if (detail.tagline && detail.tagline !== updated.tagline) { updated.tagline = detail.tagline; changed = true; }

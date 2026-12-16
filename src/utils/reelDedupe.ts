@@ -1,4 +1,5 @@
 import type { Movie } from '../types';
+import { isMovieUnreleased } from './imdb';
 
 export interface HomepageReelsInput {
   forYou: Movie[];
@@ -117,15 +118,19 @@ export function mergeCanonicalMovie(primary: Movie, secondary: Movie): Movie {
     ? primary.reviews
     : secondary.reviews;
 
+  const mergedReleaseDate = primary.releaseDate || secondary.releaseDate;
+  const mergedYear = primary.y > 0 ? primary.y : secondary.y;
+  const unreleased = isMovieUnreleased(mergedReleaseDate, mergedYear);
+
   return {
     ...secondary,
     ...primary,
     id: primary.id || secondary.id,
     tmdbId: primary.tmdbId ?? secondary.tmdbId,
     imdbId: primary.imdbId || secondary.imdbId,
-    imdbRating,
-    imdbVotes,
-    r,
+    imdbRating: unreleased ? undefined : imdbRating,
+    imdbVotes: unreleased ? undefined : imdbVotes,
+    r: unreleased ? 0 : r,
     runtime: primary.runtime > 0 ? primary.runtime : (secondary.runtime > 0 ? secondary.runtime : 0),
     y: primary.y > 0 ? primary.y : secondary.y,
     releaseDate: primary.releaseDate || secondary.releaseDate,

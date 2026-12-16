@@ -1,4 +1,5 @@
 import { safeSessionStorage } from '../utils/safeStorage';
+import { isMovieUnreleased } from '../utils/imdb';
 import { fetchWithTimeout } from '../utils/fetchTimeout';
 import type { Movie, CastMember, ActorDetails, WatchProvider, Review } from '../types';
 import { getIndiaToday } from '../../lib/releaseWindow.js';
@@ -614,8 +615,10 @@ const parseTMDb = (data: TmdbMovieDetail | null | undefined, index: number): Mov
   const poster = data.poster_path
     ? formatPosterUrl(data.poster_path, 'w500')
     : (data.backdrop_path ? formatPosterUrl(data.backdrop_path, 'w500') : undefined);
-  const year   = data.release_date ? parseInt(data.release_date.split('-')[0]) : 0;
-  const rating = data.vote_average ? parseFloat(data.vote_average.toFixed(1)) : 0;
+  const releaseDateStr = data.release_date || data.first_air_date || undefined;
+  const year   = releaseDateStr ? parseInt(releaseDateStr.split('-')[0]) : 0;
+  const unreleased = isMovieUnreleased(releaseDateStr, year);
+  const rating = !unreleased && data.vote_average ? parseFloat(data.vote_average.toFixed(1)) : 0;
   const director = data.credits?.crew?.find((c) => c.job === 'Director')?.name || 'Unknown';
   const castMembers: CastMember[] = data.credits?.cast?.slice(0, 12).map((c) => ({
     id: c.id,
@@ -983,7 +986,12 @@ export const fetchTMDBMovieById = async (
         reviews: movie.reviews
       });
 
-      if (movie.imdbId && !options?.skipBackgroundImdb && !hasFreshLiveImdb(movie.imdbId)) {
+      const movieUnreleased = isMovieUnreleased(movie.releaseDate, movie.y);
+      if (movieUnreleased) {
+        movie.imdbRating = undefined;
+        movie.imdbVotes = undefined;
+        movie.r = 0;
+      } else if (movie.imdbId && !options?.skipBackgroundImdb && !hasFreshLiveImdb(movie.imdbId)) {
         fetchLiveImdbRatingForMovie(movie.imdbId, false).catch(() => {});
       }
 
@@ -1041,7 +1049,8 @@ export const fetchActorFilmography = async (actorIdOrName: number | string): Pro
     const movies: Movie[] = sortedMovies.slice(0, 40).map((m, idx) => {
       const genre = m.genre_ids?.[0] ? tmdbGenreName(m.genre_ids[0]) : 'Drama';
       const year = m.release_date ? parseInt(m.release_date.split('-')[0]) : 0;
-      const rating = (typeof m.vote_average === 'number' && m.vote_average > 0)
+      const unreleased = isMovieUnreleased(m.release_date, year);
+      const rating = (!unreleased && typeof m.vote_average === 'number' && m.vote_average > 0)
         ? parseFloat(m.vote_average.toFixed(1))
         : 0;
       const poster = m.poster_path ? formatPosterUrl(m.poster_path, 'w500') : undefined;
@@ -1216,6 +1225,7 @@ export const loadStaticImdbCache = async (): Promise<void> => {
         dailyFetchedMs = data?.meta?.fetchedAt ? new Date(data.meta.fetchedAt).getTime() : 0;
         if (Array.isArray(data?.movies)) {
           for (const m of data.movies) {
+            if (isMovieUnreleased(m.releaseDate, m.year, m.status)) continue;
             const formatted = formatImdbRatingValue(m.rating ?? m.imdbRating);
             const parsedRuntime = typeof m.runtime === 'number' ? m.runtime : parseRuntime(m.runtime);
             const tmdbIdNum = typeof m.tmdbId === 'number' && m.tmdbId > 0 ? m.tmdbId : undefined;
@@ -1351,23 +1361,36 @@ export const enrichMoviesWithLiveImdb = async (movies: Movie[]): Promise<Movie[]
 
   for (const m of movies) {
     if (!m) continue;
-    // 1. Direct IMDb / TMDB ID match
-    if (m.imdbId && memoryImdbIdMap.has(m.imdbId)) {
-      copyEntryToMovie(m, memoryImdbIdMap.get(m.imdbId)!);
+    // Never enrich or show ratings for unreleased movies
+    if (isMovieUnreleased(m.releaseDate, m.y)) {
+      m.imdbRating = undefined;
+      m.imdbVotes = undefined;
+      m.r = 0;
       continue;
+    }
+    // 1. Direct IMDb / TMDB ID match — only short-circuit if entry is a FRESH live IMDb rating (never stale static fallback)
+    if (m.imdbId && memoryImdbIdMap.has(m.imdbId)) {
+      const hit = memoryImdbIdMap.get(m.imdbId)!;
+      if (!hit.isFallback) {
+        copyEntryToMovie(m, hit);
+        continue;
+      }
     }
     if (m.tmdbId && memoryTmdbIdMap.has(m.tmdbId)) {
-      copyEntryToMovie(m, memoryTmdbIdMap.get(m.tmdbId)!);
-      continue;
+      const hit = memoryTmdbIdMap.get(m.tmdbId)!;
+      if (!hit.isFallback) {
+        copyEntryToMovie(m, hit);
+        continue;
+      }
     }
 
-    // 2. Strict title+year match (never match bare title when year is known)
+    // 2. Strict title+year match (only short-circuit on fresh live entry)
     const cleanTitle = (m.t || '').toLowerCase().replace(/[^a-z0-9]/g, '');
     const qualifiedKey = m.y ? `${cleanTitle}|${m.y}` : '';
     const titleHit = qualifiedKey
       ? memoryImdbTitleMap.get(qualifiedKey)
       : (cleanTitle ? memoryImdbTitleMap.get(cleanTitle) : undefined);
-    if (titleHit) {
+    if (titleHit && !titleHit.isFallback) {
       copyEntryToMovie(m, titleHit);
       continue;
     }
@@ -1411,8 +1434,9 @@ export const enrichMoviesWithLiveImdb = async (movies: Movie[]): Promise<Movie[]
       if (full.trailerUrl && !m.trailerUrl) m.trailerUrl = full.trailerUrl;
       if (full.reviews?.length && !m.reviews?.length) m.reviews = full.reviews;
 
-      if (m.imdbId && memoryImdbIdMap.has(m.imdbId)) {
-        copyEntryToMovie(m, memoryImdbIdMap.get(m.imdbId)!);
+      const cachedLive = m.imdbId ? memoryImdbIdMap.get(m.imdbId) : undefined;
+      if (cachedLive && !cachedLive.isFallback && hasFreshLiveImdb(m.imdbId)) {
+        copyEntryToMovie(m, cachedLive);
       } else if (m.imdbId && /^tt\d{7,10}$/.test(m.imdbId)) {
         missingImdbIds.push(m.imdbId);
       }
@@ -1537,8 +1561,10 @@ export const getCurrentDateTracking = () => {
 // ─── Direct Discover Parser: Converts raw TMDB discover items instantly with 100% verified posters ───
 export const parseTMDBDiscoverMovie = (m: TmdbMovieDetail, index: number): Movie => {
   const genre = m.genre_ids?.[0] ? tmdbGenreName(m.genre_ids[0]) : (m.genres?.[0]?.name || 'Drama');
-  const year = m.release_date ? (parseInt(m.release_date.split('-')[0]) || 0) : (m.first_air_date ? parseInt(m.first_air_date.split('-')[0]) || 0 : 0);
-  const rating = (typeof m.vote_average === 'number' && m.vote_average > 0)
+  const releaseDateStr = m.release_date || m.first_air_date || undefined;
+  const year = releaseDateStr ? (parseInt(releaseDateStr.split('-')[0]) || 0) : 0;
+  const unreleased = isMovieUnreleased(releaseDateStr, year);
+  const rating = (!unreleased && typeof m.vote_average === 'number' && m.vote_average > 0)
     ? parseFloat(m.vote_average.toFixed(1))
     : 0;
   const poster = m.poster_path
@@ -1644,7 +1670,7 @@ const fetchDiscoverWithFallback = async (
 
 export const fetchIndiaTrendingMovies = async (): Promise<Movie[]> => {
   const { year, todayStr } = getCurrentDateTracking();
-  const cacheKey = `cx_india_trending_${todayStr}_v2026_strict_v4`;
+  const cacheKey = `cx_india_trending_${todayStr}_v2026_strict_v5`;
   const cached = loadCached(cacheKey);
   if (cached && cached.length > 0) return cached;
 
@@ -1669,7 +1695,7 @@ export const fetchIndiaTrendingMovies = async (): Promise<Movie[]> => {
 
 export const fetchTrendingMovies = async (): Promise<Movie[]> => {
   const { year, todayStr } = getCurrentDateTracking();
-  const cacheKey = `cx_trending_${todayStr}_v2026_strict_v4`;
+  const cacheKey = `cx_trending_${todayStr}_v2026_strict_v5`;
   const cached = loadCached(cacheKey);
   if (cached && cached.length > 0) return cached;
 
@@ -1694,7 +1720,7 @@ export const fetchTrendingMovies = async (): Promise<Movie[]> => {
 
 export const fetchScifiMovies = async (): Promise<Movie[]> => {
   const { year, todayStr } = getCurrentDateTracking();
-  const cacheKey = `cx_scifi_${todayStr}_v2026_strict_v4`;
+  const cacheKey = `cx_scifi_${todayStr}_v2026_strict_v5`;
   const cached = loadCached(cacheKey);
   if (cached && cached.length > 0) return cached;
 
@@ -1719,7 +1745,7 @@ export const fetchScifiMovies = async (): Promise<Movie[]> => {
 
 export const fetchRomanceDramaMovies = async (): Promise<Movie[]> => {
   const { year, todayStr } = getCurrentDateTracking();
-  const cacheKey = `cx_drama_${todayStr}_v2026_strict_v4`;
+  const cacheKey = `cx_drama_${todayStr}_v2026_strict_v5`;
   const cached = loadCached(cacheKey);
   if (cached && cached.length > 0) return cached;
 

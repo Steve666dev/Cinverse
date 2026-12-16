@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { CastMember, ActorDetails, Movie } from '../types';
 import { fetchActorFilmography, MOVIE_METADATA_UPDATED_EVENT, type MovieMetadataPatch } from '../data/api';
-import { formatDisplayRating } from '../utils/imdb';
+import { formatDisplayRating, isMovieUnreleased } from '../utils/imdb';
 import { ScrollProgress } from '@/components/core/scroll-progress';
 import { lockBodyScroll, unlockBodyScroll } from '../utils/scrollLock';
 import { useDialogFocusTrap } from '../utils/dialogFocusTrap';
@@ -207,7 +207,8 @@ const ActorModal: React.FC<ActorModalProps> = ({ actor, onClose, onSelectMovie }
                       <div className={`poster-art motif-${m.motif} w-full h-full`} />
                     )}
                     {(() => {
-                      const cardRating = formatDisplayRating(m.imdbRating, m.r);
+                      if (isMovieUnreleased(m.releaseDate, m.y)) return null;
+                      const cardRating = formatDisplayRating(m.imdbRating);
                       return cardRating ? <div className="filmo-rating">★ {cardRating}</div> : null;
                     })()}
                   </div>
