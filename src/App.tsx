@@ -18,6 +18,7 @@ import { GlowEffectButton } from './components/GlowEffectButton';
 import IntroLoader from './components/IntroLoader';
 import ErrorBoundary from './components/ErrorBoundary';
 import { safeSessionStorage } from './utils/safeStorage';
+import { dedupeHomepageReels, mergeCanonicalMovie } from './utils/reelDedupe';
 import { attachVisualViewportVars } from './utils/visualViewportInset';
 import { prefersReducedMotion } from './utils/motionPrefs';
 import type { Movie, CastMember } from './types';
@@ -365,14 +366,46 @@ function AppInner() {
     }
   };
 
+  const dedupedReels = useMemo(() => {
+    return dedupeHomepageReels(
+      {
+        forYou: forYouMovies,
+        indiaTrending: indiaTrendingMovies,
+        globalTrending: trendingMovies,
+        scifi: scifiMovies,
+        romance: romanceMovies,
+      },
+      14
+    );
+  }, [forYouMovies, indiaTrendingMovies, trendingMovies, scifiMovies, romanceMovies]);
+
   const uniqueMoviesMap = useMemo(() => {
     const map = new Map<number, Movie>();
     [
-      ...hydratedWatchlistMovies, ...forYouMovies, ...indiaTrendingMovies, ...trendingMovies,
-      ...scifiMovies, ...romanceMovies, ...searchResults, ...exploredMovies
-    ].forEach(m => map.set(m.id, m));
+      ...hydratedWatchlistMovies,
+      ...dedupedReels.forYou,
+      ...dedupedReels.indiaTrending,
+      ...dedupedReels.globalTrending,
+      ...dedupedReels.scifi,
+      ...dedupedReels.romance,
+      ...forYouMovies,
+      ...indiaTrendingMovies,
+      ...trendingMovies,
+      ...scifiMovies,
+      ...romanceMovies,
+      ...searchResults,
+      ...exploredMovies,
+    ].forEach((m) => {
+      const prev = map.get(m.id);
+      map.set(m.id, prev ? mergeCanonicalMovie(prev, m) : m);
+    });
     return map;
-  }, [hydratedWatchlistMovies, forYouMovies, indiaTrendingMovies, trendingMovies, scifiMovies, romanceMovies, searchResults, exploredMovies]);
+  }, [hydratedWatchlistMovies, dedupedReels, forYouMovies, indiaTrendingMovies, trendingMovies, scifiMovies, romanceMovies, searchResults, exploredMovies]);
+
+  const uniqueMoviesMapRef = useRef(uniqueMoviesMap);
+  useEffect(() => {
+    uniqueMoviesMapRef.current = uniqueMoviesMap;
+  }, [uniqueMoviesMap]);
 
   useEffect(() => {
     const missingIds = Array.from(watchlist).filter(
@@ -444,8 +477,10 @@ function AppInner() {
   };
 
   const handleOpenModal = useCallback((movie: Movie) => {
-    setSelectedMovie(movie);
-    recordTaste(movie);
+    const canonical = uniqueMoviesMapRef.current.get(movie.id);
+    const resolved = canonical ? mergeCanonicalMovie(canonical, movie) : movie;
+    setSelectedMovie(resolved);
+    recordTaste(resolved);
   }, []);
 
   const handleCloseModal = useCallback(() => {
@@ -613,56 +648,56 @@ function AppInner() {
           </section>
         )}
 
-        {forYouMovies.length > 0 && (
-          <ErrorBoundary name="MovieReel:foryou" resetKeys={[forYouMovies.length]}>
+        {dedupedReels.forYou.length > 0 && (
+          <ErrorBoundary name="MovieReel:foryou" resetKeys={[dedupedReels.forYou.length]}>
             <MovieReel
               id="foryou"
               title="For You"
               description="Personalized recommendations based on what you've been watching and searching."
-              movies={forYouMovies}
+              movies={dedupedReels.forYou}
               isFirstReel
               onOpenModal={(_id, movie) => handleOpenModal(movie)}
             />
           </ErrorBoundary>
         )}
 
-        <ErrorBoundary name="MovieReel:india-trending" resetKeys={[indiaTrendingMovies.length]}>
+        <ErrorBoundary name="MovieReel:india-trending" resetKeys={[dedupedReels.indiaTrending.length]}>
           <MovieReel
             id="india-trending"
             title="India's Trending"
             description="High-octane blockbusters, pan-Indian epics, and trending cinema across India."
-            movies={indiaTrendingMovies}
-            isFirstReel={forYouMovies.length === 0}
+            movies={dedupedReels.indiaTrending}
+            isFirstReel={dedupedReels.forYou.length === 0}
             onOpenModal={(_id, movie) => handleOpenModal(movie)}
           />
         </ErrorBoundary>
 
-        <ErrorBoundary name="MovieReel:trending" resetKeys={[trendingMovies.length]}>
+        <ErrorBoundary name="MovieReel:trending" resetKeys={[dedupedReels.globalTrending.length]}>
           <MovieReel
             id="trending"
             title="Global Trending"
             description="Critically acclaimed films the whole world is watching right now."
-            movies={trendingMovies}
+            movies={dedupedReels.globalTrending}
             onOpenModal={(_id, movie) => handleOpenModal(movie)}
           />
         </ErrorBoundary>
 
-        <ErrorBoundary name="MovieReel:scifi" resetKeys={[scifiMovies.length]}>
+        <ErrorBoundary name="MovieReel:scifi" resetKeys={[dedupedReels.scifi.length]}>
           <MovieReel
             id="scifi"
             title="Worlds Beyond Ours"
             description="Sci-fi and fantasy — for when reality needs a rewrite."
-            movies={scifiMovies}
+            movies={dedupedReels.scifi}
             onOpenModal={(_id, movie) => handleOpenModal(movie)}
           />
         </ErrorBoundary>
 
-        <ErrorBoundary name="MovieReel:drama" resetKeys={[romanceMovies.length]}>
+        <ErrorBoundary name="MovieReel:drama" resetKeys={[dedupedReels.romance.length]}>
           <MovieReel
             id="drama"
             title="Heart & Soul"
             description="Emotionally gripping dramas and romance that stay with you."
-            movies={romanceMovies}
+            movies={dedupedReels.romance}
             onOpenModal={(_id, movie) => handleOpenModal(movie)}
           />
         </ErrorBoundary>
