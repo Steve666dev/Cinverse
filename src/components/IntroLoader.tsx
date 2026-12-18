@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { fetchVerifiedMoviesApi } from '../data/api';
 import { fetchWithTimeout } from '../utils/fetchWithTimeout';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
@@ -584,8 +585,7 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false, onLoopCo
                 )
                 .catch(() => [] as string[])
             ),
-            fetchWithTimeout(`/api/movies?today=${encodeURIComponent(getDeviceToday().iso)}`, { signal: fetchAbortController.signal }, 4500)
-              .then((r) => (r.ok ? r.json() : null))
+            fetchVerifiedMoviesApi(getDeviceToday().iso, 12000)
               .then((d) =>
                 Array.isArray(d?.movies)
                   ? (d.movies as Array<{ posterUrl?: string }>)

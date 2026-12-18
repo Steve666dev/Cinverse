@@ -250,14 +250,21 @@ const ADVANCED_DEFAULTS = {
 }
 
 const MOVED_CONTROLS: { into: Record<string, string>; out: Record<string, string> } = { into: {}, out: { hover: "advanced" } }
-const GROUP_FALLBACKS: Record<string, any> = { advanced: ADVANCED_DEFAULTS }
-function withMovedControls(props: any): any {
-    const out = { ...props }
-    for (const [k, g] of Object.entries(MOVED_CONTROLS.into)) out[k] = props?.[g]?.[k] ?? GROUP_FALLBACKS[g]?.[k]
-    for (const [k, g] of Object.entries(MOVED_CONTROLS.out)) {
-        if (out[k] !== undefined) out[g] = { ...(out[g] ?? {}), [k]: out[k] }
+const GROUP_FALLBACKS: Record<string, Record<string, unknown>> = { advanced: ADVANCED_DEFAULTS as unknown as Record<string, unknown> }
+function withMovedControls<T extends Props>(props: T): T {
+    const src = props as unknown as Record<string, unknown>
+    const out: Record<string, unknown> = { ...src }
+    for (const [k, g] of Object.entries(MOVED_CONTROLS.into)) {
+        const groupObj = src[g] as Record<string, unknown> | undefined
+        out[k] = groupObj?.[k] ?? GROUP_FALLBACKS[g]?.[k]
     }
-    return out
+    for (const [k, g] of Object.entries(MOVED_CONTROLS.out)) {
+        if (out[k] !== undefined) {
+            const existingGroup = (out[g] as Record<string, unknown> | undefined) ?? {}
+            out[g] = { ...existingGroup, [k]: out[k] }
+        }
+    }
+    return out as unknown as T
 }
 
 type Advanced = typeof ADVANCED_DEFAULTS
@@ -1343,7 +1350,7 @@ export function __OriginkitBase_VenomButton(props: Props) {
                     margin: 0,
                     color: textColor,
                     fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Helvetica Neue', Inter, system-ui, sans-serif",
-                    fontSize: (font as any)?.fontSize || (num(size, 42, 24, 240) <= 50 ? 13 : 16),
+                    fontSize: (font as { fontSize?: number | string } | undefined)?.fontSize || (num(size, 42, 24, 240) <= 50 ? 13 : 16),
                     fontWeight: 700,
                     letterSpacing: "-0.02em",
                     lineHeight: 1,

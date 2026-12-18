@@ -1,4 +1,5 @@
 import React from "react";
+import type { HTMLAttributes } from 'react';
 
 export function Separator({
   orientation = "horizontal",
@@ -9,8 +10,7 @@ export function Separator({
   orientation?: "horizontal" | "vertical";
   className?: string;
   style?: React.CSSProperties;
-  [key: string]: any;
-}) {
+} & HTMLAttributes<HTMLDivElement>) {
   const isVertical = orientation === "vertical";
   return (
     <div

@@ -1,6 +1,8 @@
 "use client";
+import type { HTMLAttributes } from 'react';
 
 import React, { createContext, useContext, useRef, useState } from 'react';
+import type { HTMLMotionProps } from 'framer-motion';
 import {
   motion,
   MotionValue,
@@ -181,7 +183,7 @@ export const DockItem = React.forwardRef<HTMLDivElement, DockIconProps>(
           aria-haspopup="true"
           onClick={onClick}
           onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onClick?.(); } }}
-          {...(props as any)}
+          {...(props as unknown as HTMLMotionProps<'div'>)}
         >
           {children}
         </motion.div>
@@ -200,7 +202,7 @@ export const DockIcon = React.forwardRef<HTMLDivElement, DockIconProps>(
   (props, ref) => {
     const itemContext = useDockItem();
     if (itemContext) {
-      const { children, className, ...rest } = props as any;
+      const { children, className, ...rest } = props as unknown as HTMLAttributes<HTMLDivElement>;
       return (
         <div
           ref={ref}

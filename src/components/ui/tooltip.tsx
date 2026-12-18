@@ -1,6 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useState } from "react";
+import type { HTMLAttributes } from 'react';
 import { motion, AnimatePresence } from "framer-motion";
 
 interface TooltipContextType {
@@ -42,8 +43,7 @@ export function TooltipTrigger({
   children: React.ReactNode;
   asChild?: boolean;
   className?: string;
-  [key: string]: any;
-}) {
+} & HTMLAttributes<HTMLDivElement>) {
   return (
     <div
       className={className}

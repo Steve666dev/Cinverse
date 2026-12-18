@@ -1,9 +1,10 @@
 import { safeSessionStorage } from '../utils/safeStorage';
+import type { A24Film } from './a24Films';
+import { getDeviceToday } from '../utils/deviceDate';
 import { resolveCanonicalReleaseDate, extractYearFromReleaseDate, normalizeIsoDate, type TmdbReleaseDatesRegion } from '../utils/releaseDateResolver';
 import { isMovieUnreleased } from '../utils/imdb';
 import { fetchWithTimeout } from '../utils/fetchTimeout';
 import type { Movie, CastMember, ActorDetails, WatchProvider, Review } from '../types';
-import { getIndiaToday } from '../../lib/releaseWindow.js';
 
 // ─── Minimal Upstream Shape Interfaces ────────────────────────────────────────
 interface TmdbProviderItem {
@@ -145,11 +146,12 @@ const omdbProxyUrl = (params: { i?: string; t?: string; y?: string | number; plo
 export const formatPosterUrl = (posterPath?: string, size: 'w342' | 'w500' | 'w780' | 'original' = 'w342'): string => {
   if (!posterPath) return '';
   const clean = posterPath.trim();
-  if (clean.startsWith('http://') || clean.startsWith('https://')) {
-    if (clean.includes('image.tmdb.org/t/p/')) {
-      return clean.replace(/\/t\/p\/(w\d+|original)\//, `/t/p/${size}/`);
+  if (/^https?:\/\//i.test(clean)) {
+    const httpsUrl = clean.replace(/^http:\/\//i, 'https://');
+    if (httpsUrl.includes('image.tmdb.org/t/p/')) {
+      return httpsUrl.replace(/\/t\/p\/(w\d+|original)\//, `/t/p/${size}/`);
     }
-    return clean;
+    return httpsUrl;
   }
   const normalized = clean.startsWith('/') ? clean : `/${clean}`;
   return `https://image.tmdb.org/t/p/${size}${normalized}`;
@@ -1230,21 +1232,95 @@ function syncImdbEntryInMemory(
   }
 }
 
+export interface VerifiedMoviesApiPayload {
+  ok?: boolean;
+  fallback?: boolean;
+  source?: string;
+  meta?: { fetchedAt?: string };
+  movies?: A24Film[];
+}
+
+const VERIFIED_MOVIES_SUCCESS_TTL_MS = 60_000;
+const VERIFIED_MOVIES_FAILURE_TTL_MS = 15_000;
+const verifiedMoviesApiCache = new Map<string, { data: VerifiedMoviesApiPayload | null; expiresAt: number }>();
+const verifiedMoviesApiInFlight = new Map<string, Promise<VerifiedMoviesApiPayload | null>>();
+
+export const _resetVerifiedMoviesApiCacheForTests = (): void => {
+  verifiedMoviesApiCache.clear();
+  verifiedMoviesApiInFlight.clear();
+};
+
+/**
+ * Shared, in-flight coalesced client loader for /api/movies so IntroLoader,
+ * MoviesGallery, and IMDb cache warmups share ONE single network request.
+ */
+export const fetchVerifiedMoviesApi = async (
+  todayIso?: string,
+  timeoutMs = 12000,
+  forceRefresh = false
+): Promise<VerifiedMoviesApiPayload | null> => {
+  const iso = (todayIso && /^\d{4}-\d{2}-\d{2}$/.test(todayIso.trim()))
+    ? todayIso.trim()
+    : getDeviceToday().iso;
+
+  if (!forceRefresh) {
+    const cached = verifiedMoviesApiCache.get(iso);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data;
+    }
+    const pending = verifiedMoviesApiInFlight.get(iso);
+    if (pending) return pending;
+  }
+
+  const run = (async (): Promise<VerifiedMoviesApiPayload | null> => {
+    try {
+      const res = await fetchWithTimeout(
+        `/api/movies?today=${encodeURIComponent(iso)}`,
+        {},
+        timeoutMs
+      ).catch(() => null);
+      if (!res || !res.ok) {
+        verifiedMoviesApiCache.set(iso, { data: null, expiresAt: Date.now() + VERIFIED_MOVIES_FAILURE_TTL_MS });
+        return null;
+      }
+      const contentType = (res.headers?.get?.('content-type') || '').toLowerCase();
+      if (contentType.includes('text/html')) {
+        verifiedMoviesApiCache.set(iso, { data: null, expiresAt: Date.now() + VERIFIED_MOVIES_FAILURE_TTL_MS });
+        return null;
+      }
+      const data = (await res.json().catch(() => null)) as VerifiedMoviesApiPayload | null;
+      if (data && Array.isArray(data.movies)) {
+        verifiedMoviesApiCache.set(iso, { data, expiresAt: Date.now() + VERIFIED_MOVIES_SUCCESS_TTL_MS });
+        return data;
+      }
+      verifiedMoviesApiCache.set(iso, { data: null, expiresAt: Date.now() + VERIFIED_MOVIES_FAILURE_TTL_MS });
+      return null;
+    } catch {
+      verifiedMoviesApiCache.set(iso, { data: null, expiresAt: Date.now() + VERIFIED_MOVIES_FAILURE_TTL_MS });
+      return null;
+    } finally {
+      verifiedMoviesApiInFlight.delete(iso);
+    }
+  })();
+
+  verifiedMoviesApiInFlight.set(iso, run);
+  return run;
+};
+
 export const loadStaticImdbCache = async (): Promise<void> => {
   if (isLiveCacheLoaded) return;
   if (liveCachePromise) return liveCachePromise;
 
   liveCachePromise = (async () => {
     try {
-      const todayStr = getIndiaToday().iso;
+      const todayStr = getDeviceToday().iso;
       let loadedAnySource = false;
-      // Live /api/movies runs first so newer OMDb/live ratings cannot be overwritten by static fallback
-      const dailyRes = await fetchWithTimeout(`/api/movies?today=${todayStr}`, {}, 8000).catch(() => null);
+      // Share the coalesced /api/movies request so boot triggers only ONE network call
+      const data = await fetchVerifiedMoviesApi(todayStr, 12000).catch(() => null);
       let dailyIsFallback = true;
       let dailyFetchedMs = 0;
-      if (dailyRes && dailyRes.ok) {
+      if (data) {
         loadedAnySource = true;
-        const data = await dailyRes.json().catch(() => null);
         dailyIsFallback = Boolean(data?.fallback);
         dailyFetchedMs = data?.meta?.fetchedAt ? new Date(data.meta.fetchedAt).getTime() : 0;
         if (Array.isArray(data?.movies)) {

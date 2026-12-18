@@ -17,7 +17,7 @@ import {
   computeReleaseStatus,
   isInDisplayWindow
 } from '../utils/releaseStatus';
-import { fetchLiveImdbRatingForMovie, fetchTMDBMovieById, fetchTrailerVideoId, MOVIE_METADATA_UPDATED_EVENT, type MovieMetadataPatch } from '../data/api';
+import { fetchLiveImdbRatingForMovie, fetchTMDBMovieById, fetchTrailerVideoId, MOVIE_METADATA_UPDATED_EVENT, type MovieMetadataPatch, fetchVerifiedMoviesApi } from '../data/api';
 import { formatDisplayRating, getImdbUrl, isMovieUnreleased } from '../utils/imdb';
 import { A24TrailerLightbox } from './A24TrailerLightbox';
 import { ChevronLeft, ChevronRight, Play, Info, List, ExternalLink } from 'lucide-react';
@@ -447,19 +447,16 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       try {
         // 1. Primary: query live /api/movies backend with cache-busting & no-store
         try {
-          const res = await fetchWithTimeout(`/api/movies?today=${deviceToday.iso}`, {}, 12000);
-          if (res.ok) {
-            const contentType = res.headers.get('content-type') || '';
-            if (contentType.includes('application/json')) {
-              const data = await res.json();
-              if (!isCancelled && data?.ok && Array.isArray(data.movies) && data.movies.length > 0) {
+          const data = await fetchVerifiedMoviesApi(deviceToday.iso, 12000);
+          if (data) {
+if (!isCancelled && data?.ok && Array.isArray(data.movies) && data.movies.length > 0) {
                 const applied = applyFilmList(data.movies, deviceToday);
                 if (applied) {
                   setIsApiLoading(false);
                   return;
                 }
               }
-            }
+            
           }
         } catch (err) {
           console.warn('/api/movies backend unreachable:', err);

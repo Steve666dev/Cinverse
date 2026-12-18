@@ -73,8 +73,8 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
   const resolvePosterUrl = (url?: string): string => {
     if (!url) return '';
     const clean = url.trim();
-    if (clean.startsWith('http://') || clean.startsWith('https://')) {
-      return clean;
+    if (/^https?:\/\//i.test(clean)) {
+      return clean.replace(/^http:\/\//i, 'https://');
     }
     const normalized = clean.startsWith('/') ? clean : `/${clean}`;
     return `https://image.tmdb.org/t/p/w500${normalized}`;

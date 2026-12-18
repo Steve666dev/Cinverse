@@ -6,10 +6,11 @@ import {
   normalizeIsoDate,
 } from '../src/utils/releaseDateResolver';
 import { mergeCanonicalMovie } from '../src/utils/reelDedupe';
-import { fetchTMDBMovieById } from '../src/data/api';
+import { fetchTMDBMovieById, fetchVerifiedMoviesApi, _resetVerifiedMoviesApiCacheForTests, formatPosterUrl } from '../src/data/api';
 
 describe('Frontend ↔ Backend canonical movie release-date & metadata sync', () => {
   afterEach(() => {
+    _resetVerifiedMoviesApiCacheForTests();
     vi.unstubAllGlobals();
   });
 
@@ -81,5 +82,47 @@ describe('Frontend ↔ Backend canonical movie release-date & metadata sync', ()
     expect(merged.y).toBe(2099);
     expect(merged.imdbRating).toBeUndefined();
     expect(merged.r).toBe(0);
+  });
+  it('fetchVerifiedMoviesApi coalesces 3 concurrent boot callers into 1 network request on both 200 and 503', async () => {
+    let calls = 0;
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      calls += 1;
+      await new Promise((r) => setTimeout(r, 10));
+      return new Response(JSON.stringify({ ok: true, movies: [{ id: 'tt1', title: 'King' }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }));
+
+    const [a, b, c] = await Promise.all([
+      fetchVerifiedMoviesApi('2026-12-18'),
+      fetchVerifiedMoviesApi('2026-12-18'),
+      fetchVerifiedMoviesApi('2026-12-18'),
+    ]);
+    expect(calls).toBe(1);
+    expect(a?.movies?.length).toBe(1);
+    expect(b?.movies?.length).toBe(1);
+    expect(c?.movies?.length).toBe(1);
+
+    _resetVerifiedMoviesApiCacheForTests();
+    calls = 0;
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      calls += 1;
+      return new Response('{"ok":false}', { status: 503 });
+    }));
+    const [f1, f2, f3] = await Promise.all([
+      fetchVerifiedMoviesApi('2026-12-18'),
+      fetchVerifiedMoviesApi('2026-12-18'),
+      fetchVerifiedMoviesApi('2026-12-18'),
+    ]);
+    expect(calls).toBe(1);
+    expect(f1).toBeNull();
+    expect(f2).toBeNull();
+    expect(f3).toBeNull();
+  });
+
+  it('formatPosterUrl upgrades insecure http:// poster URLs to https://', () => {
+    expect(formatPosterUrl('http://image.tmdb.org/t/p/w300/abc.jpg', 'w500')).toBe('https://image.tmdb.org/t/p/w500/abc.jpg');
+    expect(formatPosterUrl('http://m.media-amazon.com/images/M/sample.jpg')).toBe('https://m.media-amazon.com/images/M/sample.jpg');
   });
 });

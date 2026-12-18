@@ -1,5 +1,6 @@
 'use client';
 import { motion } from 'framer-motion';
+import type { TargetAndTransition, Transition } from 'framer-motion';
 
 
 interface TextRollProps {
@@ -7,15 +8,15 @@ interface TextRollProps {
   className?: string;
   variants?: {
     enter: {
-      initial: any;
-      animate: any;
+      initial: TargetAndTransition;
+      animate: TargetAndTransition;
     };
     exit: {
-      initial: any;
-      animate: any;
+      initial: TargetAndTransition;
+      animate: TargetAndTransition;
     };
   };
-  transition?: any;
+  transition?: Transition;
 }
 
 export function TextRoll({
