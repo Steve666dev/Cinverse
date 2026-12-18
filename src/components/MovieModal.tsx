@@ -563,7 +563,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
 
   return createPortal(
     <>
-      <div id="modalBackdrop" className="open" onClick={onClose} onWheel={e => e.stopPropagation()}>
+      <div id="modalBackdrop" className="open" role="dialog" aria-modal="true" aria-label={activeMovie.t} onClick={onClose} onWheel={e => e.stopPropagation()}>
         <div style={{ position: 'relative', display: 'flex', borderRadius: '16px' }}>
           
           <div id="modalCard" ref={modalCardFocusRef} onClick={e => e.stopPropagation()} onWheel={e => e.stopPropagation()}>
