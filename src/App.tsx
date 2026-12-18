@@ -529,8 +529,8 @@ function AppInner() {
           releaseDate: filmObj.releaseDate || existing.releaseDate,
           imdbId: existing.imdbId || filmObj.imdbId || (/^tt\d+$/.test(String(filmObj.id)) ? String(filmObj.id) : undefined),
           imdbRating: isMovieUnreleased(filmObj.releaseDate || existing.releaseDate, filmObj.year || existing.y, filmObj.status) ? undefined : ((filmObj.imdbRating && filmObj.imdbRating !== 'N/A') ? filmObj.imdbRating : existing.imdbRating),
-          imdbVotes: filmObj.imdbVotes || existing.imdbVotes,
-          r: (filmObj.imdbRating && filmObj.imdbRating !== 'N/A' && heroImdbNum > 0) ? heroImdbNum : existing.r,
+          imdbVotes: isMovieUnreleased(filmObj.releaseDate || existing.releaseDate, filmObj.year || existing.y, filmObj.status) ? undefined : (filmObj.imdbVotes || existing.imdbVotes),
+          r: isMovieUnreleased(filmObj.releaseDate || existing.releaseDate, filmObj.year || existing.y, filmObj.status) ? 0 : ((filmObj.imdbRating && filmObj.imdbRating !== 'N/A' && heroImdbNum > 0) ? heroImdbNum : existing.r),
           runtime: existing.runtime > 0 ? existing.runtime : runtimeMins
         });
         return;

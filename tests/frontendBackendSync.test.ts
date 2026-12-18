@@ -125,4 +125,19 @@ describe('Frontend ↔ Backend canonical movie release-date & metadata sync', ()
     expect(formatPosterUrl('http://image.tmdb.org/t/p/w300/abc.jpg', 'w500')).toBe('https://image.tmdb.org/t/p/w500/abc.jpg');
     expect(formatPosterUrl('http://m.media-amazon.com/images/M/sample.jpg')).toBe('https://m.media-amazon.com/images/M/sample.jpg');
   });
+  it('fetchVerifiedMoviesApi recovers automatically from a transient network reset', async () => {
+    let attempts = 0;
+    vi.stubGlobal('fetch', vi.fn(async () => {
+      attempts += 1;
+      if (attempts === 1) throw new TypeError('ERR_CONNECTION_RESET');
+      return new Response(JSON.stringify({ ok: true, movies: [{ id: 'tt1', title: 'King' }] }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }));
+
+    const result = await fetchVerifiedMoviesApi('2026-12-18');
+    expect(attempts).toBe(2);
+    expect(result?.movies?.length).toBe(1);
+  });
 });

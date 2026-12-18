@@ -272,6 +272,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
   });
   const filmsRef = useRef<A24Film[]>(films);
   const filmsSignatureRef = useRef<string>('');
+  const retryLoadFilmsRef = useRef<(() => void) | null>(null);
   const buildDiscsRef = useRef<((filmList: A24Film[]) => void) | null>(null);
 
   useEffect(() => {
@@ -447,9 +448,9 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       try {
         // 1. Primary: query live /api/movies backend with cache-busting & no-store
         try {
-          const data = await fetchVerifiedMoviesApi(deviceToday.iso, 12000);
+          const data = await fetchVerifiedMoviesApi(deviceToday.iso, 12000, Boolean(background));
           if (data) {
-if (!isCancelled && data?.ok && Array.isArray(data.movies) && data.movies.length > 0) {
+            if (!isCancelled && data?.ok && Array.isArray(data.movies) && data.movies.length > 0) {
                 const applied = applyFilmList(data.movies, deviceToday);
                 if (applied) {
                   setIsApiLoading(false);
@@ -472,6 +473,13 @@ if (!isCancelled && data?.ok && Array.isArray(data.movies) && data.movies.length
       } finally {
         isRefreshing = false;
       }
+    };
+
+    retryLoadFilmsRef.current = () => {
+      if (isCancelled) return;
+      setApiError(null);
+      setIsApiLoading(true);
+      void loadDailyTheatricalFilms({ background: true });
     };
 
     // Initial load on mount
@@ -2140,6 +2148,17 @@ if (!isCancelled && data?.ok && Array.isArray(data.movies) && data.movies.length
                   {apiError || 'No Theatrical Releases In Window'}
                 </span>
               </div>
+              {apiError && (
+                <div className="a24-actions" style={{ marginTop: '14px' }}>
+                  <button
+                    type="button"
+                    className="a24-btn-trailer"
+                    onClick={() => retryLoadFilmsRef.current?.()}
+                  >
+                    <span>RETRY RELEASES</span>
+                  </button>
+                </div>
+              )}
             </div>
           )}
           {/* Right: Carousel Controls */}

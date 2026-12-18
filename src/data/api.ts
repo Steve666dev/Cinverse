@@ -1241,7 +1241,7 @@ export interface VerifiedMoviesApiPayload {
 }
 
 const VERIFIED_MOVIES_SUCCESS_TTL_MS = 60_000;
-const VERIFIED_MOVIES_FAILURE_TTL_MS = 15_000;
+const VERIFIED_MOVIES_FAILURE_TTL_MS = 5_000;
 const verifiedMoviesApiCache = new Map<string, { data: VerifiedMoviesApiPayload | null; expiresAt: number }>();
 const verifiedMoviesApiInFlight = new Map<string, Promise<VerifiedMoviesApiPayload | null>>();
 
@@ -1274,11 +1274,14 @@ export const fetchVerifiedMoviesApi = async (
 
   const run = (async (): Promise<VerifiedMoviesApiPayload | null> => {
     try {
-      const res = await fetchWithTimeout(
-        `/api/movies?today=${encodeURIComponent(iso)}`,
-        {},
-        timeoutMs
-      ).catch(() => null);
+      const url = `/api/movies?today=${encodeURIComponent(iso)}`;
+      let res = await fetchWithTimeout(url, {}, timeoutMs).catch(() => null);
+      // Automatically retry once on transient network reset / timeout (res === null),
+      // without double-firing when the server explicitly returned an HTTP status (e.g. 503).
+      if (!res) {
+        await new Promise((r) => setTimeout(r, 450));
+        res = await fetchWithTimeout(url, {}, timeoutMs).catch(() => null);
+      }
       if (!res || !res.ok) {
         verifiedMoviesApiCache.set(iso, { data: null, expiresAt: Date.now() + VERIFIED_MOVIES_FAILURE_TTL_MS });
         return null;
