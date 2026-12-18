@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { normalizeIsoDate } from '../utils/releaseDateResolver';
 import { fetchWithTimeout } from '../utils/fetchWithTimeout';
 import * as THREE from 'three';
 import { cropPosterToSquareCanvas } from '../utils/posterCrop';
@@ -16,7 +17,7 @@ import {
   computeReleaseStatus,
   isInDisplayWindow
 } from '../utils/releaseStatus';
-import { fetchLiveImdbRatingForMovie, fetchTrailerVideoId, MOVIE_METADATA_UPDATED_EVENT, type MovieMetadataPatch } from '../data/api';
+import { fetchLiveImdbRatingForMovie, fetchTMDBMovieById, fetchTrailerVideoId, MOVIE_METADATA_UPDATED_EVENT, type MovieMetadataPatch } from '../data/api';
 import { formatDisplayRating, getImdbUrl, isMovieUnreleased } from '../utils/imdb';
 import { A24TrailerLightbox } from './A24TrailerLightbox';
 import { ChevronLeft, ChevronRight, Play, Info, List, ExternalLink } from 'lucide-react';
@@ -740,23 +741,76 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     };
   }, [activeFilmId, activeImdbId, activeFilmHasRating, activeFilmUnreleased]);
 
-  // Keep hero discs aligned when a modal or card resolves live IMDb metadata
+  // Keep hero discs aligned in real time whenever live TMDB/IMDb metadata resolves (including releaseDate for unreleased films)
   useEffect(() => {
     const handleMetadataUpdate = (evt: Event) => {
       const detail = (evt as CustomEvent<MovieMetadataPatch>).detail;
-      if (!detail || !detail.imdbRating) return;
+      if (!detail || (!detail.imdbId && !detail.tmdbId && !detail.id)) return;
       setFilms((prev) => {
         let changed = false;
         const next = prev.map((f) => {
           const matchImdb = Boolean(detail.imdbId && f.imdbId === detail.imdbId);
-          const matchTmdb = Boolean(detail.tmdbId && f.tmdbId === detail.tmdbId);
-          if (!matchImdb && !matchTmdb) return f;
-          if (isMovieUnreleased(f.releaseDate, f.year, f.status)) return f;
-          const nextVotes = detail.imdbVotes || f.imdbVotes;
-          const nextNum = detail.r || f.rating;
-          if (f.imdbRating === detail.imdbRating && f.imdbVotes === nextVotes && f.rating === nextNum) return f;
+          const matchTmdb = Boolean(detail.tmdbId && (f.tmdbId === detail.tmdbId || String(f.id) === String(detail.tmdbId)));
+          const matchId = Boolean(detail.id && String(f.id) === String(detail.id));
+          if (!matchImdb && !matchTmdb && !matchId) return f;
+
+          const normRel = normalizeIsoDate(detail.releaseDate);
+          const nextReleaseDate = normRel || f.releaseDate;
+          const nextYear = typeof detail.y === 'number' && detail.y > 1800
+            ? detail.y
+            : (normRel ? parseInt(normRel.slice(0, 4), 10) : f.year);
+          const recomputedStatus = nextReleaseDate
+            ? computeReleaseStatus(nextReleaseDate, theatricalDate.isoDate)
+            : '';
+          const nextStatus = recomputedStatus || f.status;
+          const nextImdbId = detail.imdbId || f.imdbId;
+          const unreleased = isMovieUnreleased(nextReleaseDate, nextYear, nextStatus, theatricalDate.isoDate);
+
+          const nextImdbRating = unreleased
+            ? undefined
+            : (detail.imdbRating && detail.imdbRating !== 'N/A' ? detail.imdbRating : f.imdbRating);
+          const nextVotes = unreleased ? undefined : (detail.imdbVotes || f.imdbVotes);
+          const nextNum = unreleased ? undefined : (typeof detail.r === 'number' && detail.r > 0 ? detail.r : f.rating);
+          const nextDirector = (detail.dir && detail.dir !== 'Unknown') ? detail.dir : f.director;
+          const nextStarring = (Array.isArray(detail.castMembers) && detail.castMembers.length > 0 && (!f.starring || f.starring.length === 0))
+            ? detail.castMembers.slice(0, 5).map((c) => c.name)
+            : f.starring;
+          const nextOverview = (detail.blurb && detail.blurb.trim().length > (f.overview?.length || 0))
+            ? detail.blurb.trim()
+            : f.overview;
+          const nextRuntime = (typeof detail.runtime === 'number' && detail.runtime > 0 && !f.runtime)
+            ? `${detail.runtime} min`
+            : f.runtime;
+
+          const unchanged =
+            f.releaseDate === nextReleaseDate &&
+            f.year === nextYear &&
+            f.status === nextStatus &&
+            f.imdbId === nextImdbId &&
+            f.imdbRating === nextImdbRating &&
+            f.imdbVotes === nextVotes &&
+            f.rating === nextNum &&
+            f.director === nextDirector &&
+            f.starring === nextStarring &&
+            f.overview === nextOverview &&
+            f.runtime === nextRuntime;
+
+          if (unchanged) return f;
           changed = true;
-          return { ...f, imdbRating: detail.imdbRating, imdbVotes: nextVotes, rating: nextNum };
+          return {
+            ...f,
+            releaseDate: nextReleaseDate,
+            year: nextYear,
+            status: nextStatus,
+            imdbId: nextImdbId,
+            imdbRating: nextImdbRating,
+            imdbVotes: nextVotes,
+            rating: nextNum,
+            director: nextDirector,
+            starring: nextStarring,
+            overview: nextOverview,
+            runtime: nextRuntime,
+          };
         });
         if (!changed) return prev;
         filmsSignatureRef.current = next
@@ -767,7 +821,24 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     };
     window.addEventListener(MOVIE_METADATA_UPDATED_EVENT, handleMetadataUpdate);
     return () => window.removeEventListener(MOVIE_METADATA_UPDATED_EVENT, handleMetadataUpdate);
-  }, []);
+  }, [theatricalDate.isoDate]);
+
+  // Reconcile the active hero disc once per session against live TMDB detail (with IN release_dates)
+  // so hero gallery metadata always matches real-time API details and MovieModal identically.
+  const syncedLiveHeroIdsRef = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    if (!activeFilmId) return;
+    const rawId = String(activeFilmId);
+    const lookupKey: number | string | null =
+      activeFilmTmdbId ??
+      (/^d{1,10}$/.test(rawId) ? parseInt(rawId, 10) : null) ??
+      (activeImdbId && /^ttd{5,12}$/.test(activeImdbId) ? activeImdbId : null);
+    if (!lookupKey) return;
+    const cacheKey = String(lookupKey);
+    if (syncedLiveHeroIdsRef.current.has(cacheKey)) return;
+    syncedLiveHeroIdsRef.current.add(cacheKey);
+    fetchTMDBMovieById(lookupKey, 0, { skipBackgroundImdb: true }).catch(() => {});
+  }, [activeFilmId, activeFilmTmdbId, activeImdbId]);
 
   // Pre-warm official trailer for active film in background using valid numeric tmdbId or imdbId (never pass tt... as tmdbId)
   useEffect(() => {

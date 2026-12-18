@@ -1,4 +1,5 @@
 import { safeSessionStorage } from '../utils/safeStorage';
+import { resolveCanonicalReleaseDate, extractYearFromReleaseDate, normalizeIsoDate, type TmdbReleaseDatesRegion } from '../utils/releaseDateResolver';
 import { isMovieUnreleased } from '../utils/imdb';
 import { fetchWithTimeout } from '../utils/fetchTimeout';
 import type { Movie, CastMember, ActorDetails, WatchProvider, Review } from '../types';
@@ -76,6 +77,7 @@ interface TmdbMovieDetail {
   credits?: { cast?: TmdbCastItem[]; crew?: TmdbCrewItem[] };
   reviews?: { results?: TmdbReviewItem[] };
   'watch/providers'?: TmdbProvidersPayload;
+  release_dates?: { results?: TmdbReleaseDatesRegion[] };
   watch_providers?: TmdbProvidersPayload;
   director?: string;
   dir?: string;
@@ -323,6 +325,9 @@ export interface MovieMetadataPatch {
   id?: number;
   tmdbId?: number;
   imdbId?: string;
+  releaseDate?: string;
+  y?: number;
+  g?: string;
   imdbRating?: string;
   imdbVotes?: string;
   r?: number;
@@ -351,15 +356,25 @@ const patchListEntries = (list: Movie[], detail: MovieMetadataPatch): { list: Mo
     let itemChanged = false;
     if (detail.tmdbId && !updated.tmdbId) { updated.tmdbId = detail.tmdbId; itemChanged = true; }
     if (detail.imdbId && updated.imdbId !== detail.imdbId) { updated.imdbId = detail.imdbId; itemChanged = true; }
-    if (detail.imdbRating && detail.imdbRating !== 'N/A' && updated.imdbRating !== detail.imdbRating) {
+    const normPatchRel = normalizeIsoDate(detail.releaseDate);
+    if (normPatchRel && updated.releaseDate !== normPatchRel) { updated.releaseDate = normPatchRel; itemChanged = true; }
+    if (typeof detail.y === 'number' && detail.y > 1800 && updated.y !== detail.y) { updated.y = detail.y; itemChanged = true; }
+    if (detail.g && (!updated.g || updated.g === 'Drama') && updated.g !== detail.g) { updated.g = detail.g; itemChanged = true; }
+    if (isMovieUnreleased(updated.releaseDate, updated.y)) {
+      if (updated.imdbRating !== undefined) { updated.imdbRating = undefined; itemChanged = true; }
+      if (updated.imdbVotes !== undefined) { updated.imdbVotes = undefined; itemChanged = true; }
+      if (updated.r !== 0) { updated.r = 0; itemChanged = true; }
+    }
+    const listItemUnreleased = isMovieUnreleased(updated.releaseDate, updated.y);
+    if (!listItemUnreleased && detail.imdbRating && detail.imdbRating !== 'N/A' && updated.imdbRating !== detail.imdbRating) {
       updated.imdbRating = detail.imdbRating;
       itemChanged = true;
     }
-    if (detail.imdbVotes && updated.imdbVotes !== detail.imdbVotes) {
+    if (!listItemUnreleased && detail.imdbVotes && updated.imdbVotes !== detail.imdbVotes) {
       updated.imdbVotes = detail.imdbVotes;
       itemChanged = true;
     }
-    if (typeof detail.r === 'number' && detail.r > 0 && updated.r !== detail.r) {
+    if (!listItemUnreleased && typeof detail.r === 'number' && detail.r > 0 && updated.r !== detail.r) {
       updated.r = detail.r;
       itemChanged = true;
     }
@@ -615,8 +630,8 @@ const parseTMDb = (data: TmdbMovieDetail | null | undefined, index: number): Mov
   const poster = data.poster_path
     ? formatPosterUrl(data.poster_path, 'w500')
     : (data.backdrop_path ? formatPosterUrl(data.backdrop_path, 'w500') : undefined);
-  const releaseDateStr = data.release_date || data.first_air_date || undefined;
-  const year   = releaseDateStr ? parseInt(releaseDateStr.split('-')[0]) : 0;
+  const releaseDateStr = resolveCanonicalReleaseDate(data);
+  const year   = extractYearFromReleaseDate(releaseDateStr, 0);
   const unreleased = isMovieUnreleased(releaseDateStr, year);
   const rating = !unreleased && data.vote_average ? parseFloat(data.vote_average.toFixed(1)) : 0;
   const director = data.credits?.crew?.find((c) => c.job === 'Director')?.name || 'Unknown';
@@ -658,7 +673,7 @@ const parseTMDb = (data: TmdbMovieDetail | null | undefined, index: number): Mov
     id: data.id || Date.now() + index,
     tmdbId: typeof data.id === 'number' ? data.id : undefined,
     imdbId,
-    t: data.title, y: year, releaseDate: data.release_date || data.first_air_date || undefined, g: genre, genre_ids, r: rating,
+    t: data.title, y: year, releaseDate: releaseDateStr, g: genre, genre_ids, r: rating,
     runtime: data.runtime || 0,
     dir: director,
     cast,
@@ -832,13 +847,19 @@ export const fetchMovieById = async (imdbId: string, index: number): Promise<Mov
           if (tmdbId) {
             movie.tmdbId = tmdbId;
             const detailRes = await fetchWithTimeout(
-              tmdbProxyUrl(`movie/${tmdbId}`, { append_to_response: 'videos,credits,watch/providers,reviews' }),
+              tmdbProxyUrl(`movie/${tmdbId}`, { append_to_response: 'release_dates,videos,credits,watch/providers,reviews' }),
               {},
               10000
             );
             if (detailRes.ok) {
               const detailData = await detailRes.json();
               if (detailData.runtime) movie.runtime = detailData.runtime;
+              const canonicalDetailRel = resolveCanonicalReleaseDate(detailData);
+              if (canonicalDetailRel) {
+                movie.releaseDate = canonicalDetailRel;
+                const relY = extractYearFromReleaseDate(canonicalDetailRel, movie.y);
+                if (relY > 0) movie.y = relY;
+              }
               if (detailData.tagline) movie.tagline = detailData.tagline;
               if (detailData.poster_path) {
                 movie.img = formatPosterUrl(detailData.poster_path, 'w780');
@@ -942,7 +963,7 @@ export const fetchTMDBMovieById = async (
       }
 
       const res = await fetchWithTimeout(
-        tmdbProxyUrl(`movie/${resolvedId}`, { append_to_response: 'external_ids,videos,credits,watch/providers,reviews' }),
+        tmdbProxyUrl(`movie/${resolvedId}`, { append_to_response: 'release_dates,external_ids,videos,credits,watch/providers,reviews' }),
         {},
         10000
       );
@@ -971,9 +992,12 @@ export const fetchTMDBMovieById = async (
         id: movie.id,
         tmdbId: movie.tmdbId ?? resolvedId,
         imdbId: movie.imdbId,
-        imdbRating: movie.imdbRating,
-        imdbVotes: movie.imdbVotes,
-        r: movie.imdbRating ? movie.r : undefined,
+        releaseDate: movie.releaseDate,
+        y: movie.y > 0 ? movie.y : undefined,
+        g: movie.g,
+        imdbRating: isMovieUnreleased(movie.releaseDate, movie.y) ? undefined : movie.imdbRating,
+        imdbVotes: isMovieUnreleased(movie.releaseDate, movie.y) ? undefined : movie.imdbVotes,
+        r: !isMovieUnreleased(movie.releaseDate, movie.y) && movie.imdbRating ? movie.r : undefined,
         runtime: movie.runtime > 0 ? movie.runtime : undefined,
         dir: movie.dir && movie.dir !== 'Unknown' ? movie.dir : undefined,
         tagline: movie.tagline,
@@ -1096,7 +1120,7 @@ export const fetchActorFilmography = async (actorIdOrName: number | string): Pro
 };
 
 // ─── sessionStorage catalog cache (cleared on version bump) ──────────────────
-const CACHE_VERSION = 'v13_strict_in_ott_theaters';
+const CACHE_VERSION = 'v13_strict_in_ott_theaters_relsync2';
 let hasCleanedStaleSessionCache = false;
 
 interface LiveImdbEntry {
@@ -1419,6 +1443,14 @@ export const enrichMoviesWithLiveImdb = async (movies: Movie[]): Promise<Movie[]
       const full = resolvedDetails.get(m.tmdbId!);
       if (!full) continue;
       if (full.imdbId) m.imdbId = full.imdbId;
+      if (full.releaseDate) m.releaseDate = full.releaseDate;
+      if (full.y > 0) m.y = full.y;
+      if (full.g && (!m.g || m.g === 'Drama')) m.g = full.g;
+      if (isMovieUnreleased(m.releaseDate, m.y)) {
+        m.imdbRating = undefined;
+        m.imdbVotes = undefined;
+        m.r = 0;
+      }
       if (full.runtime > 0 && (!m.runtime || m.runtime <= 0)) m.runtime = full.runtime;
       if (full.dir && full.dir !== 'Unknown' && (!m.dir || m.dir === 'Unknown')) m.dir = full.dir;
       if (full.tagline && full.tagline !== m.tagline) m.tagline = full.tagline;
@@ -1561,7 +1593,7 @@ export const getCurrentDateTracking = () => {
 // ─── Direct Discover Parser: Converts raw TMDB discover items instantly with 100% verified posters ───
 export const parseTMDBDiscoverMovie = (m: TmdbMovieDetail, index: number): Movie => {
   const genre = m.genre_ids?.[0] ? tmdbGenreName(m.genre_ids[0]) : (m.genres?.[0]?.name || 'Drama');
-  const releaseDateStr = m.release_date || m.first_air_date || undefined;
+  const releaseDateStr = resolveCanonicalReleaseDate(m);
   const year = releaseDateStr ? (parseInt(releaseDateStr.split('-')[0]) || 0) : 0;
   const unreleased = isMovieUnreleased(releaseDateStr, year);
   const rating = (!unreleased && typeof m.vote_average === 'number' && m.vote_average > 0)
@@ -1605,12 +1637,22 @@ const enrichRailInBackground = (cacheKey: string, movies: Movie[], targetMap?: M
         targetMap?.set(cacheKey, enriched);
         if (typeof window !== 'undefined') {
           for (const m of enriched) {
-            if (!m.imdbId && !m.imdbRating && !(m.runtime > 0)) continue;
+            if (!m.imdbId && !m.imdbRating && !m.releaseDate && !(m.runtime > 0)) continue;
             window.dispatchEvent(new CustomEvent(MOVIE_METADATA_UPDATED_EVENT, {
               detail: {
                 tmdbId: m.tmdbId ?? m.id,
                 imdbId: m.imdbId,
-                imdbRating: m.imdbRating,
+                releaseDate: m.releaseDate,
+                y: m.y > 0 ? m.y : undefined,
+                g: m.g,
+                dir: m.dir && m.dir !== 'Unknown' ? m.dir : undefined,
+                blurb: m.blurb,
+                cast: m.cast,
+                castMembers: m.castMembers,
+                watchProviders: m.watchProviders,
+                watchUrl: m.watchUrl,
+                trailerUrl: m.trailerUrl,
+                imdbRating: isMovieUnreleased(m.releaseDate, m.y) ? undefined : m.imdbRating,
                 imdbVotes: m.imdbVotes,
                 r: m.r,
                 runtime: m.runtime,
@@ -1670,7 +1712,7 @@ const fetchDiscoverWithFallback = async (
 
 export const fetchIndiaTrendingMovies = async (): Promise<Movie[]> => {
   const { year, todayStr } = getCurrentDateTracking();
-  const cacheKey = `cx_india_trending_${todayStr}_v2026_strict_v5`;
+  const cacheKey = `cx_india_trending_${todayStr}_v2026_strict_v7`;
   const cached = loadCached(cacheKey);
   if (cached && cached.length > 0) return cached;
 
@@ -1695,7 +1737,7 @@ export const fetchIndiaTrendingMovies = async (): Promise<Movie[]> => {
 
 export const fetchTrendingMovies = async (): Promise<Movie[]> => {
   const { year, todayStr } = getCurrentDateTracking();
-  const cacheKey = `cx_trending_${todayStr}_v2026_strict_v5`;
+  const cacheKey = `cx_trending_${todayStr}_v2026_strict_v7`;
   const cached = loadCached(cacheKey);
   if (cached && cached.length > 0) return cached;
 
@@ -1720,7 +1762,7 @@ export const fetchTrendingMovies = async (): Promise<Movie[]> => {
 
 export const fetchScifiMovies = async (): Promise<Movie[]> => {
   const { year, todayStr } = getCurrentDateTracking();
-  const cacheKey = `cx_scifi_${todayStr}_v2026_strict_v5`;
+  const cacheKey = `cx_scifi_${todayStr}_v2026_strict_v7`;
   const cached = loadCached(cacheKey);
   if (cached && cached.length > 0) return cached;
 
@@ -1745,7 +1787,7 @@ export const fetchScifiMovies = async (): Promise<Movie[]> => {
 
 export const fetchRomanceDramaMovies = async (): Promise<Movie[]> => {
   const { year, todayStr } = getCurrentDateTracking();
-  const cacheKey = `cx_drama_${todayStr}_v2026_strict_v5`;
+  const cacheKey = `cx_drama_${todayStr}_v2026_strict_v7`;
   const cached = loadCached(cacheKey);
   if (cached && cached.length > 0) return cached;
 

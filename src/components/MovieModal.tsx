@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { formatReleaseDateDisplay, normalizeIsoDate } from '../utils/releaseDateResolver';
 import { createPortal } from 'react-dom';
 import type { Movie, Review, CastMember } from '../types';
 import { useWatchlist } from '../context/watchlistStore';
@@ -247,8 +248,17 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
           if (full.watchUrl) patch.watchUrl = full.watchUrl;
           if (full.runtime) patch.runtime = full.runtime;
           if (full.dir && full.dir !== 'Unknown') patch.dir = full.dir;
-          const fullUnreleased = isMovieUnreleased(full.releaseDate || targetMovie.releaseDate, full.y || targetMovie.y);
-          if (full.releaseDate) patch.releaseDate = full.releaseDate;
+          const canonicalRel = normalizeIsoDate(full.releaseDate) || normalizeIsoDate(targetMovie.releaseDate);
+          const canonicalYear = full.y > 0 ? full.y : targetMovie.y;
+          const fullUnreleased = isMovieUnreleased(canonicalRel, canonicalYear);
+          if (canonicalRel) patch.releaseDate = canonicalRel;
+          if (full.y > 0) patch.y = full.y;
+          if (full.g) patch.g = full.g;
+          if (fullUnreleased) {
+            patch.imdbRating = undefined;
+            patch.imdbVotes = undefined;
+            patch.r = 0;
+          }
           if (full.imdbId) {
             patch.imdbId = full.imdbId;
             if (!fullUnreleased) {
@@ -693,11 +703,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                     const rawRelDate = (activeMovie as Movie & { releaseDate?: string; rawDate?: string }).releaseDate
                       || (activeMovie as Movie & { rawDate?: string }).rawDate
                       || '';
-                    const relParsed = rawRelDate ? parseYMD(rawRelDate) : null;
-                    const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-                    const formattedRelDate = relParsed
-                      ? `${String(relParsed.d).padStart(2, '0')} ${MONTHS[relParsed.m - 1]} ${relParsed.y}`
-                      : '';
+                    const formattedRelDate = formatReleaseDateDisplay(rawRelDate);
 
                     return (
                       <div className="modal-watch-quick-bar" style={{ marginTop: '30px' }}>

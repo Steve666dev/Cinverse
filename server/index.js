@@ -31,7 +31,6 @@ import { validateFeedbackPayload, deliverFeedback } from '../lib/feedback.js';
 import { getTmdbApiKey, getOmdbApiKey } from '../lib/serverKeys.js';
 import tmdbProxyHandler from '../api/tmdb.js';
 import omdbProxyHandler from '../api/omdb.js';
-import ticketLinksHandler from '../api/ticket-links.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useMemo, useRef, lazy, Suspense } from 'react';
+import { normalizeIsoDate } from './utils/releaseDateResolver';
 import { isMovieUnreleased } from './utils/imdb';
 import Header from './components/Header';
 import FeedbackButton from './components/FeedbackButton';
@@ -158,6 +159,10 @@ function AppInner() {
 
       const updated: Movie = { ...m };
       let changed = false;
+      const normRel = normalizeIsoDate(detail.releaseDate);
+      if (normRel && updated.releaseDate !== normRel) { updated.releaseDate = normRel; changed = true; }
+      if (typeof detail.y === 'number' && detail.y > 1800 && updated.y !== detail.y) { updated.y = detail.y; changed = true; }
+      if (detail.g && (!updated.g || updated.g === 'Drama') && updated.g !== detail.g) { updated.g = detail.g; changed = true; }
       const unreleased = isMovieUnreleased(updated.releaseDate, updated.y);
       if (detail.tmdbId && !updated.tmdbId) { updated.tmdbId = detail.tmdbId; changed = true; }
       if (detail.imdbId && updated.imdbId !== detail.imdbId) { updated.imdbId = detail.imdbId; changed = true; }
@@ -521,9 +526,9 @@ function AppInner() {
         handleOpenModal({
           ...existing,
           tmdbId: existing.tmdbId ?? filmObj.tmdbId,
-          releaseDate: existing.releaseDate || filmObj.releaseDate,
+          releaseDate: filmObj.releaseDate || existing.releaseDate,
           imdbId: existing.imdbId || filmObj.imdbId || (/^tt\d+$/.test(String(filmObj.id)) ? String(filmObj.id) : undefined),
-          imdbRating: (filmObj.imdbRating && filmObj.imdbRating !== 'N/A') ? filmObj.imdbRating : existing.imdbRating,
+          imdbRating: isMovieUnreleased(filmObj.releaseDate || existing.releaseDate, filmObj.year || existing.y, filmObj.status) ? undefined : ((filmObj.imdbRating && filmObj.imdbRating !== 'N/A') ? filmObj.imdbRating : existing.imdbRating),
           imdbVotes: filmObj.imdbVotes || existing.imdbVotes,
           r: (filmObj.imdbRating && filmObj.imdbRating !== 'N/A' && heroImdbNum > 0) ? heroImdbNum : existing.r,
           runtime: existing.runtime > 0 ? existing.runtime : runtimeMins
@@ -544,7 +549,7 @@ function AppInner() {
         id: numericId,
         tmdbId: filmObj.tmdbId,
         imdbId: filmObj.imdbId || (/^tt\d+$/.test(String(filmObj.id)) ? String(filmObj.id) : undefined),
-        imdbRating: filmObj.imdbRating,
+        imdbRating: isMovieUnreleased(filmObj.releaseDate, filmObj.year, filmObj.status) ? undefined : filmObj.imdbRating,
         imdbVotes: filmObj.imdbVotes,
         t: filmObj.title,
         y: filmObj.year || 0,

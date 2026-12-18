@@ -1,4 +1,5 @@
 import type { Movie } from '../types';
+import { normalizeIsoDate, extractYearFromReleaseDate } from './releaseDateResolver';
 import { isMovieUnreleased } from './imdb';
 
 export interface HomepageReelsInput {
@@ -118,8 +119,8 @@ export function mergeCanonicalMovie(primary: Movie, secondary: Movie): Movie {
     ? primary.reviews
     : secondary.reviews;
 
-  const mergedReleaseDate = primary.releaseDate || secondary.releaseDate;
-  const mergedYear = primary.y > 0 ? primary.y : secondary.y;
+  const mergedReleaseDate = normalizeIsoDate(primary.releaseDate) || normalizeIsoDate(secondary.releaseDate) || primary.releaseDate || secondary.releaseDate;
+  const mergedYear = extractYearFromReleaseDate(mergedReleaseDate, primary.y > 0 ? primary.y : secondary.y);
   const unreleased = isMovieUnreleased(mergedReleaseDate, mergedYear);
 
   return {
@@ -128,12 +129,12 @@ export function mergeCanonicalMovie(primary: Movie, secondary: Movie): Movie {
     id: primary.id || secondary.id,
     tmdbId: primary.tmdbId ?? secondary.tmdbId,
     imdbId: primary.imdbId || secondary.imdbId,
+    releaseDate: mergedReleaseDate,
+    y: mergedYear,
     imdbRating: unreleased ? undefined : imdbRating,
     imdbVotes: unreleased ? undefined : imdbVotes,
     r: unreleased ? 0 : r,
     runtime: primary.runtime > 0 ? primary.runtime : (secondary.runtime > 0 ? secondary.runtime : 0),
-    y: primary.y > 0 ? primary.y : secondary.y,
-    releaseDate: primary.releaseDate || secondary.releaseDate,
     g: isMeaningfulText(primary.g, ['theatrical', 'movie']) ? primary.g : (secondary.g || primary.g),
     dir,
     cast: (primary.cast && primary.cast.length >= (secondary.cast?.length || 0)) ? primary.cast : (secondary.cast || primary.cast),
