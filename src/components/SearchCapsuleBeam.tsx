@@ -24,13 +24,13 @@ export const SearchCapsuleBeam: React.FC<SearchCapsuleBeamProps> = ({ active, ch
 
   return (
     <BorderBeam
-      size="md"
+      size="sm"
       colorVariant="colorful"
-      strength={0.7}
+      strength={0.75}
       theme="dark"
-      borderRadius={26}
+      borderRadius={20}
       active={active && !reducedMotion}
-      className="search-capsule-beam"
+      className="search-capsule-tab-beam"
     >
       {children}
     </BorderBeam>

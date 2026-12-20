@@ -467,8 +467,8 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
             </div>
 
             <div className={`search-capsule-panel ${animState === 'expanded' ? 'panel-visible' : ''}`}>
-              <SearchCapsuleBeam active={isOpen}>
-                <div className="search-capsule-bar">
+              <div className="search-capsule-bar">
+                <SearchCapsuleBeam active={isOpen && activeTab === 'search'}>
                   <button
                     type="button"
                     className={`search-capsule-tab ${activeTab === 'search' ? 'active' : ''}`}
@@ -479,6 +479,8 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
                   >
                     Search
                   </button>
+                </SearchCapsuleBeam>
+                <SearchCapsuleBeam active={isOpen && activeTab === 'genre'}>
                   <button
                     type="button"
                     className={`search-capsule-tab ${activeTab === 'genre' ? 'active' : ''}`}
@@ -486,6 +488,8 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
                   >
                     Categories
                   </button>
+                </SearchCapsuleBeam>
+                <SearchCapsuleBeam active={isOpen && activeTab === 'language'}>
                   <button
                     type="button"
                     className={`search-capsule-tab ${activeTab === 'language' ? 'active' : ''}`}
@@ -493,8 +497,8 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
                   >
                     Languages
                   </button>
-                </div>
-              </SearchCapsuleBeam>
+                </SearchCapsuleBeam>
+              </div>
 
               {activeTab === 'genre' && (
                 <div className="search-quick-grid">
