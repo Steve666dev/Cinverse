@@ -2,18 +2,23 @@ import fs from 'fs';
 import path from 'path';
 import { applyApiSecurity } from '../lib/apiSecurity.js';
 import { applyRateLimit } from '../lib/rateLimit.js';
-import { getOmdbApiKey } from '../lib/serverKeys.js';
+import { getOmdbApiKey, getTmdbApiKey } from '../lib/serverKeys.js';
 import { clearProxyCache, fetchUpstreamWithCache } from '../lib/upstreamProxy.js';
 import { formatImdbVotes } from '../server/imdbDataset.js';
 import { fetchImdbLiveDetails, clearImdbLiveFallbackCache } from '../lib/imdbLiveFallback.js';
 
 const RESPONSE_TTL_MS = 15 * 60 * 1000;
 const PARTIAL_RESPONSE_TTL_MS = 120_000;
+const ITEM_POSITIVE_TTL_MS = 30 * 60 * 1000;
+const ITEM_NEGATIVE_TTL_MS = 3 * 60 * 1000;
+const TMDB_META_TTL_MS = 6 * 60 * 60 * 1000;
 const OMDB_TTL_MS = 24 * 60 * 60 * 1000;
-const BATCH_CONCURRENCY = 10;
-const ALLOWED_QUERY_KEYS = new Set(['id', 'ids', 'title', 'year']);
+const BATCH_CONCURRENCY = 12;
+const OMDB_HEDGE_DELAY_MS = 850;
+const ALLOWED_QUERY_KEYS = new Set(['id', 'ids', 'tmdbids', 'title', 'year']);
 const CACHE_BUST_KEYS = new Set(['_', 'cb', 't', 'timestamp', 'rand']);
 const IMDB_ID_RE = /^tt\d{7,10}$/;
+const TMDB_ID_RE = /^\d{1,10}$/;
 
 const SUCCESS_CACHE_CONTROL = 'public, s-maxage=21600, stale-while-revalidate=86400';
 const PARTIAL_CACHE_CONTROL = 'public, s-maxage=120';
@@ -21,14 +26,48 @@ const NOT_FOUND_CACHE_CONTROL = 'public, s-maxage=1800';
 
 const responseCache = new Map();
 const inFlight = new Map();
+const itemCache = new Map();
+const itemInFlight = new Map();
+const tmdbMetaCache = new Map();
 let staticRatingsMemo = null;
 
 export function _resetImdbRatingCacheForTests() {
   responseCache.clear();
   inFlight.clear();
+  itemCache.clear();
+  itemInFlight.clear();
+  tmdbMetaCache.clear();
   staticRatingsMemo = null;
   clearProxyCache();
   clearImdbLiveFallbackCache();
+}
+
+function getIndiaTodayIso() {
+  const ist = new Date(Date.now() + 330 * 60 * 1000);
+  return ist.toISOString().slice(0, 10);
+}
+
+function resolveAuthoritativeInDate(detail) {
+  const regions = detail?.release_dates?.results;
+  if (Array.isArray(regions)) {
+    const inRegion = regions.find((r) => String(r?.iso_3166_1 || '').toUpperCase() === 'IN');
+    const inDates = Array.isArray(inRegion?.release_dates) ? inRegion.release_dates : [];
+    const t3 = inDates
+      .filter((d) => d?.type === 3 && d?.release_date)
+      .map((d) => String(d.release_date).slice(0, 10))
+      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+      .sort();
+    if (t3.length > 0) return t3[0];
+
+    const t2 = inDates
+      .filter((d) => d?.type === 2 && d?.release_date)
+      .map((d) => String(d.release_date).slice(0, 10))
+      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+      .sort();
+    if (t2.length > 0) return t2[0];
+  }
+  const primary = typeof detail?.release_date === 'string' ? detail.release_date.slice(0, 10) : '';
+  return /^\d{4}-\d{2}-\d{2}$/.test(primary) ? primary : '';
 }
 
 function loadStaticRatingsMap() {
@@ -60,6 +99,26 @@ function loadStaticRatingsMap() {
   return staticRatingsMemo;
 }
 
+function setLru(map, key, value, ttlMs, maxSize = 2000) {
+  if (map.has(key)) {
+    map.delete(key);
+  } else if (map.size >= maxSize) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+  map.set(key, { value, expiresAt: Date.now() + ttlMs });
+}
+
+function getLru(map, key) {
+  const entry = map.get(key);
+  if (!entry) return undefined;
+  if (Date.now() >= entry.expiresAt) {
+    map.delete(key);
+    return undefined;
+  }
+  return entry.value;
+}
+
 async function fetchOmdbCached(params, omdbKey) {
   if (!omdbKey) return null;
   const canonical = new URLSearchParams(params);
@@ -68,7 +127,7 @@ async function fetchOmdbCached(params, omdbKey) {
     path: '',
     queryParams: canonical,
     ttlMs: OMDB_TTL_MS,
-    timeoutMs: 2500,
+    timeoutMs: 2200,
     buildUpstreamUrl: () => {
       const search = new URLSearchParams(canonical);
       search.set('apikey', omdbKey);
@@ -107,6 +166,80 @@ async function fetchOmdbCached(params, omdbKey) {
   return null;
 }
 
+async function resolveSingleImdbLive(singleId, omdbKey) {
+  const cached = getLru(itemCache, singleId);
+  if (cached !== undefined) return cached;
+
+  let run = itemInFlight.get(singleId);
+  if (!run) {
+    run = (async () => {
+      let omdbPromise = null;
+      let hedgeTimer = null;
+
+      if (omdbKey) {
+        hedgeTimer = setTimeout(() => {
+          omdbPromise = fetchOmdbCached({ i: singleId }, omdbKey).catch(() => null);
+        }, OMDB_HEDGE_DELAY_MS);
+      }
+
+      const imdbLive = await fetchImdbLiveDetails(singleId, { timeoutMs: 2200 }).catch(() => null);
+      if (hedgeTimer) clearTimeout(hedgeTimer);
+
+      // Strictly prefer LIVE IMDb.com score whenever available
+      if (imdbLive && imdbLive.numericRating > 0 && imdbLive.rating) {
+        setLru(itemCache, singleId, imdbLive, ITEM_POSITIVE_TTL_MS);
+        return imdbLive;
+      }
+
+      if (omdbKey) {
+        const omdbLive = await (omdbPromise || fetchOmdbCached({ i: singleId }, omdbKey).catch(() => null));
+        if (omdbLive) {
+          setLru(itemCache, singleId, omdbLive, ITEM_POSITIVE_TTL_MS);
+          return omdbLive;
+        }
+      }
+
+      setLru(itemCache, singleId, null, ITEM_NEGATIVE_TTL_MS);
+      return null;
+    })().finally(() => {
+      itemInFlight.delete(singleId);
+    });
+    itemInFlight.set(singleId, run);
+  }
+
+  return run;
+}
+
+async function fetchLightweightTmdbMeta(tmdbId, tmdbKey) {
+  const cached = getLru(tmdbMetaCache, tmdbId);
+  if (cached !== undefined) return cached;
+  if (!tmdbKey) return null;
+
+  const queryParams = new URLSearchParams({ append_to_response: 'external_ids,release_dates' });
+  const outcome = await fetchUpstreamWithCache({
+    kind: 'tmdb',
+    path: `movie/${tmdbId}`,
+    queryParams,
+    ttlMs: TMDB_META_TTL_MS,
+    timeoutMs: 3000,
+    buildUpstreamUrl: () =>
+      `https://api.themoviedb.org/3/movie/${tmdbId}?api_key=${encodeURIComponent(tmdbKey)}&append_to_response=external_ids,release_dates`
+  });
+
+  if (outcome.status !== 200 || !outcome.payload || typeof outcome.payload !== 'object') {
+    return null;
+  }
+
+  const d = outcome.payload;
+  const rawImdb = d.imdb_id || d.external_ids?.imdb_id || '';
+  const imdbId = IMDB_ID_RE.test(String(rawImdb)) ? String(rawImdb) : undefined;
+  const releaseDate = resolveAuthoritativeInDate(d);
+  const runtime = typeof d.runtime === 'number' && d.runtime > 0 ? d.runtime : undefined;
+  const meta = { tmdbId: Number(tmdbId), imdbId, releaseDate: releaseDate || undefined, runtime };
+  setLru(tmdbMetaCache, tmdbId, meta, TMDB_META_TTL_MS, 2500);
+  return meta;
+}
+
 async function mapWithConcurrency(items, concurrency, mapper) {
   const results = new Array(items.length);
   let nextIndex = 0;
@@ -142,7 +275,7 @@ export default async function handler(req, res) {
     return sendJson(res, 405, { ok: false, error: 'Method not allowed' }, 'no-store');
   }
 
-  if (!(await applyRateLimit(req, res, { name: 'imdb-rating', max: 120, windowMs: 60_000, distributed: false }))) {
+  if (!(await applyRateLimit(req, res, { name: 'imdb-rating', max: 180, windowMs: 60_000, distributed: false }))) {
     return;
   }
 
@@ -158,16 +291,29 @@ export default async function handler(req, res) {
   }
 
   const { id, ids, title, year } = query;
+  const rawTmdbIds = query.tmdbIds ?? query.tmdbids;
   const OMDB_KEY = getOmdbApiKey();
+  const TMDB_KEY = getTmdbApiKey();
 
   let mode = '';
   let uniqueIds = [];
+  let uniqueTmdbIds = [];
   let cleanId = '';
   let cleanTitle = '';
   let cleanYear = '';
   let cacheKey = '';
 
-  if (ids && typeof ids === 'string') {
+  if (rawTmdbIds && typeof rawTmdbIds === 'string') {
+    const parsed = Array.from(new Set(
+      rawTmdbIds.split(',').map((s) => s.trim()).filter((s) => TMDB_ID_RE.test(s))
+    )).slice(0, 25);
+    if (parsed.length === 0) {
+      return sendJson(res, 400, { ok: false, error: 'Missing valid TMDB IDs' }, 'no-store');
+    }
+    mode = 'tmdbBatch';
+    uniqueTmdbIds = parsed;
+    cacheKey = `tmdbIds:${getIndiaTodayIso()}:${[...parsed].sort().join(',')}`;
+  } else if (ids && typeof ids === 'string') {
     const parsed = Array.from(new Set(
       ids.split(',').map((s) => s.trim()).filter((s) => IMDB_ID_RE.test(s))
     )).slice(0, 30);
@@ -196,7 +342,7 @@ export default async function handler(req, res) {
     mode = 'title';
     cacheKey = `title:${cleanTitle.toLowerCase()}|y:${cleanYear}`;
   } else {
-    return sendJson(res, 400, { ok: false, error: 'Missing id, ids, or title parameter' }, 'no-store');
+    return sendJson(res, 400, { ok: false, error: 'Missing id, ids, tmdbIds, or title parameter' }, 'no-store');
   }
 
   const cachedEntry = responseCache.get(cacheKey);
@@ -211,21 +357,107 @@ export default async function handler(req, res) {
   let runPromise = inFlight.get(cacheKey);
   if (!runPromise) {
     runPromise = (async () => {
+      if (mode === 'tmdbBatch') {
+        if (!TMDB_KEY) {
+          return { status: 503, payload: { ok: false, error: 'TMDB service not configured' }, cacheControl: 'no-store' };
+        }
+        const todayIso = getIndiaTodayIso();
+        const results = {};
+        const fallbackEntries = [];
+
+        await mapWithConcurrency(uniqueTmdbIds, BATCH_CONCURRENCY, async (tidStr) => {
+          const meta = await fetchLightweightTmdbMeta(tidStr, TMDB_KEY);
+          if (!meta) return;
+
+          const isUnreleased = Boolean(meta.releaseDate && meta.releaseDate > todayIso);
+          if (isUnreleased) {
+            results[tidStr] = {
+              tmdbId: meta.tmdbId,
+              imdbId: meta.imdbId,
+              releaseDate: meta.releaseDate,
+              runtime: meta.runtime,
+              unreleased: true
+            };
+            return;
+          }
+
+          if (!meta.imdbId) {
+            results[tidStr] = {
+              tmdbId: meta.tmdbId,
+              releaseDate: meta.releaseDate,
+              runtime: meta.runtime,
+              unreleased: false
+            };
+            return;
+          }
+
+          const live = await resolveSingleImdbLive(meta.imdbId, OMDB_KEY);
+          if (live && live.numericRating > 0 && live.rating) {
+            results[tidStr] = {
+              tmdbId: meta.tmdbId,
+              imdbId: meta.imdbId,
+              releaseDate: meta.releaseDate,
+              runtime: meta.runtime || live.runtime,
+              rating: live.rating,
+              votes: live.votes,
+              numericRating: live.numericRating,
+              director: live.director,
+              source: live.source,
+              unreleased: false
+            };
+            return;
+          }
+
+          fallbackEntries.push({ tidStr, meta });
+        });
+
+        if (fallbackEntries.length > 0) {
+          const ratingsMap = loadStaticRatingsMap();
+          for (const { tidStr, meta } of fallbackEntries) {
+            const entry = ratingsMap[meta.imdbId];
+            if (entry && entry.numericRating > 0 && entry.rating) {
+              results[tidStr] = {
+                tmdbId: meta.tmdbId,
+                imdbId: meta.imdbId,
+                releaseDate: meta.releaseDate,
+                runtime: meta.runtime || entry.runtime,
+                rating: entry.rating,
+                votes: entry.votes,
+                numericRating: entry.numericRating,
+                fallback: true,
+                unreleased: false
+              };
+            } else {
+              results[tidStr] = {
+                tmdbId: meta.tmdbId,
+                imdbId: meta.imdbId,
+                releaseDate: meta.releaseDate,
+                runtime: meta.runtime,
+                unreleased: false
+              };
+            }
+          }
+        }
+
+        const payload = { ok: true, results };
+        const hasFallback = fallbackEntries.length > 0;
+        const batchTtl = hasFallback ? PARTIAL_RESPONSE_TTL_MS : RESPONSE_TTL_MS;
+        const batchCacheControl = hasFallback ? PARTIAL_CACHE_CONTROL : SUCCESS_CACHE_CONTROL;
+        if (Object.keys(results).length > 0) {
+          if (responseCache.size >= 500) { responseCache.delete(responseCache.keys().next().value); }
+          responseCache.set(cacheKey, { payload, expiresAt: Date.now() + batchTtl, cacheControl: batchCacheControl });
+        }
+        return { status: 200, payload, cacheControl: batchCacheControl };
+      }
+
       if (mode === 'batch') {
         const ratings = {};
         const fallbackIds = [];
 
         await mapWithConcurrency(uniqueIds, BATCH_CONCURRENCY, async (singleId) => {
-          // 1. Live IMDb.com (GraphQL / Ratings Widget / JSON-LD) FIRST so score matches IMDb.com exactly
-          const imdbLive = await fetchImdbLiveDetails(singleId, { timeoutMs: 2500 });
-          if (imdbLive && imdbLive.numericRating > 0 && imdbLive.rating) {
-            ratings[singleId] = imdbLive;
-            return;
-          }
-          // 2. OMDb API fallback when live IMDb endpoints are unavailable
-          const omdbLive = OMDB_KEY ? await fetchOmdbCached({ i: singleId }, OMDB_KEY) : null;
-          if (omdbLive) {
-            ratings[singleId] = omdbLive;
+          const live = await resolveSingleImdbLive(singleId, OMDB_KEY);
+          if (live && live.numericRating > 0 && live.rating) {
+            ratings[singleId] = live;
             return;
           }
           fallbackIds.push(singleId);
@@ -253,24 +485,12 @@ export default async function handler(req, res) {
       }
 
       if (mode === 'single') {
-        // 1. Live IMDb.com (GraphQL / Ratings Widget / JSON-LD) FIRST for exact IMDb.com parity
-        const imdbLive = await fetchImdbLiveDetails(cleanId, { timeoutMs: 2500 });
-        if (imdbLive && imdbLive.numericRating > 0 && imdbLive.rating) {
-          const payload = { ok: true, ...imdbLive };
+        const live = await resolveSingleImdbLive(cleanId, OMDB_KEY);
+        if (live && live.numericRating > 0 && live.rating) {
+          const payload = { ok: true, ...live };
           if (responseCache.size >= 500) { responseCache.delete(responseCache.keys().next().value); }
           responseCache.set(cacheKey, { payload, expiresAt: Date.now() + RESPONSE_TTL_MS });
           return { status: 200, payload, cacheControl: SUCCESS_CACHE_CONTROL };
-        }
-
-        // 2. OMDb API fallback when live IMDb is unavailable
-        if (OMDB_KEY) {
-          const live = await fetchOmdbCached({ i: cleanId }, OMDB_KEY);
-          if (live) {
-            const payload = { ok: true, ...live };
-            if (responseCache.size >= 500) { responseCache.delete(responseCache.keys().next().value); }
-            responseCache.set(cacheKey, { payload, expiresAt: Date.now() + RESPONSE_TTL_MS });
-            return { status: 200, payload, cacheControl: SUCCESS_CACHE_CONTROL };
-          }
         }
 
         const ratingsMap = loadStaticRatingsMap();

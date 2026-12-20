@@ -143,4 +143,54 @@ describe('IMDb live rating accuracy & unreleased movie rating suppression', () =
     expect(merged.imdbVotes).toBeUndefined();
     expect(merged.r).toBe(0);
   });
+  it('api/imdb-rating tmdbIds batch mode resolves India date, returns live IMDb ratings, and suppresses unreleased ratings', async () => {
+    process.env.TMDB_KEY = 'test_tmdb_key';
+    process.env.OMDB_API_KEY = 'test_omdb_key';
+    vi.stubGlobal('fetch', vi.fn(async (url) => {
+      const u = String(url);
+      if (u.includes('/movie/101?')) {
+        return new Response(JSON.stringify({
+          id: 101,
+          imdb_id: 'tt1010101',
+          runtime: 142,
+          release_date: '2025-05-01',
+          release_dates: { results: [{ iso_3166_1: 'IN', release_dates: [{ type: 3, release_date: '2025-05-01' }] }] },
+        }), { status: 200 });
+      }
+      if (u.includes('/movie/202?')) {
+        return new Response(JSON.stringify({
+          id: 202,
+          imdb_id: 'tt2020202',
+          runtime: 150,
+          release_date: '2099-12-25',
+          release_dates: { results: [{ iso_3166_1: 'IN', release_dates: [{ type: 3, release_date: '2099-12-25' }] }] },
+        }), { status: 200 });
+      }
+      if (u.includes('caching.graphql.imdb.com')) {
+        return new Response(JSON.stringify({
+          data: {
+            title: {
+              ratingsSummary: { aggregateRating: 8.4, voteCount: 92000 },
+              runtime: { seconds: 8520 },
+            },
+          },
+        }), { status: 200 });
+      }
+      return new Response('Not found', { status: 404 });
+    }));
+
+    const { res, getResult } = createMockRes();
+    await imdbRatingHandler(
+      { method: 'GET', headers: {}, query: { tmdbIds: '101,202' }, socket: { remoteAddress: '127.0.0.1' } },
+      res
+    );
+    const out = getResult();
+    expect(out.statusCode).toBe(200);
+    const results = out.body.results as Record<string, Record<string, unknown>>;
+    expect(results['101']?.rating).toBe('8.4');
+    expect(results['101']?.imdbId).toBe('tt1010101');
+    expect(results['101']?.unreleased).toBe(false);
+    expect(results['202']?.unreleased).toBe(true);
+    expect(results['202']?.rating).toBeUndefined();
+  });
 });
