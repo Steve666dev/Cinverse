@@ -303,6 +303,14 @@
     "numericVotes": 28591,
     "updatedAt": 1797727489000
   },
+  "tt12996154": {
+    "imdbId": "tt12996154",
+    "rating": "2.8",
+    "votes": "29K votes",
+    "numericRating": 2.8,
+    "numericVotes": 29361,
+    "updatedAt": 1797727489000
+  },
   "tt13186306": {
     "imdbId": "tt13186306",
     "rating": "2.4",
@@ -1181,6 +1189,14 @@
     "votes": "92 votes",
     "numericRating": 4,
     "numericVotes": 92,
+    "updatedAt": 1797727489000
+  },
+  "tt42480032": {
+    "imdbId": "tt42480032",
+    "rating": "8.8",
+    "votes": "82 votes",
+    "numericRating": 8.8,
+    "numericVotes": 82,
     "updatedAt": 1797727489000
   },
   "tt42854785": {
