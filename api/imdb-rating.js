@@ -13,14 +13,15 @@ const ITEM_POSITIVE_TTL_MS = 30 * 60 * 1000;
 const ITEM_NEGATIVE_TTL_MS = 3 * 60 * 1000;
 const TMDB_META_TTL_MS = 6 * 60 * 60 * 1000;
 const OMDB_TTL_MS = 24 * 60 * 60 * 1000;
-const BATCH_CONCURRENCY = 12;
-const OMDB_HEDGE_DELAY_MS = 850;
+const BATCH_CONCURRENCY = 25;
+const OMDB_HEDGE_DELAY_MS = 500;
 const ALLOWED_QUERY_KEYS = new Set(['id', 'ids', 'tmdbids', 'title', 'year']);
 const CACHE_BUST_KEYS = new Set(['_', 'cb', 't', 'timestamp', 'rand']);
 const IMDB_ID_RE = /^tt\d{7,10}$/;
 const TMDB_ID_RE = /^\d{1,10}$/;
 
 const SUCCESS_CACHE_CONTROL = 'public, s-maxage=21600, stale-while-revalidate=86400';
+const TMDB_BATCH_CACHE_CONTROL = 'public, s-maxage=1800, stale-while-revalidate=7200';
 const PARTIAL_CACHE_CONTROL = 'public, s-maxage=120';
 const NOT_FOUND_CACHE_CONTROL = 'public, s-maxage=1800';
 
@@ -166,7 +167,7 @@ async function fetchOmdbCached(params, omdbKey) {
   return null;
 }
 
-async function resolveSingleImdbLive(singleId, omdbKey) {
+async function resolveSingleImdbLive(singleId, omdbKey, { imdbTimeoutMs = 2200 } = {}) {
   const cached = getLru(itemCache, singleId);
   if (cached !== undefined) return cached;
 
@@ -182,7 +183,7 @@ async function resolveSingleImdbLive(singleId, omdbKey) {
         }, OMDB_HEDGE_DELAY_MS);
       }
 
-      const imdbLive = await fetchImdbLiveDetails(singleId, { timeoutMs: 2200 }).catch(() => null);
+      const imdbLive = await fetchImdbLiveDetails(singleId, { timeoutMs: imdbTimeoutMs }).catch(() => null);
       if (hedgeTimer) clearTimeout(hedgeTimer);
 
       // Strictly prefer LIVE IMDb.com score whenever available
@@ -391,7 +392,7 @@ export default async function handler(req, res) {
             return;
           }
 
-          const live = await resolveSingleImdbLive(meta.imdbId, OMDB_KEY);
+          const live = await resolveSingleImdbLive(meta.imdbId, OMDB_KEY, { imdbTimeoutMs: 1800 });
           if (live && live.numericRating > 0 && live.rating) {
             results[tidStr] = {
               tmdbId: meta.tmdbId,
@@ -442,7 +443,7 @@ export default async function handler(req, res) {
         const payload = { ok: true, results };
         const hasFallback = fallbackEntries.length > 0;
         const batchTtl = hasFallback ? PARTIAL_RESPONSE_TTL_MS : RESPONSE_TTL_MS;
-        const batchCacheControl = hasFallback ? PARTIAL_CACHE_CONTROL : SUCCESS_CACHE_CONTROL;
+        const batchCacheControl = hasFallback ? PARTIAL_CACHE_CONTROL : TMDB_BATCH_CACHE_CONTROL;
         if (Object.keys(results).length > 0) {
           if (responseCache.size >= 500) { responseCache.delete(responseCache.keys().next().value); }
           responseCache.set(cacheKey, { payload, expiresAt: Date.now() + batchTtl, cacheControl: batchCacheControl });

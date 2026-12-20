@@ -140,4 +140,69 @@ describe('Frontend ↔ Backend canonical movie release-date & metadata sync', ()
     expect(attempts).toBe(2);
     expect(result?.movies?.length).toBe(1);
   });
+  it('enrichMoviesWithLiveImdb coalesces concurrent rails into sorted 25-ID /api/imdb-rating?tmdbIds= batches', async () => {
+    const batchUrls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (url: string | URL) => {
+      const u = String(url);
+      if (u.includes('/data/cache/imdb_ratings_live.json')) {
+        return new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (u.includes('/api/imdb-rating?tmdbIds=')) {
+        batchUrls.push(u);
+        const idsParam = decodeURIComponent(u.split('tmdbIds=')[1] || '');
+        const ids = idsParam.split(',').filter(Boolean);
+        const results: Record<string, unknown> = {};
+        for (const id of ids) {
+          results[id] = {
+            tmdbId: Number(id),
+            imdbId: `tt00${id}`,
+            releaseDate: '2025-04-10',
+            rating: '8.1',
+            votes: '42K',
+            numericRating: 8.1,
+            unreleased: false,
+          };
+        }
+        return new Response(JSON.stringify({ ok: true, results }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      return new Response('Not found', { status: 404 });
+    }));
+
+    const { enrichMoviesWithLiveImdb } = await import('../src/data/api');
+    const makeMovie = (id: number) => ({
+      id,
+      tmdbId: id,
+      t: `Film ${id}`,
+      y: 2025,
+      releaseDate: '2025-04-10',
+      g: 'Action',
+      r: 0,
+      runtime: 120,
+      dir: 'Director',
+      tagline: '',
+      blurb: 'Plot',
+      mood: ['all'],
+      motif: 'action',
+      reviews: [],
+    });
+
+    const railA = [makeMovie(880005), makeMovie(880002), makeMovie(880009)];
+    const railB = [makeMovie(880002), makeMovie(880001), makeMovie(880007)];
+    const railC = [makeMovie(880009), makeMovie(880003)];
+
+    await Promise.all([
+      enrichMoviesWithLiveImdb(railA),
+      enrichMoviesWithLiveImdb(railB),
+      enrichMoviesWithLiveImdb(railC),
+    ]);
+
+    expect(batchUrls.length).toBe(1);
+    expect(decodeURIComponent(batchUrls[0])).toContain('tmdbIds=880001,880002,880003,880005,880007,880009');
+    expect(railA[0].imdbRating).toBe('8.1');
+    expect(railB[1].imdbRating).toBe('8.1');
+    expect(railC[1].imdbRating).toBe('8.1');
+  });
 });
