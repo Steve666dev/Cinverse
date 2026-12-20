@@ -10,7 +10,7 @@ import { fetchImdbLiveDetails, clearImdbLiveFallbackCache } from '../lib/imdbLiv
 const RESPONSE_TTL_MS = 15 * 60 * 1000;
 const PARTIAL_RESPONSE_TTL_MS = 120_000;
 const OMDB_TTL_MS = 24 * 60 * 60 * 1000;
-const BATCH_CONCURRENCY = 5;
+const BATCH_CONCURRENCY = 10;
 const ALLOWED_QUERY_KEYS = new Set(['id', 'ids', 'title', 'year']);
 const CACHE_BUST_KEYS = new Set(['_', 'cb', 't', 'timestamp', 'rand']);
 const IMDB_ID_RE = /^tt\d{7,10}$/;
