@@ -13,7 +13,7 @@ const ITEM_POSITIVE_TTL_MS = 30 * 60 * 1000;
 const ITEM_NEGATIVE_TTL_MS = 3 * 60 * 1000;
 const TMDB_META_TTL_MS = 6 * 60 * 60 * 1000;
 const OMDB_TTL_MS = 24 * 60 * 60 * 1000;
-const BATCH_CONCURRENCY = 25;
+const BATCH_CONCURRENCY = 30;
 const OMDB_HEDGE_DELAY_MS = 500;
 const ALLOWED_QUERY_KEYS = new Set(['id', 'ids', 'tmdbids', 'title', 'year']);
 const CACHE_BUST_KEYS = new Set(['_', 'cb', 't', 'timestamp', 'rand']);
@@ -307,7 +307,7 @@ export default async function handler(req, res) {
   if (rawTmdbIds && typeof rawTmdbIds === 'string') {
     const parsed = Array.from(new Set(
       rawTmdbIds.split(',').map((s) => s.trim()).filter((s) => TMDB_ID_RE.test(s))
-    )).slice(0, 25);
+    )).slice(0, 30);
     if (parsed.length === 0) {
       return sendJson(res, 400, { ok: false, error: 'Missing valid TMDB IDs' }, 'no-store');
     }

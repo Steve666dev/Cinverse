@@ -1572,7 +1572,7 @@ function recordPersistedCardRating(tid: number, entry: PersistedCardRating): voi
 const inFlightBatchTmdbIds = new Map<number, Promise<void>>();
 const resolvedBatchTmdbResults = new Map<number, PersistedCardRating>();
 const TMDB_MICRO_BATCH_MS = 25;
-const TMDB_BATCH_CHUNK_SIZE = 25;
+const TMDB_BATCH_CHUNK_SIZE = 30;
 const pendingMicroBatchTmdbIds = new Set<number>();
 let pendingMicroBatchWaiters: Array<() => void> = [];
 let pendingMicroBatchTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1750,7 +1750,12 @@ async function fetchBatchRatingsByTmdbIds(tmdbIds: number[]) {
 export const enrichMoviesWithLiveImdb = async (movies: Movie[]): Promise<Movie[]> => {
   if (!movies || movies.length === 0) return movies;
   loadPersistedCardRatingsOnce();
-  await loadStaticImdbCache();
+  // Fire static cache load in parallel; only block upfront when movies lack tmdbId (title/imdbId-only path)
+  const staticCachePromise = loadStaticImdbCache();
+  const hasNonTmdbOrPrelinked = movies.some((m) => m && (!(typeof m.tmdbId === 'number' && m.tmdbId > 0) || Boolean(m.imdbId)));
+  if (hasNonTmdbOrPrelinked) {
+    await staticCachePromise;
+  }
 
   const copyEntryToMovie = (m: Movie, entry: LiveImdbEntry) => {
     m.imdbRating = entry.rating;
@@ -1919,6 +1924,7 @@ export const enrichMoviesWithLiveImdb = async (movies: Movie[]): Promise<Movie[]
 
     // Graceful fallback (e.g., if batch endpoint was unavailable or mocked in tests)
     if (fallbackMovies.length > 0) {
+      await staticCachePromise;
       const fallbackTmdbIds = Array.from(new Set(fallbackMovies.map((m) => m.tmdbId!)));
       const resolvedDetails = new Map<number, Movie>();
       await Promise.allSettled(
@@ -1978,6 +1984,8 @@ export const enrichMoviesWithLiveImdb = async (movies: Movie[]): Promise<Movie[]
       }
     }
   }
+  await staticCachePromise;
+
   // 4. Fallback ONLY for non-TMDB movies (no tmdbId & no imdbId): strict exact-title + year + movie-type OMDb lookup
   const nonTmdbUnresolved = unresolved.filter(
     (m) => !(typeof m.tmdbId === 'number' && m.tmdbId > 0) && !m.imdbId && !(m.imdbRating && m.imdbRating !== 'N/A')
