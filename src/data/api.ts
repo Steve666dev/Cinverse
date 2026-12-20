@@ -133,6 +133,19 @@ const tmdbProxyUrl = (path: string, params?: Record<string, string | number | un
   return `/api/tmdb?${sp.toString()}`;
 };
 
+const fetchTmdbWithRetry = async (
+  url: string,
+  timeoutMs = 10000,
+  retryDelayMs = 350
+): Promise<Response | null> => {
+  let res = await fetchWithTimeout(url, {}, timeoutMs).catch(() => null);
+  if (!res || res.status >= 500 || res.status === 429) {
+    await new Promise((r) => setTimeout(r, retryDelayMs));
+    res = await fetchWithTimeout(url, {}, timeoutMs).catch(() => null);
+  }
+  return res;
+};
+
 const omdbProxyUrl = (params: { i?: string; t?: string; y?: string | number; plot?: 'short' | 'full' }): string => {
   const sp = new URLSearchParams();
   if (params.i) sp.set('i', params.i);
@@ -2210,11 +2223,11 @@ const fetchDiscoverWithFallback = async (
     }
   };
 
-  // Fetch page 1 and page 2 concurrently so cross-section deduplication always has enough fresh candidates
+  // Fetch page 1 and page 2 concurrently with 1x transient retry so cross-section deduplication stays full
   const basePage = Number(primaryParams.page || 1);
   const [res1, res2] = await Promise.all([
-    fetchWithTimeout(tmdbProxyUrl('discover/movie', { ...primaryParams, page: basePage }), {}, 10000).catch(() => null),
-    fetchWithTimeout(tmdbProxyUrl('discover/movie', { ...primaryParams, page: basePage + 1 }), {}, 10000).catch(() => null),
+    fetchTmdbWithRetry(tmdbProxyUrl('discover/movie', { ...primaryParams, page: basePage })),
+    fetchTmdbWithRetry(tmdbProxyUrl('discover/movie', { ...primaryParams, page: basePage + 1 })),
   ]);
 
   if (res1 && res1.ok) {
@@ -2227,7 +2240,7 @@ const fetchDiscoverWithFallback = async (
   }
 
   if (items.length < 22) {
-    const fbRes = await fetchWithTimeout(tmdbProxyUrl('discover/movie', fallbackParams), {}, 10000).catch(() => null);
+    const fbRes = await fetchTmdbWithRetry(tmdbProxyUrl('discover/movie', fallbackParams));
     if (fbRes && fbRes.ok) {
       const fbData = (await fbRes.json().catch(() => null)) as TmdbDiscoverResponse | null;
       appendResults(fbData?.results);
@@ -2416,67 +2429,54 @@ export const fetchRomanceDramaMovies = async (): Promise<Movie[]> => {
   }
 
   try {
-    // 1. Fetch 2026 Romance / Drama with verified posters
-    const res = await fetchWithTimeout(
-      tmdbProxyUrl('discover/movie', {
-        primary_release_year: year,
-        with_genres: '18,10749',
-        sort_by: 'popularity.desc',
-        page: 1
-      }),
-      {},
-      10000
-    );
-    let validItems: TmdbMovieDetail[] = [];
-    if (res.ok) {
-      const data: TmdbDiscoverResponse = await res.json();
-      if (Array.isArray(data.results)) {
-        // Strictly ensure real poster exists — NEVER allow clapperboards
-        validItems = data.results.filter((m) => m && m.poster_path && m.title);
-      }
-    }
+    // Fetch current-year Romance/Drama and acclaimed fallback pages in parallel with 1x transient retry
+    const [resYear, resPop1, resPop2] = await Promise.all([
+      fetchTmdbWithRetry(
+        tmdbProxyUrl('discover/movie', {
+          primary_release_year: year,
+          with_genres: '18,10749',
+          sort_by: 'popularity.desc',
+          page: 1
+        })
+      ),
+      fetchTmdbWithRetry(
+        tmdbProxyUrl('discover/movie', {
+          with_genres: '18,10749',
+          sort_by: 'popularity.desc',
+          'vote_count.gte': 100,
+          page: 1
+        })
+      ),
+      fetchTmdbWithRetry(
+        tmdbProxyUrl('discover/movie', {
+          with_genres: '18,10749',
+          sort_by: 'popularity.desc',
+          'vote_count.gte': 100,
+          page: 2
+        })
+      ),
+    ]);
 
-    // 2. If 2026 romance has fewer than 10 verified poster movies, complement with popular acclaimed romance/drama
-    if (validItems.length < 24) {
-      try {
-        const [resPop1, resPop2] = await Promise.all([
-          fetchWithTimeout(
-            tmdbProxyUrl('discover/movie', {
-              with_genres: '18,10749',
-              sort_by: 'popularity.desc',
-              'vote_count.gte': 100,
-              page: 1
-            }),
-            {},
-            10000
-          ).catch(() => null),
-          fetchWithTimeout(
-            tmdbProxyUrl('discover/movie', {
-              with_genres: '18,10749',
-              sort_by: 'popularity.desc',
-              'vote_count.gte': 100,
-              page: 2
-            }),
-            {},
-            10000
-          ).catch(() => null),
-        ]);
-        for (const r of [resPop1, resPop2]) {
-          if (!r || !r.ok) continue;
-          const popData: TmdbDiscoverResponse = await r.json();
-          if (Array.isArray(popData.results)) {
-            for (const m of popData.results) {
-              if (m && m.poster_path && m.title && !validItems.some((ex) => ex.id === m.id)) {
-                validItems.push(m);
-                if (validItems.length >= 28) break;
-              }
-            }
-          }
+    const validItems: TmdbMovieDetail[] = [];
+    const seenIds = new Set<number>();
+    const appendValid = async (r: Response | null) => {
+      if (!r || !r.ok || validItems.length >= 28) return;
+      const payload = (await r.json().catch(() => null)) as TmdbDiscoverResponse | null;
+      if (!Array.isArray(payload?.results)) return;
+      for (const m of payload.results) {
+        // Strictly ensure real poster exists - NEVER allow clapperboards
+        if (m && typeof m.id === 'number' && m.poster_path && m.title && !seenIds.has(m.id)) {
+          seenIds.add(m.id);
+          validItems.push(m);
           if (validItems.length >= 28) break;
         }
-      } catch (err) {
-        console.warn('[api] Popular drama fallback fetch failed:', err);
       }
+    };
+
+    await appendValid(resYear);
+    if (validItems.length < 24) {
+      await appendValid(resPop1);
+      await appendValid(resPop2);
     }
 
     const movies = validItems.slice(0, 28).map((m, i) => parseTMDBDiscoverMovie(m, i));

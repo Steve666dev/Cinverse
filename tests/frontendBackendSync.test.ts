@@ -205,4 +205,99 @@ describe('Frontend ↔ Backend canonical movie release-date & metadata sync', ()
     expect(railB[1].imdbRating).toBe('8.1');
     expect(railC[1].imdbRating).toBe('8.1');
   });
+  it('recovers from transient 503/network reset on /api/tmdb discover rails and parallelizes Romance/Drama fallback', async () => {
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      window.sessionStorage.clear();
+    }
+
+    const attempts = new Map<string, number>();
+    const romanceOrder: string[] = [];
+
+    vi.stubGlobal('fetch', vi.fn(async (url: string | URL) => {
+      const u = String(url);
+      if (u.includes('/data/cache/imdb_ratings_live.json')) {
+        return new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (u.includes('/api/imdb-rating')) {
+        return new Response(JSON.stringify({ ok: true, results: {}, ratings: {} }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        });
+      }
+      if (u.includes('/api/tmdb') && u.includes('discover%2Fmovie')) {
+        const count = (attempts.get(u) || 0) + 1;
+        attempts.set(u, count);
+
+        // India Trending: fail attempt 1 with network reset on page 1 and 503 on page 2
+        if (u.includes('with_origin_country=IN')) {
+          if (u.includes('page=1') && count === 1) {
+            throw new Error('Simulated transient network reset');
+          }
+          if (u.includes('page=2') && count === 1) {
+            return new Response(JSON.stringify({ ok: false, error: 'Upstream timeout' }), { status: 503 });
+          }
+          const pageNum = u.includes('page=2') ? 2 : 1;
+          const results = Array.from({ length: 14 }, (_, idx) => ({
+            id: pageNum * 10000 + idx + 1,
+            title: `India Film ${pageNum}-${idx + 1}`,
+            poster_path: `/poster-${pageNum}-${idx + 1}.jpg`,
+            release_date: '2026-06-15',
+            original_language: 'hi',
+            genre_ids: [28],
+            vote_average: 7.4,
+            vote_count: 200,
+            overview: 'Test plot',
+          }));
+          return new Response(JSON.stringify({ results }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+
+        // Romance/Drama: verify year + fallback pages start in parallel and recover from 502 on attempt 1
+        if (u.includes('with_genres=18%2C10749')) {
+          const tag = u.includes('primary_release_year=')
+            ? 'year'
+            : (u.includes('page=1') ? 'pop1' : 'pop2');
+          if (count === 1) romanceOrder.push(tag);
+          if (tag === 'year' && count === 1) {
+            return new Response(JSON.stringify({ ok: false }), { status: 502 });
+          }
+          const base = tag === 'year' ? 71000 : tag === 'pop1' ? 72000 : 73000;
+          const total = tag === 'year' ? 4 : 15;
+          const results = Array.from({ length: total }, (_, idx) => ({
+            id: base + idx + 1,
+            title: `Romance ${tag}-${idx + 1}`,
+            poster_path: `/rom-${tag}-${idx + 1}.jpg`,
+            release_date: tag === 'year' ? '2026-05-10' : '2024-05-10',
+            original_language: 'en',
+            genre_ids: [18, 10749],
+            vote_average: 7.6,
+            vote_count: 500,
+            overview: 'Romance plot',
+          }));
+          return new Response(JSON.stringify({ results }), {
+            status: 200,
+            headers: { 'content-type': 'application/json' },
+          });
+        }
+      }
+      return new Response('Not found', { status: 404 });
+    }));
+
+    const { fetchIndiaTrendingMovies, fetchRomanceDramaMovies } = await import('../src/data/api');
+
+    const [india, romance] = await Promise.all([
+      fetchIndiaTrendingMovies(),
+      fetchRomanceDramaMovies(),
+    ]);
+
+    expect(india.length).toBeGreaterThanOrEqual(20);
+    expect(romance.length).toBe(28);
+    // Current-year items stay prioritized first even though fallback pages ran in parallel
+    expect(romance[0].t).toBe('Romance year-1');
+    expect(romance[4].t).toBe('Romance pop1-1');
+    // All 3 Romance/Drama requests kicked off in parallel before the year retry finished
+    expect(new Set(romanceOrder)).toEqual(new Set(['year', 'pop1', 'pop2']));
+  });
 });
