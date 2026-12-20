@@ -1285,10 +1285,12 @@ header.scrolled {
   background: rgba(255, 255, 255, 0.28);
 }
 
-.search-pill-submit-metal {
+.search-pill-submit-metal,
+.search-pill-submit-metal.metal-fx-root {
   position: relative;
-  display: inline-grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 40px;
   height: 40px;
   padding: 0;
@@ -1296,14 +1298,30 @@ header.scrolled {
   box-sizing: border-box;
   flex-shrink: 0;
   border-radius: 50%;
-  overflow: hidden;
+  background: #141418;
+  overflow: visible;
+}
+
+.search-pill-submit-metal.metal-fx-root .metal-fx-inner {
+  inset: 3px !important;
+  border-radius: 50% !important;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35) !important;
+}
+
+.search-pill-submit-metal .metal-fx-content {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .search-pill-submit {
-  display: grid;
-  place-items: center;
-  width: 38px;
-  height: 38px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
   padding: 0;
   margin: 0;
   box-sizing: border-box;
@@ -1313,6 +1331,11 @@ header.scrolled {
   border: 1px solid rgba(255, 255, 255, 0.26);
   cursor: pointer;
   transition: background-color 0.2s ease, color 0.2s ease;
+  flex-shrink: 0;
+}
+
+.search-pill-submit svg {
+  display: block;
   flex-shrink: 0;
 }
 
@@ -1543,13 +1566,14 @@ header.scrolled {
     margin-left: 8px;
     gap: 4px;
   }
-  .search-pill-submit-metal {
+  .search-pill-submit-metal,
+  .search-pill-submit-metal.metal-fx-root {
     width: 36px;
     height: 36px;
   }
   .search-pill-submit {
-    width: 34px;
-    height: 34px;
+    width: 36px;
+    height: 36px;
   }
   .search-pill-submit-metal .search-pill-submit {
     width: 100%;

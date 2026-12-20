@@ -26,7 +26,7 @@ const SearchArrowMetalInner: React.FC<SearchArrowMetalInnerProps> = ({ reducedMo
       variant="circle"
       theme="dark"
       strength={1}
-      ringCssPx={2.5}
+      ringCssPx={3}
       innerShadow
       paused={reducedMotion}
       disableGlow={reducedMotion}
