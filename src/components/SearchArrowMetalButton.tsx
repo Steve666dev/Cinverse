@@ -61,10 +61,35 @@ class MetalFxErrorBoundary extends React.Component<
   }
 }
 
+const DelayedMetalWrapper: React.FC<{ reducedMotion: boolean }> = ({ reducedMotion }) => {
+  const [metalReady, setMetalReady] = useState<boolean>(false);
+
+  useEffect(() => {
+    // Mount immediately under reduced motion (no scale transition); otherwise wait for
+    // .search-motion-pill's 650ms transform spring to land at scale(1) so MetalFx locks onto exact geometry.
+    const delayMs = reducedMotion ? 0 : 720;
+    const timer = window.setTimeout(() => setMetalReady(true), delayMs);
+    return () => window.clearTimeout(timer);
+  }, [reducedMotion]);
+
+  if (!metalReady) {
+    return <PlainSearchArrowButton />;
+  }
+
+  return (
+    <MetalFxErrorBoundary>
+      <Suspense fallback={<PlainSearchArrowButton />}>
+        <SearchArrowMetalInner reducedMotion={reducedMotion}>
+          <PlainSearchArrowButton />
+        </SearchArrowMetalInner>
+      </Suspense>
+    </MetalFxErrorBoundary>
+  );
+};
+
 export const SearchArrowMetalButton: React.FC<SearchArrowMetalButtonProps> = ({ active }) => {
   const [reducedMotion, setReducedMotion] = useState<boolean>(() => prefersReducedMotion());
   const [supported] = useState<boolean>(() => hasWebGL2Support());
-  const [metalReady, setMetalReady] = useState<boolean>(false);
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
@@ -78,29 +103,9 @@ export const SearchArrowMetalButton: React.FC<SearchArrowMetalButtonProps> = ({ 
     return () => mq.removeListener(onChange);
   }, []);
 
-  useEffect(() => {
-    if (!active || !supported) {
-      setMetalReady(false);
-      return;
-    }
-    // Mount immediately under reduced motion (no scale transition); otherwise wait for
-    // .search-motion-pill's 650ms transform spring to land at scale(1) so MetalFx locks onto exact geometry.
-    const delayMs = reducedMotion ? 0 : 720;
-    const timer = window.setTimeout(() => setMetalReady(true), delayMs);
-    return () => window.clearTimeout(timer);
-  }, [active, supported, reducedMotion]);
-
-  if (!active || !supported || !metalReady) {
+  if (!active || !supported) {
     return <PlainSearchArrowButton />;
   }
 
-  return (
-    <MetalFxErrorBoundary>
-      <Suspense fallback={<PlainSearchArrowButton />}>
-        <SearchArrowMetalInner reducedMotion={reducedMotion}>
-          <PlainSearchArrowButton />
-        </SearchArrowMetalInner>
-      </Suspense>
-    </MetalFxErrorBoundary>
-  );
+  return <DelayedMetalWrapper reducedMotion={reducedMotion} />;
 };
