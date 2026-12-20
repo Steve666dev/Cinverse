@@ -5,6 +5,7 @@ import { Dock, DockIcon, DockItem, DockLabel } from './core/dock';
 import { CineverseDoodleLogo } from './core/CineverseDoodleLogo';
 import { CinemaCameraAvatar, type CameraLogoPhase } from './CinemaCameraAvatar';
 import { SearchArrowMetalButton } from './SearchArrowMetalButton';
+import { SearchCapsuleBeam } from './SearchCapsuleBeam';
 import gsap from 'gsap';
 import { lockBodyScroll, unlockBodyScroll } from '../utils/scrollLock';
 import { useDialogFocusTrap } from '../utils/dialogFocusTrap';
@@ -466,32 +467,34 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
             </div>
 
             <div className={`search-capsule-panel ${animState === 'expanded' ? 'panel-visible' : ''}`}>
-              <div className="search-capsule-bar">
-                <button
-                  type="button"
-                  className={`search-capsule-tab ${activeTab === 'search' ? 'active' : ''}`}
-                  onClick={() => {
-                    setActiveTab('search');
-                    inputRef.current?.focus();
-                  }}
-                >
-                  Search
-                </button>
-                <button
-                  type="button"
-                  className={`search-capsule-tab ${activeTab === 'genre' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('genre')}
-                >
-                  Categories
-                </button>
-                <button
-                  type="button"
-                  className={`search-capsule-tab ${activeTab === 'language' ? 'active' : ''}`}
-                  onClick={() => setActiveTab('language')}
-                >
-                  Languages
-                </button>
-              </div>
+              <SearchCapsuleBeam active={isOpen}>
+                <div className="search-capsule-bar">
+                  <button
+                    type="button"
+                    className={`search-capsule-tab ${activeTab === 'search' ? 'active' : ''}`}
+                    onClick={() => {
+                      setActiveTab('search');
+                      inputRef.current?.focus();
+                    }}
+                  >
+                    Search
+                  </button>
+                  <button
+                    type="button"
+                    className={`search-capsule-tab ${activeTab === 'genre' ? 'active' : ''}`}
+                    onClick={() => setActiveTab('genre')}
+                  >
+                    Categories
+                  </button>
+                  <button
+                    type="button"
+                    className={`search-capsule-tab ${activeTab === 'language' ? 'active' : ''}`}
+                    onClick={() => setActiveTab('language')}
+                  >
+                    Languages
+                  </button>
+                </div>
+              </SearchCapsuleBeam>
 
               {activeTab === 'genre' && (
                 <div className="search-quick-grid">

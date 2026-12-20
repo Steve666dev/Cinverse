@@ -1397,6 +1397,17 @@ header.scrolled {
   pointer-events: auto;
 }
 
+/* Outer BorderBeam container hugging the capsule bar */
+.search-capsule-beam {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: fit-content;
+  max-width: 100%;
+  margin-bottom: 16px;
+  border-radius: 9999px;
+}
+
 /* Outer dark translucent capsule */
 .search-capsule-bar {
   display: inline-flex;
@@ -1409,7 +1420,7 @@ header.scrolled {
   border-radius: 9999px;
   padding: 5px 6px;
   box-shadow: 0 16px 36px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
-  margin-bottom: 16px;
+  margin: 0;
 }
 
 .search-capsule-tab {
