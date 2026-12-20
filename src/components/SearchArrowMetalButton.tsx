@@ -1,7 +1,8 @@
 import React, { Suspense, lazy, useState, useEffect } from 'react';
 import { prefersReducedMotion } from '../utils/motionPrefs';
 
-const SearchArrowMetalInner = lazy(() => import('./SearchArrowMetalInner'));
+const loadSearchArrowMetalInner = () => import('./SearchArrowMetalInner');
+const SearchArrowMetalInner = lazy(loadSearchArrowMetalInner);
 
 interface SearchArrowMetalButtonProps {
   active: boolean;
@@ -61,32 +62,6 @@ class MetalFxErrorBoundary extends React.Component<
   }
 }
 
-const DelayedMetalWrapper: React.FC<{ reducedMotion: boolean }> = ({ reducedMotion }) => {
-  const [metalReady, setMetalReady] = useState<boolean>(false);
-
-  useEffect(() => {
-    // Mount immediately under reduced motion (no scale transition); otherwise wait for
-    // .search-motion-pill's 650ms transform spring to land at scale(1) so MetalFx locks onto exact geometry.
-    const delayMs = reducedMotion ? 0 : 720;
-    const timer = window.setTimeout(() => setMetalReady(true), delayMs);
-    return () => window.clearTimeout(timer);
-  }, [reducedMotion]);
-
-  if (!metalReady) {
-    return <PlainSearchArrowButton />;
-  }
-
-  return (
-    <MetalFxErrorBoundary>
-      <Suspense fallback={<PlainSearchArrowButton />}>
-        <SearchArrowMetalInner reducedMotion={reducedMotion}>
-          <PlainSearchArrowButton />
-        </SearchArrowMetalInner>
-      </Suspense>
-    </MetalFxErrorBoundary>
-  );
-};
-
 export const SearchArrowMetalButton: React.FC<SearchArrowMetalButtonProps> = ({ active }) => {
   const [reducedMotion, setReducedMotion] = useState<boolean>(() => prefersReducedMotion());
   const [supported] = useState<boolean>(() => hasWebGL2Support());
@@ -103,9 +78,36 @@ export const SearchArrowMetalButton: React.FC<SearchArrowMetalButtonProps> = ({ 
     return () => mq.removeListener(onChange);
   }, []);
 
+  // Preload the lazy metal-fx chunk during idle so the metallic ring renders immediately on first Search open
+  useEffect(() => {
+    if (!supported || typeof window === 'undefined') return;
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const id = win.requestIdleCallback(() => {
+        void loadSearchArrowMetalInner();
+      }, { timeout: 1500 });
+      return () => win.cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(() => {
+      void loadSearchArrowMetalInner();
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [supported]);
+
   if (!active || !supported) {
     return <PlainSearchArrowButton />;
   }
 
-  return <DelayedMetalWrapper reducedMotion={reducedMotion} />;
+  return (
+    <MetalFxErrorBoundary>
+      <Suspense fallback={<PlainSearchArrowButton />}>
+        <SearchArrowMetalInner reducedMotion={reducedMotion}>
+          <PlainSearchArrowButton />
+        </SearchArrowMetalInner>
+      </Suspense>
+    </MetalFxErrorBoundary>
+  );
 };
