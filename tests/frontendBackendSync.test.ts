@@ -219,7 +219,22 @@ describe('Frontend ↔ Backend canonical movie release-date & metadata sync', ()
         return new Response(JSON.stringify({}), { status: 200, headers: { 'content-type': 'application/json' } });
       }
       if (u.includes('/api/imdb-rating')) {
-        return new Response(JSON.stringify({ ok: true, results: {}, ratings: {} }), {
+        const results: Record<string, unknown> = {};
+        if (u.includes('tmdbIds=')) {
+          const idsParam = decodeURIComponent((u.split('tmdbIds=')[1] || '').split('&')[0] || '');
+          for (const id of idsParam.split(',').filter(Boolean)) {
+            results[id] = {
+              tmdbId: Number(id),
+              imdbId: `tt00${id}`,
+              releaseDate: '2026-05-10',
+              rating: '7.5',
+              votes: '12K',
+              numericRating: 7.5,
+              unreleased: false,
+            };
+          }
+        }
+        return new Response(JSON.stringify({ ok: true, results, ratings: {} }), {
           status: 200,
           headers: { 'content-type': 'application/json' },
         });
@@ -299,5 +314,8 @@ describe('Frontend ↔ Backend canonical movie release-date & metadata sync', ()
     expect(romance[4].t).toBe('Romance pop1-1');
     // All 3 Romance/Drama requests kicked off in parallel before the year retry finished
     expect(new Set(romanceOrder)).toEqual(new Set(['year', 'pop1', 'pop2']));
+
+    // Let background enrichRailInBackground's 25ms micro-batch flush against the stubbed fetch before afterEach unstubs it
+    await new Promise((r) => setTimeout(r, 60));
   });
 });
