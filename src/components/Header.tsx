@@ -70,6 +70,17 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
   const [activeGenre, setActiveGenre] = useState(GENRES[0]);
   const [activeLang, setActiveLang] = useState(LANGUAGES[0]);
   const [activeTab, setActiveTab] = useState<'search' | 'genre' | 'language'>('search');
+  const capsuleBarRef = useRef<HTMLDivElement>(null);
+  const tabRefs = useRef<Record<'search' | 'genre' | 'language', HTMLButtonElement | null>>({
+    search: null,
+    genre: null,
+    language: null,
+  });
+  const [thumbStyle, setThumbStyle] = useState<{ left: number; width: number; ready: boolean }>({
+    left: 0,
+    width: 0,
+    ready: false,
+  });
 
   const inputRef = useRef<HTMLInputElement>(null);
   const headerRef = useRef<HTMLElement>(null);
@@ -175,6 +186,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
       if (walker) gsap.killTweensOf(walker);
     };
   }, [introReady, logoReplayKey]);
+
 
   useEffect(() => {
     if (isOpen && activeTab === 'search' && inputRef.current) {
@@ -326,6 +338,38 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
   }, []);
 
   const [openAnimPhase, setOpenAnimPhase] = useState<'initial' | 'expanded'>('initial');
+
+  useLayoutEffect(() => {
+    const bar = capsuleBarRef.current;
+    const activeEl = tabRefs.current[activeTab];
+    if (!bar || !activeEl) return;
+
+    const updateThumb = () => {
+      const barRect = bar.getBoundingClientRect();
+      const tabRect = activeEl.getBoundingClientRect();
+      if (tabRect.width <= 0) return;
+      const left = Math.round(tabRect.left - barRect.left - (parseFloat(getComputedStyle(bar).paddingLeft) || 0));
+      const width = Math.round(tabRect.width);
+      setThumbStyle((prev) =>
+        prev.ready && prev.left === left && prev.width === width
+          ? prev
+          : { left, width, ready: true }
+      );
+    };
+
+    updateThumb();
+    const raf = requestAnimationFrame(updateThumb);
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateThumb) : null;
+    ro?.observe(bar);
+    ro?.observe(activeEl);
+    window.addEventListener('resize', updateThumb);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      ro?.disconnect();
+      window.removeEventListener('resize', updateThumb);
+    };
+  }, [activeTab, isOpen, openAnimPhase]);
   const animState: 'closed' | 'initial' | 'expanded' = isOpen ? openAnimPhase : 'closed';
 
   useEffect(() => {
@@ -467,37 +511,46 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
             </div>
 
             <div className={`search-capsule-panel ${animState === 'expanded' ? 'panel-visible' : ''}`}>
-              <div className="search-capsule-bar">
-                <SearchCapsuleBeam active={isOpen && activeTab === 'search'}>
-                  <button
-                    type="button"
-                    className={`search-capsule-tab ${activeTab === 'search' ? 'active' : ''}`}
-                    onClick={() => {
-                      setActiveTab('search');
-                      inputRef.current?.focus();
-                    }}
-                  >
-                    Search
-                  </button>
-                </SearchCapsuleBeam>
-                <SearchCapsuleBeam active={isOpen && activeTab === 'genre'}>
-                  <button
-                    type="button"
-                    className={`search-capsule-tab ${activeTab === 'genre' ? 'active' : ''}`}
-                    onClick={() => setActiveTab('genre')}
-                  >
-                    Categories
-                  </button>
-                </SearchCapsuleBeam>
-                <SearchCapsuleBeam active={isOpen && activeTab === 'language'}>
-                  <button
-                    type="button"
-                    className={`search-capsule-tab ${activeTab === 'language' ? 'active' : ''}`}
-                    onClick={() => setActiveTab('language')}
-                  >
-                    Languages
-                  </button>
-                </SearchCapsuleBeam>
+              <div className="search-capsule-bar" ref={capsuleBarRef}>
+                <div
+                  className={`search-capsule-water-thumb ${thumbStyle.ready ? 'is-ready' : ''}`}
+                  aria-hidden="true"
+                  style={{
+                    width: thumbStyle.width > 0 ? `${thumbStyle.width}px` : undefined,
+                    transform: `translate3d(${thumbStyle.left}px, 0, 0)`,
+                  }}
+                >
+                  <SearchCapsuleBeam active={isOpen && thumbStyle.ready}>
+                    <div className="search-capsule-water-drop" />
+                  </SearchCapsuleBeam>
+                </div>
+                <button
+                  ref={(el) => { tabRefs.current.search = el; }}
+                  type="button"
+                  className={`search-capsule-tab ${activeTab === 'search' ? 'active' : ''}`}
+                  onClick={() => {
+                    setActiveTab('search');
+                    inputRef.current?.focus();
+                  }}
+                >
+                  Search
+                </button>
+                <button
+                  ref={(el) => { tabRefs.current.genre = el; }}
+                  type="button"
+                  className={`search-capsule-tab ${activeTab === 'genre' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('genre')}
+                >
+                  Categories
+                </button>
+                <button
+                  ref={(el) => { tabRefs.current.language = el; }}
+                  type="button"
+                  className={`search-capsule-tab ${activeTab === 'language' ? 'active' : ''}`}
+                  onClick={() => setActiveTab('language')}
+                >
+                  Languages
+                </button>
               </div>
 
               {activeTab === 'genre' && (
