@@ -489,6 +489,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
                   ref={inputRef}
                   type="text"
                   className="search-pill-input"
+                  aria-label="Search movies, directors, keywords"
                   placeholder="Search movies, directors, keywords..."
                   value={query}
                   onChange={e => setQuery(e.target.value)}
@@ -558,6 +559,8 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
                   {GENRES.map(g => (
                     <button
                       key={g.id}
+                      type="button"
+                      aria-pressed={activeGenre.id === g.id}
                       className={`search-quick-chip ${activeGenre.id === g.id ? 'active' : ''}`}
                       onClick={() => handleGenreSelect(g)}
                     >
@@ -572,6 +575,8 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
                   {LANGUAGES.map(l => (
                     <button
                       key={l.code}
+                      type="button"
+                      aria-pressed={activeLang.code === l.code}
                       className={`search-quick-chip ${activeLang.code === l.code ? 'active' : ''}`}
                       onClick={() => handleLangSelect(l)}
                     >

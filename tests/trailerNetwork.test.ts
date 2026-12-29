@@ -21,15 +21,15 @@ describe('trailerNetwork automatic multi-platform selection', () => {
     resetTrailerNetworkStatus();
   });
 
-  it('automatically cascades YouTube -> YouTube-nocookie -> Vimeo -> Dailymotion -> IMDb without user choice', () => {
+  it('automatically cascades YouTube-nocookie -> YouTube -> Vimeo -> Dailymotion -> IMDb without user choice', () => {
     const sources = { youtubeId: 'dQw4w9WgXcQ', vimeoId: '123456789', dailymotionId: 'x8abcde' };
 
-    expect(pickAutoTrailerPlatform(sources)).toBe('youtube');
-
-    markPlatformBlocked('youtube');
     expect(pickAutoTrailerPlatform(sources)).toBe('youtube-nocookie');
 
     markPlatformBlocked('youtube-nocookie');
+    expect(pickAutoTrailerPlatform(sources)).toBe('youtube');
+
+    markPlatformBlocked('youtube');
     expect(isYouTubeNetworkBlocked()).toBe(true);
     expect(pickAutoTrailerPlatform(sources)).toBe('vimeo');
 

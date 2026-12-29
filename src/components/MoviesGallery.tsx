@@ -1996,7 +1996,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         <div className="a24-hero-body">
           {/* Left: Active Film Info */}
           {isApiLoading ? (
-            <div className="a24-experience-info a24-skeleton-wrap">
+            <div key="hero-skeleton" className="a24-experience-info a24-skeleton-wrap">
               <div className="a24-skeleton-line" style={{ width: '56px', height: '14px', marginBottom: '8px' }} />
               <div className="a24-skeleton-line a24-skeleton-title" />
               <div className="a24-info-content">
@@ -2010,7 +2010,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
               </div>
             </div>
           ) : activeFilm ? (
-            <div className="a24-experience-info">
+            <div key="hero-info" className="a24-experience-info">
               <div className="a24-film-count">
                 {String(clampedActiveIndex + 1).padStart(2, '0')} / {String(films.length).padStart(2, '0')}
               </div>

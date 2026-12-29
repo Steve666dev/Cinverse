@@ -305,12 +305,12 @@ const pickTrailerKey = (videos?: TmdbVideoItem[], _movieTitle?: string): string 
 
     const official = yt.find(v => v.type === 'Trailer' && (v.official || v.name?.toLowerCase().includes('official')) && !isExcluded(v.name));
     if (official) {
-      return `https://www.youtube.com/embed/${official.key}?rel=0&modestbranding=1&enablejsapi=1`;
+      return `https://www.youtube-nocookie.com/embed/${official.key}?rel=0&modestbranding=1&enablejsapi=1`;
     }
 
     const anyTrailer = yt.find(v => v.type === 'Trailer' && !isExcluded(v.name));
     if (anyTrailer) {
-      return `https://www.youtube.com/embed/${anyTrailer.key}?rel=0&modestbranding=1&enablejsapi=1`;
+      return `https://www.youtube-nocookie.com/embed/${anyTrailer.key}?rel=0&modestbranding=1&enablejsapi=1`;
     }
   }
 
@@ -681,7 +681,7 @@ const parseTMDb = (data: TmdbMovieDetail | null | undefined, index: number): Mov
   const fallbackKey = !pickedId ? pickCleanTrailerKey(data.videos?.results) : '';
   const trailerYoutubeId = pickedId || fallbackKey || undefined;
   const trailerUrl = trailerYoutubeId
-    ? `https://www.youtube.com/embed/${trailerYoutubeId}?rel=0&modestbranding=1&enablejsapi=1`
+    ? `https://www.youtube-nocookie.com/embed/${trailerYoutubeId}?rel=0&modestbranding=1&enablejsapi=1`
     : '';
 
   return {
@@ -895,7 +895,7 @@ export const fetchMovieById = async (imdbId: string, index: number): Promise<Mov
               }
               const trailerStr = pickTrailerKey(detailData.videos?.results, movie.t);
               const fallbackTrailerKey = !trailerStr ? pickCleanTrailerKey(detailData.videos?.results) : '';
-              movie.trailerUrl = trailerStr || (fallbackTrailerKey ? `https://www.youtube.com/embed/${fallbackTrailerKey}?rel=0&modestbranding=1&enablejsapi=1` : '');
+              movie.trailerUrl = trailerStr || (fallbackTrailerKey ? `https://www.youtube-nocookie.com/embed/${fallbackTrailerKey}?rel=0&modestbranding=1&enablejsapi=1` : '');
 
               if (detailData['watch/providers']) {
                 const { providers, watchUrl } = generateWatchProviders(movie.t, detailData['watch/providers']);

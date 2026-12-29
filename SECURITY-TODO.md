@@ -2,7 +2,7 @@
 
 The following secrets/sensitive data were previously exposed in git history and/or client-side bundles and **must be rotated/purged by the repository owner**:
 
-1. **Rotate the leaked OMDb API key (`a7d0a9ca`)**
+1. **Rotate the leaked OMDb API key (<omdb-key-from-git-history>)**
    - This key was previously committed directly in git history and embedded in client code.
    - Generate a brand-new OMDb key at https://www.omdbapi.com/apikey.aspx and update `OMDB_API_KEY` in Vercel Environment Variables and local `server/.env`.
 
@@ -19,9 +19,10 @@ The following secrets/sensitive data were previously exposed in git history and/
 # 1. Remove leaked files from all historical commits
 git filter-repo --invert-paths --path data/cache/user_feedback.json --path public/data/cache/user_feedback.json --path encrypt-keys.js --force
 
-# 2. Scrub any literal leaked keys (e.g., OMDb key a7d0a9ca and prior TMDB/encryption keys) from blobs
+# 2. Scrub any literal leaked keys (the OMDb key from git history and prior TMDB/encryption keys) from blobs
+# Replace <omdb-key-from-git-history> with the actual key value before running.
 cat <<'EOF' > replacements.txt
-a7d0a9ca==>REMOVED_SECRET
+<omdb-key-from-git-history>==>REMOVED_SECRET
 EOF
 git filter-repo --replace-text replacements.txt --force
 

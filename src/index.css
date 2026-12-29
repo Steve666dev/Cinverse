@@ -584,6 +584,14 @@ html, body, #root {
   overflow-x: clip;
 }
 
+/* Hero placeholder mounts before the lazily loaded MoviesGallery chunk ships its stylesheet;
+   reserve its final height here so the reels below never jump. */
+.a24-disc-hero {
+  min-height: 100vh;
+  min-height: 100dvh;
+  min-height: 100svh;
+}
+
 /* Portrait (vertical) phones & tablets */
 @media (orientation: portrait) {
   main {

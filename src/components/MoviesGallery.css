@@ -115,6 +115,8 @@
   align-items: flex-end;
   width: 100%;
   margin-top: auto;
+  /* Holds the block at its loaded height while the skeleton shows, so swapping in film info doesn't reflow the hero */
+  min-height: min(480px, 62vh);
 }
 
 /* Left panel: Film Information */

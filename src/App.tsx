@@ -615,6 +615,7 @@ function AppInner() {
         introReady={!isIntroMounted || isIntroFadingOut}
       />
       <main id="top">
+        <h1 className="sr-only">Cineverse — find your next great film</h1>
         <ErrorBoundary name="MoviesGallery" fallback={<section id="upcoming-theaters" style={{ minHeight: '120px' }} />}>
           {(shouldMountHero || isIntroFadingOut || !isIntroMounted) ? (
             <Suspense fallback={<section id="upcoming-theaters" className="a24-disc-hero" />}>

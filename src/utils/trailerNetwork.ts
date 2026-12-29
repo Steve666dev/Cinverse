@@ -59,8 +59,8 @@ export function pickAutoTrailerPlatform({
     isPlatformBlocked(p) || Boolean(failedPlatforms?.has(p));
 
   if (youtubeId && !videoRestricted) {
-    if (!isBlockedOrFailed('youtube')) return 'youtube';
     if (!isBlockedOrFailed('youtube-nocookie')) return 'youtube-nocookie';
+    if (!isBlockedOrFailed('youtube')) return 'youtube';
   }
   if (vimeoId && !isBlockedOrFailed('vimeo')) return 'vimeo';
   if (dailymotionId && !isBlockedOrFailed('dailymotion')) return 'dailymotion';
