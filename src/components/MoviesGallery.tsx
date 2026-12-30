@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { normalizeIsoDate } from '../utils/releaseDateResolver';
 import { fetchWithTimeout } from '../utils/fetchWithTimeout';
 import * as THREE from 'three';
@@ -595,7 +596,12 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       if (e.key === 'Escape') setIsIndexOpen(false);
     };
     window.addEventListener('keydown', handleIndexKeyDown);
-    return () => window.removeEventListener('keydown', handleIndexKeyDown);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', handleIndexKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
   }, [isIndexOpen]);
 
   // Rebuild 3D discs ONLY when film list IDs/posters change (never tear down textures on rating ticks)
@@ -2192,47 +2198,64 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         </div>
       </div>
 
-      {/* Film Index Drawer */}
-      <div className={`a24-index-drawer ${isIndexOpen ? 'is-open' : ''}`}>
-        <div className="a24-index-header">
-          <h3 className="a24-index-title">UPCOMING IN THEATERS • {theatricalDate.formattedBadge} (IMDB RELEASE CALENDAR)</h3>
-          <button type="button" className="a24-index-close" onClick={() => setIsIndexOpen(false)}>
-            [ CLOSE ]
-          </button>
-        </div>
-
-        <div className="a24-index-list">
-          {films.map((film, idx) => (
-            <button
-              type="button"
-              key={film.id}
-              className={`a24-index-item ${idx === clampedActiveIndex ? 'is-active' : ''}`}
-              onClick={() => {
-                glideToIndex(idx);
-                setIsIndexOpen(false);
-              }}
+      {/* Film Index Drawer — portaled to body so it overlays the viewport (hero has layout containment) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <>
+            <div
+              className={`a24-index-backdrop ${isIndexOpen ? 'is-open' : ''}`}
+              aria-hidden="true"
+              onClick={() => setIsIndexOpen(false)}
+            />
+            <div
+              ref={indexDrawerRef}
+              className={`a24-index-drawer ${isIndexOpen ? 'is-open' : ''}`}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Film index"
             >
-              <span>{String(idx + 1).padStart(2, '0')}. {film.title}</span>
-              <span className="a24-index-item-year" style={{ color: '#f5c518', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                {film.releaseDate && (
-                  <span style={{ fontSize: '0.62rem', background: 'rgba(255, 159, 67, 0.15)', color: '#ff9f43', padding: '1px 5px', borderRadius: '3px', fontWeight: 700 }}>
-                    {film.releaseDate}
-                  </span>
-                )}
-                {(() => {
-                  const unreleased = isMovieUnreleased(film.releaseDate, film.year, film.status, theatricalDate.isoDate);
-                  const idxScore = unreleased ? '' : formatDisplayRating(film.imdbRating);
-                  return idxScore ? (
-                    <span>★ {idxScore}</span>
-                  ) : (
-                    <span style={{ color: '#888', fontWeight: 500 }}>{unreleased ? 'Soon' : 'Unrated'}</span>
-                  );
-                })()}
-              </span>
-            </button>
-          ))}
-        </div>
-      </div>
+              <div className="a24-index-header">
+                <h3 className="a24-index-title">UPCOMING IN THEATERS • {theatricalDate.formattedBadge} (IMDB RELEASE CALENDAR)</h3>
+                <button type="button" className="a24-index-close" onClick={() => setIsIndexOpen(false)}>
+                  [ CLOSE ]
+                </button>
+              </div>
+
+              <div className="a24-index-list">
+                {films.map((film, idx) => (
+                  <button
+                    type="button"
+                    key={film.id}
+                    className={`a24-index-item ${idx === clampedActiveIndex ? 'is-active' : ''}`}
+                    onClick={() => {
+                      glideToIndex(idx);
+                      setIsIndexOpen(false);
+                    }}
+                  >
+                    <span>{String(idx + 1).padStart(2, '0')}. {film.title}</span>
+                    <span className="a24-index-item-year" style={{ color: '#f5c518', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                      {film.releaseDate && (
+                        <span style={{ fontSize: '0.62rem', background: 'rgba(255, 159, 67, 0.15)', color: '#ff9f43', padding: '1px 5px', borderRadius: '3px', fontWeight: 700 }}>
+                          {film.releaseDate}
+                        </span>
+                      )}
+                      {(() => {
+                        const unreleased = isMovieUnreleased(film.releaseDate, film.year, film.status, theatricalDate.isoDate);
+                        const idxScore = unreleased ? '' : formatDisplayRating(film.imdbRating);
+                        return idxScore ? (
+                          <span>★ {idxScore}</span>
+                        ) : (
+                          <span style={{ color: '#888', fontWeight: 500 }}>{unreleased ? 'Soon' : 'Unrated'}</span>
+                        );
+                      })()}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </>,
+          document.body
+        )}
 
       {/* Cinematic A24 Trailer Lightbox */}
       <A24TrailerLightbox
