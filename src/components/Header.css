@@ -8,6 +8,8 @@ header {
   justify-content: center;
   padding: max(14px, env(safe-area-inset-top, 14px)) max(5%, env(safe-area-inset-right, 5%)) 14px max(5%, env(safe-area-inset-left, 5%));
   background: transparent;
+  /* The bar is full-width and fixed, so it must not swallow clicks meant for content underneath (e.g. the hero INDEX toggle) */
+  pointer-events: none;
   transition: transform .4s cubic-bezier(0.16, 1, 0.3, 1), opacity .4s cubic-bezier(0.16, 1, 0.3, 1), background-color .4s cubic-bezier(0.16, 1, 0.3, 1), border-color .4s cubic-bezier(0.16, 1, 0.3, 1), color .4s cubic-bezier(0.16, 1, 0.3, 1), box-shadow .4s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
@@ -28,6 +30,7 @@ header.scrolled {
   justify-content: center;
   gap: 12px;
   cursor: pointer;
+  pointer-events: auto;
   color: var(--cream);
   background: transparent;
   border: none;
@@ -1248,6 +1251,8 @@ header.scrolled {
 
 .search-pill-input {
   flex: 1;
+  min-width: 0;
+  text-overflow: ellipsis;
   background: transparent;
   border: none;
   outline: none;
@@ -1256,7 +1261,7 @@ header.scrolled {
   font-weight: 500;
   color: #ffffff;
   letter-spacing: -0.015em;
-  padding: 0;
+  padding: 0 8px 0 0;
 }
 
 .search-pill-input::placeholder {

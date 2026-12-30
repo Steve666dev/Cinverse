@@ -38,12 +38,24 @@ const FeedbackModalContent = lazy(() =>
   import('./components/FeedbackModal').then((m) => ({ default: m.FeedbackModalContent }))
 );
 
+const noticeStyle = {
+  color: 'var(--muted)', border: '1px dashed var(--line)', padding: '40px',
+  textAlign: 'center' as const, fontFamily: "'JetBrains Mono', monospace", fontSize: '.85rem', marginTop: '30px',
+};
+const noticeRetryStyle = {
+  display: 'inline-flex', alignItems: 'center', marginLeft: '12px', padding: '8px 16px', minHeight: 36,
+  borderRadius: '9999px', border: '1px solid var(--line)', background: 'transparent', color: 'var(--cream)',
+  fontFamily: 'inherit', fontSize: 'inherit', letterSpacing: '0.08em', cursor: 'pointer',
+};
+const noticeSpinStyle = { ...noticeStyle, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '10px' };
+
 function AppInner() {
   const { scrollTo } = useScroll();
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<Movie[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
+  const [searchError, setSearchError] = useState(false);
 
   const [forYouMovies, setForYouMovies] = useState<Movie[]>([]);
   const [indiaTrendingMovies, setIndiaTrendingMovies] = useState<Movie[]>([]);
@@ -54,6 +66,8 @@ function AppInner() {
   const [hydratedWatchlistMovies, setHydratedWatchlistMovies] = useState<Movie[]>([]);
   const [isExploring, setIsExploring] = useState(false);
   const [hasExplored, setHasExplored] = useState(false);
+  const [discoverError, setDiscoverError] = useState(false);
+  const lastDiscoverArgsRef = useRef<[number, string]>([0, '']);
   const [isIntroMounted, setIsIntroMounted] = useState(() => !prefersReducedMotion());
   const [isIntroFadingOut, setIsIntroFadingOut] = useState(false);
   const [shouldMountHero, setShouldMountHero] = useState(() => prefersReducedMotion());
@@ -361,10 +375,12 @@ function AppInner() {
       setHasSearched(false);
       setSearchResults([]);
       setIsSearching(false);
+      setSearchError(false);
       return;
     }
     setIsSearching(true);
     setHasSearched(true);
+    setSearchError(false);
     try {
       const results = await fetchMoviesFromAPI(query);
       if (reqId !== searchReqIdRef.current) return;
@@ -372,6 +388,8 @@ function AppInner() {
     } catch (error) {
       if (reqId !== searchReqIdRef.current) return;
       console.error(error);
+      setSearchResults([]);
+      setSearchError(true);
     } finally {
       if (reqId === searchReqIdRef.current) {
         setIsSearching(false);
@@ -462,8 +480,10 @@ function AppInner() {
 
   const handleDiscover = async (genreId: number, langCode: string) => {
     const reqId = ++discoverReqIdRef.current;
+    lastDiscoverArgsRef.current = [genreId, langCode];
     setIsExploring(true);
     setHasExplored(true);
+    setDiscoverError(false);
     try {
       const genreName = GENRE_NAMES[genreId] || '';
       const title = genreName ? `${genreName} Movies` : 'Discover Movies';
@@ -482,6 +502,12 @@ function AppInner() {
     } catch (error) {
       if (reqId !== discoverReqIdRef.current) return;
       console.error(error);
+      setExploredMovies([]);
+      setDiscoverError(true);
+      if (discoverTimerRef.current !== null) clearTimeout(discoverTimerRef.current);
+      discoverTimerRef.current = setTimeout(() => {
+        scrollTo('#discover');
+      }, 300);
     } finally {
       if (reqId === discoverReqIdRef.current) {
         setIsExploring(false);
@@ -640,22 +666,29 @@ function AppInner() {
                     <span className="reel-spin" style={{ width: 18, height: 18, borderWidth: 2 }}></span>
                     Searching for "{searchQuery}"…
                   </p>
-                  : <p>Found {searchResults.length} film{searchResults.length !== 1 ? 's' : ''} for "{searchQuery}".</p>
+                  : searchError
+                    ? <p>Search is unavailable right now.</p>
+                    : <p>Found {searchResults.length} film{searchResults.length !== 1 ? 's' : ''} for "{searchQuery}".</p>
                 }
               </div>
             </div>
-            {!isSearching && searchResults.length > 0 && (
+            {!isSearching && searchError && (
+              <div role="alert" style={noticeStyle}>
+                Couldn't reach the movie service. Check your connection and try again.
+                <button type="button" style={noticeRetryStyle} onClick={() => handleSearch(searchQuery)}>
+                  Retry
+                </button>
+              </div>
+            )}
+            {!isSearching && !searchError && searchResults.length > 0 && (
               <div className="grid-results" style={{ marginTop: '40px' }}>
                 {searchResults.map(movie => (
                   <MovieCard key={movie.id} movie={movie} onClick={() => handleOpenModal(movie)} />
                 ))}
               </div>
             )}
-            {!isSearching && searchResults.length === 0 && (
-              <div style={{
-                color: 'var(--muted)', border: '1px dashed var(--line)', padding: '40px',
-                textAlign: 'center', fontFamily: "'JetBrains Mono', monospace", fontSize: '.85rem', marginTop: '30px'
-              }}>
+            {!isSearching && !searchError && searchResults.length === 0 && (
+              <div style={noticeStyle}>
                 No results found for "{searchQuery}". Try a different spelling or a more specific title.
               </div>
             )}
@@ -728,11 +761,29 @@ function AppInner() {
                   <p>{discoverDesc}</p>
                 </div>
               </div>
-              <div className="grid-results" style={{ marginTop: '40px' }}>
-                {exploredMovies.map(movie => (
-                  <MovieCard key={movie.id} movie={movie} onClick={() => handleOpenModal(movie)} />
-                ))}
-              </div>
+              {isExploring ? (
+                <div role="status" aria-live="polite" style={noticeSpinStyle}>
+                  <span className="reel-spin" style={{ width: 18, height: 18, borderWidth: 2 }}></span>
+                  <span>Loading films…</span>
+                </div>
+              ) : discoverError ? (
+                <div role="alert" style={noticeStyle}>
+                  Couldn't load these films right now. Check your connection and try again.
+                  <button type="button" style={noticeRetryStyle} onClick={() => handleDiscover(...lastDiscoverArgsRef.current)}>
+                    Retry
+                  </button>
+                </div>
+              ) : exploredMovies.length === 0 ? (
+                <div style={noticeStyle}>
+                  No films match this combination yet. Try another genre or language.
+                </div>
+              ) : (
+                <div className="grid-results" style={{ marginTop: '40px' }}>
+                  {exploredMovies.map(movie => (
+                    <MovieCard key={movie.id} movie={movie} onClick={() => handleOpenModal(movie)} />
+                  ))}
+                </div>
+              )}
             </>
           )}
         </section>

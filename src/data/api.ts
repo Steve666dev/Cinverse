@@ -2606,7 +2606,11 @@ const tmdbSearch = async (query: string): Promise<Movie[]> => {
     }
   }
 
-  if (rawCandidateMovies.length === 0) return [];
+  if (rawCandidateMovies.length === 0) {
+    // Both upstream calls failed (offline / 5xx) — let callers show an outage message instead of "no results"
+    if (!(movieRes?.ok || personRes?.ok)) throw new Error('Search service unreachable');
+    return [];
+  }
 
   const rawParsed = rawCandidateMovies.map((m, i) => parseTMDBDiscoverMovie(m, i));
   return await enrichMoviesWithLiveImdb(rawParsed);
@@ -2627,10 +2631,12 @@ export const fetchMoviesFromAPI = async (query: string): Promise<Movie[]> => {
   if (!q) return [];
 
   // TMDB first via server proxy (full international coverage, includes Bollywood/Korean/etc.)
+  let tmdbFailed = false;
   try {
     const results = await tmdbSearch(q);
     if (results.length > 0) return results;
   } catch (e) {
+    tmdbFailed = true;
     console.warn('TMDB search failed, falling back to OMDb:', e);
   }
 
@@ -2638,10 +2644,12 @@ export const fetchMoviesFromAPI = async (query: string): Promise<Movie[]> => {
   try {
     const results = await omdbSearch(q);
     if (results.length > 0) return results;
+    return [];
   } catch (e) {
     console.warn('OMDb search also failed:', e);
   }
 
+  if (tmdbFailed) throw new Error('Search service unavailable');
   return [];
 };
 
@@ -2680,7 +2688,7 @@ export const fetchByGenreAndLanguage = async (
     return enriched;
   } catch (e) {
     console.warn('Discover fetch failed:', e);
-    return [];
+    throw e;
   }
 };
 

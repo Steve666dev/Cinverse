@@ -380,6 +380,10 @@
   color: #888;
   font-family: 'JetBrains Mono', monospace;
   font-size: 0.75rem;
+  white-space: nowrap;
+  flex-shrink: 0;
+  margin-left: 12px;
+  padding: 6px 2px;
   cursor: pointer;
   transition: color 0.2s ease;
 }
@@ -395,7 +399,9 @@
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
-  max-height: 100%;
+  /* Stay inside the drawer so the last entries are reachable on short screens */
+  flex: 1;
+  min-height: 0;
   padding-right: 6px;
 }
 
@@ -824,7 +830,7 @@
   .a24-index-drawer {
     width: min(360px, 85%);
     max-width: 100%;
-    padding: 58px 20px max(16px, env(safe-area-inset-bottom, 16px));
+    padding: 74px 20px max(16px, env(safe-area-inset-bottom, 16px));
   }
 }
 
