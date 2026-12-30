@@ -1,28 +1,12 @@
 import React, { Suspense, lazy, useState, useEffect } from 'react';
 import { prefersReducedMotion } from '../utils/motionPrefs';
+import { hasWebGL2Support } from '../utils/webgl';
 
 const loadSearchArrowMetalInner = () => import('./SearchArrowMetalInner');
 const SearchArrowMetalInner = lazy(loadSearchArrowMetalInner);
 
 interface SearchArrowMetalButtonProps {
   active: boolean;
-}
-
-let cachedWebGL2: boolean | null = null;
-function hasWebGL2Support(): boolean {
-  if (cachedWebGL2 !== null) return cachedWebGL2;
-  if (typeof document === 'undefined') return false;
-  try {
-    const canvas = document.createElement('canvas');
-    const gl = canvas.getContext('webgl2');
-    cachedWebGL2 = Boolean(gl);
-    if (gl) {
-      gl.getExtension('WEBGL_lose_context')?.loseContext();
-    }
-  } catch {
-    cachedWebGL2 = false;
-  }
-  return cachedWebGL2;
 }
 
 const PlainSearchArrowButton: React.FC = () => (

@@ -23,6 +23,7 @@ import { formatDisplayRating, getImdbUrl, isMovieUnreleased } from '../utils/imd
 import { A24TrailerLightbox } from './A24TrailerLightbox';
 import { ChevronLeft, ChevronRight, Play, Info, List, ExternalLink } from 'lucide-react';
 import { classifySwipe } from '../utils/swipeIntent';
+import { hasWebGL2Support, isSoftwareWebGL } from '../utils/webgl';
 
 export interface MoviesGalleryProps {
   onOpenMovieModal?: (filmOrTitle: A24Film | string) => void;
@@ -235,6 +236,15 @@ function loadPosterDiscTextures(
   return pair;
 }
 
+
+// Cap the WebGL drawing buffer per frame: 4K@DPR2 would otherwise render ~33MP/frame.
+const MAX_RENDER_PIXELS = 3840 * 2160;
+const MAX_RENDER_PIXELS_SOFTWARE = 1920 * 1080;
+function getRenderPixelRatio(w: number, h: number, maxPixelRatio: number) {
+  const budget = isSoftwareWebGL() ? MAX_RENDER_PIXELS_SOFTWARE : MAX_RENDER_PIXELS;
+  const areaScale = Math.sqrt(budget / Math.max(1, w * h));
+  return Math.max(0.5, Math.min(window.devicePixelRatio || 1, maxPixelRatio, areaScale));
+}
 
 function getResponsiveCameraConfig(w: number, h: number) {
   const aspect = w / h;
@@ -1029,17 +1039,9 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     const isLowEnd = cores <= 2 || (typeof rawMem === 'number' && rawMem <= 2);
     const isTouchViewport = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
     const maxPixelRatio = isLowEnd ? 1.5 : 2;
-    // Pre-probe WebGL availability before constructing THREE.WebGLRenderer so disabled WebGL
+    // Pre-probe WebGL2 before constructing THREE.WebGLRenderer so unavailable WebGL
     // degrades cleanly without Three.js logging console.error
-    let hasWebGL = false;
-    try {
-      const probe = document.createElement('canvas');
-      const gl = probe.getContext('webgl2') || probe.getContext('webgl') || probe.getContext('experimental-webgl');
-      hasWebGL = Boolean(gl);
-    } catch {
-      hasWebGL = false;
-    }
-    if (!hasWebGL) {
+    if (!hasWebGL2Support()) {
       queueMicrotask(() => setWebglFallback(true));
       onHeroReadyRef.current?.();
       return;
@@ -1057,7 +1059,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       return;
     }
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPixelRatio));
+    renderer.setPixelRatio(getRenderPixelRatio(width, height, maxPixelRatio));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
     rendererRef.current = renderer;
@@ -1565,6 +1567,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         cam.position.y = camConfig.y;
         cam.updateProjectionMatrix();
         rendererRef.current.setSize(w, h);
+        rendererRef.current.setPixelRatio(getRenderPixelRatio(w, h, maxPixelRatio));
         refreshCachedBounds();
       });
     };

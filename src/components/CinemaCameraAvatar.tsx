@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { hasWebGL2Support } from '../utils/webgl';
 import './CinemaCameraAvatar.css';
 
 export type CameraLogoPhase = 'waiting' | 'walking' | 'powering' | 'projecting' | 'ready';
@@ -484,6 +485,10 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
 
     img.onload = () => {
       if (cancelled) return;
+      if (!hasWebGL2Support()) {
+        queueMicrotask(() => setFallbackMode(true));
+        return;
+      }
 
       try {
         renderer = new THREE.WebGLRenderer({
