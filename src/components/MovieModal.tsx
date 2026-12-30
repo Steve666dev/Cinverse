@@ -732,7 +732,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                                 onClick={e => e.stopPropagation()}
                               >
                                 {provider.logo ? (
-                                  <img src={provider.logo} alt={provider.name} className="quick-provider-logo" />
+                                  <img src={provider.logo} alt={provider.name} width={18} height={18} loading="lazy" decoding="async" className="quick-provider-logo" />
                                 ) : (
                                   <span className="quick-provider-icon">▶</span>
                                 )}

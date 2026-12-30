@@ -977,6 +977,10 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
         <img
           src="/vintage-camera.png"
           alt=""
+          width={1229}
+          height={1280}
+          loading="eager"
+          decoding="async"
           className="cinema-cam-fallback"
           style={{ objectFit: 'contain' }}
         />

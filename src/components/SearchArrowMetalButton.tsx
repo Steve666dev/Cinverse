@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useState, useEffect } from 'react';
 import { prefersReducedMotion } from '../utils/motionPrefs';
-import { hasWebGL2Support } from '../utils/webgl';
+import { hasWebGL2Support, isSoftwareWebGL } from '../utils/webgl';
 
 const loadSearchArrowMetalInner = () => import('./SearchArrowMetalInner');
 const SearchArrowMetalInner = lazy(loadSearchArrowMetalInner);
@@ -48,7 +48,8 @@ class MetalFxErrorBoundary extends React.Component<
 
 export const SearchArrowMetalButton: React.FC<SearchArrowMetalButtonProps> = ({ active }) => {
   const [reducedMotion, setReducedMotion] = useState<boolean>(() => prefersReducedMotion());
-  const [supported] = useState<boolean>(() => hasWebGL2Support());
+  // Software WebGL (SwiftShader/llvmpipe) spends seconds compiling metal-fx's shaders and stalls the search overlay.
+  const [supported] = useState<boolean>(() => hasWebGL2Support() && !isSoftwareWebGL());
 
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;

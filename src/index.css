@@ -640,7 +640,7 @@ html, body, #root {
   }
 }
 
-/* 2. Minimum 40px touch-target height on coarse touch pointers (iOS / Android phones & tablets) */
+/* 2. Minimum 44px touch-target height on coarse touch pointers (iOS / Android phones & tablets) */
 @media (pointer: coarse) {
   .glow-effect-btn,
   .hero-cta-btn,
@@ -651,12 +651,12 @@ html, body, #root {
   .a24-trailer-btn,
   button.btn-primary,
   button.btn-secondary {
-    min-height: 40px;
+    min-height: 44px;
   }
 
-  /* Guarantee any visible standard action button meets 40px vertical touch target without breaking compact icon pills */
+  /* Guarantee any visible standard action button meets 44px vertical touch target without breaking compact icon pills */
   section button:not(.search-pill-clear):not(.poster-heart-btn):not(.dock-item):not(.search-pill-close):not(.a24-dot) {
-    min-height: 40px;
+    min-height: 44px;
   }
 }
 

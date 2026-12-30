@@ -202,7 +202,7 @@ const ActorModal: React.FC<ActorModalProps> = ({ actor, onClose, onSelectMovie }
                 >
                   <div className="filmo-poster">
                     {m.img ? (
-                      <img src={m.img} alt={m.t} loading="lazy" />
+                      <img src={m.img} alt={m.t} width={200} height={300} loading="lazy" decoding="async" />
                     ) : (
                       <div className={`poster-art motif-${m.motif} w-full h-full`} />
                     )}
