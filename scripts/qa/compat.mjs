@@ -93,6 +93,12 @@ const selectedProfiles = FILTER
   ? PROFILES.filter((p) => p.id.toLowerCase().includes(FILTER) || p.label.toLowerCase().includes(FILTER))
   : PROFILES;
 
+function summarizeError(err) {
+  const lines = String(err?.message || err).split('\n').map((line) => line.trim()).filter(Boolean);
+  const detail = lines.slice(1).find((line) => /^(?:waiting for|element |locator |intercepts pointer events)/i.test(line));
+  return detail ? `${lines[0]} (${detail.slice(0, 140)})` : lines[0];
+}
+
 function attachStubs(ctx) {
   return ctx.route(/^https?:\/\/(?!localhost|127\.0\.0\.1)/, (route) => {
     const u = route.request().url();
@@ -435,30 +441,39 @@ async function runProfile(browser, baseUrl, profile) {
         issues.push('search trigger not visible after scroll');
       }
     } catch (e) {
-      issues.push(`search flow failed: ${String(e.message).split('\n')[0]}`);
+      issues.push(`search flow failed: ${summarizeError(e)}`);
     }
 
     // Functional flow 2: Movie Modal open, watchlist click, close
+    let modalStep = 'find-card';
     try {
       const card = page.locator('#india-trending .poster-card-trigger, .poster-card-trigger, .poster-card').first();
       await card.waitFor({ state: 'visible', timeout: t(5000) });
       await card.evaluate((el) => el.scrollIntoView({ behavior: 'auto', block: 'center' }));
       await page.waitForTimeout(150);
+      modalStep = 'open-card-click';
       await card.click({ force: true, timeout: t(4000) });
+      modalStep = 'wait-modal-visible';
       await page.waitForSelector('#modalCard', { state: 'visible', timeout: t(6000) });
 
+      modalStep = 'watchlist-click';
       const wlBtn = page.locator('#modalCard button').filter({ hasText: /watchlist|my list|save/i }).first();
       if (await wlBtn.isVisible({ timeout: t(2000) }).catch(() => false)) {
         await wlBtn.click({ timeout: t(4000) });
         await page.waitForTimeout(250);
       }
 
+      modalStep = 'close-click';
       await page.locator('#modalClose').click({ timeout: t(4000) });
+      modalStep = 'wait-modal-hidden';
       await page.waitForSelector('#modalCard', { state: 'hidden', timeout: t(4000) }).catch(() => {
         issues.push('movie modal did not close cleanly');
       });
     } catch (e) {
-      issues.push(`movie modal flow failed: ${String(e.message).split('\n')[0]}`);
+      issues.push(`movie modal flow failed at ${modalStep}: ${summarizeError(e)}`);
+      // A dialog left open locks page scroll, which would make every later flow fail for the wrong reason.
+      await page.keyboard.press('Escape').catch(() => {});
+      await page.waitForSelector('#modalCard', { state: 'hidden', timeout: t(2000) }).catch(() => {});
     }
 
     // Functional flow 3: Watchlist storage check
@@ -505,7 +520,7 @@ async function runProfile(browser, baseUrl, profile) {
         }
       }
     } catch (e) {
-      warnings.push(`feedback flow note: ${String(e.message).split('\n')[0]}`);
+      warnings.push(`feedback flow note: ${summarizeError(e)}`);
     }
 
     // Accessibility check (axe-core serious/critical)
