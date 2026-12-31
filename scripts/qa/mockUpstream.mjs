@@ -19,7 +19,13 @@ globalThis.fetch = async (input, init) => {
     if (/^person\/\d+$/.test(p)) return json({ id: 5000, name: 'Actor 0', biography: 'Bio', profile_path: '/a0.jpg', birthday: '1980-01-01' });
     return json({ status_message: 'not found' }, 404);
   }
-  if (u.hostname === 'www.omdbapi.com') { const imdb = u.searchParams.get('i') || 'tt2000001'; return json({ Response: 'True', imdbID: imdb, Title: u.searchParams.get('t') || 'Fixture', Year: '2026', Type: 'movie', imdbRating: '7.4', imdbVotes: '12,345', Plot: 'Plot' }); }
+  if (u.hostname === 'www.omdbapi.com') {
+    const imdb = u.searchParams.get('i') || 'tt2000001';
+    const idx = Number(imdb.replace(/^tt/, '')) - 2000000;
+    const fixture = Number.isInteger(idx) && idx >= 0 && idx < ALL.length ? ALL[idx] : null;
+    const year = (fixture ? fixture.release_date : day(0)).slice(0, 4);
+    return json({ Response: 'True', imdbID: imdb, Title: u.searchParams.get('t') || 'Fixture', Year: year, Type: 'movie', imdbRating: '7.4', imdbVotes: '12,345', Plot: 'Plot' });
+  }
   if (u.hostname === 'www.district.in') {
     const citySlug = (u.pathname.match(/\/movies\/([a-z0-9-]+)-movie-tickets/i)?.[1] || 'bengaluru').toLowerCase();
     const html = ALL.slice(0, 30).map((m, idx) => `<a href="/movies/fixture-movie-${idx}-movie-tickets-in-${citySlug}-MV${200000 + idx}">Fixture Movie ${idx}</a>`).join('');
