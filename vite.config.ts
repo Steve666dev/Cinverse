@@ -20,6 +20,7 @@ export default defineConfig({
     },
   },
   server: {
+    allowedHosts: ['.vercel.run'],
     proxy: {
       '/api': {
         target: 'http://localhost:3001',
@@ -31,6 +32,9 @@ export default defineConfig({
         rewrite: (path) => path.replace(/^\/tmdb-img/, ''),
       },
     },
+  },
+  preview: {
+    allowedHosts: ['.vercel.run'],
   },
   build: {
     target: ['es2020', 'chrome100', 'edge100', 'firefox100', 'safari15.4'],
