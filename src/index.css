@@ -415,6 +415,14 @@ mark { background: var(--blue); color: #fff; padding: 0 4px; border-radius: 3px;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.a24-webgl-fallback:disabled {
+  cursor: default;
 }
 .a24-webgl-fallback-disc {
   width: clamp(190px, 42vmin, 360px);

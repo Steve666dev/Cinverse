@@ -83,6 +83,14 @@ function resolvePosterUrl(film: A24Film): string {
   return raw;
 }
 
+function resolvePosterSrcSet(film: A24Film): string | undefined {
+  const raw = resolvePosterUrl(film);
+  if (!raw.includes('image.tmdb.org/t/p/w780/')) return undefined;
+  return ([['w342', 342], ['w500', 500], ['w780', 780]] as const)
+    .map(([size, width]) => `${raw.replace('/t/p/w780/', `/t/p/${size}/`)} ${width}w`)
+    .join(', ');
+}
+
 function resolveOriginalPosterUrl(film: A24Film): string {
   const raw = (film.posterUrl || film.discArtUrl || '').trim();
   if (!raw) return '';
@@ -1963,17 +1971,23 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       {/* 3D WebGL Canvas */}
       <div className="a24-experience-canvas" ref={canvasMountRef} />
       {webglFallback && (
-        <div
+        <button
+          type="button"
           className="a24-webgl-fallback"
           onClick={activeFilm ? () => { setSelectedFilmForTrailer(activeFilm); setIsTrailerOpen(true); } : undefined}
+          disabled={!activeFilm}
+          aria-label={activeFilm ? `Play trailer for ${activeFilm.title}` : undefined}
         >
           {activeFilm ? (
             <img
+              srcSet={resolvePosterSrcSet(activeFilm)}
+              sizes="(max-width: 600px) 190px, 360px"
               src={resolvePosterUrl(activeFilm)}
-              alt={activeFilm.title}
+              alt=""
               width={280}
               height={280}
               decoding="async"
+              fetchPriority="high"
               className="a24-webgl-fallback-disc"
             />
           ) : (
@@ -1981,7 +1995,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
               3D preview unavailable on this device - browse featured releases below.
             </div>
           )}
-        </div>
+        </button>
       )}
       {isApiLoading && <div className="a24-hologram-disc-loader" />}
 

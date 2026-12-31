@@ -1,4 +1,5 @@
 import React, { useRef, useEffect, useCallback, useState } from 'react';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
 import type { Movie } from '../types';
 import MovieCard from './MovieCard';
 import './MovieReel.css';
@@ -218,7 +219,7 @@ const MovieReel: React.FC<MovieReelProps> = ({
             aria-disabled={!canScrollLeft}
             aria-label={`Scroll ${title} left`}
           >
-            ←
+            <ArrowLeft size={18} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -228,7 +229,7 @@ const MovieReel: React.FC<MovieReelProps> = ({
             aria-disabled={!canScrollRight}
             aria-label={`Scroll ${title} right`}
           >
-            →
+            <ArrowRight size={18} aria-hidden="true" />
           </button>
         </div>
       </div>

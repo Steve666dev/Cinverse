@@ -1,8 +1,10 @@
 import React, { useRef, useState, useCallback, useEffect } from 'react';
+import { Film } from 'lucide-react';
 import type { Movie } from '../types';
 import { useWatchlist } from '../context/watchlistStore';
 import { BookmarkIcon } from './BookmarkIcon';
 import { formatDisplayRating, isMovieUnreleased } from '../utils/imdb';
+import { prefersReducedMotion } from '../utils/motionPrefs';
 import './MovieCard.css';
 
 interface MovieCardProps {
@@ -31,7 +33,7 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
   }, []);
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!cardRef.current || (typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches))) return;
+    if (!cardRef.current || prefersReducedMotion() || (typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches))) return;
     const { clientX, clientY } = e;
     if (hoverRafRef.current !== null) return;
     hoverRafRef.current = requestAnimationFrame(() => {
@@ -189,7 +191,7 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
           />
         ) : (
           <div className={`poster-fallback motif-${movie.motif}`}>
-            <div className="fallback-reel-icon">🎬</div>
+            <Film className="fallback-reel-icon" size={34} strokeWidth={1.5} aria-hidden="true" />
             <div className="fallback-title">{movie.t}</div>
             <div className="fallback-genre">{movie.g}</div>
           </div>
