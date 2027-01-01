@@ -279,21 +279,17 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
       return currentScrollY > Math.max(window.innerHeight * 0.75, 520);
     };
 
-    let inFeedback = false;
-    const updateDockVisibility = (currentScrollY: number) => {
-      const nextVisible = hasClearedCdSection(currentScrollY) && !inFeedback;
-      setIsDockVisible((prev) => (prev === nextVisible ? prev : nextVisible));
+    const isFeedbackInView = () => {
+      const feedbackEl = document.getElementById('feedback');
+      if (!feedbackEl) return false;
+      const rect = feedbackEl.getBoundingClientRect();
+      return rect.top <= window.innerHeight * 0.7 && rect.bottom >= 0;
     };
 
-    const feedbackEl = document.getElementById('feedback');
-    const feedbackObserver = feedbackEl && typeof IntersectionObserver !== 'undefined'
-      ? new IntersectionObserver(([entry]) => {
-          inFeedback = Boolean(entry?.isIntersecting);
-          const y = window.scrollY || document.documentElement.scrollTop;
-          updateDockVisibility(y);
-        }, { rootMargin: '0px 0px -30% 0px' })
-      : null;
-    if (feedbackEl && feedbackObserver) feedbackObserver.observe(feedbackEl);
+    const updateDockVisibility = (currentScrollY: number) => {
+      const nextVisible = hasClearedCdSection(currentScrollY) && !isFeedbackInView();
+      setIsDockVisible((prev) => (prev === nextVisible ? prev : nextVisible));
+    };
 
     const onScroll = () => {
       if (rafId !== null) return;
@@ -330,7 +326,6 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
     const headerEl = headerRef.current;
     return () => {
       if (headerEl) gsap.killTweensOf(headerEl);
-      feedbackObserver?.disconnect();
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', handleResize);
       if (rafId !== null) cancelAnimationFrame(rafId);

@@ -694,6 +694,7 @@ html, body, #root {
   display: inline-flex;
   align-items: center;
   gap: 10px;
+  width: max-content;
   max-width: calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
   padding: 10px 16px;
   border-radius: 9999px;
@@ -705,6 +706,11 @@ html, body, #root {
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
+}
+
+/* Keep the floating dock clear of the offline banner */
+.offline-status-banner ~ .wrapper.apple-dock-wrapper {
+  bottom: calc(max(16px, env(safe-area-inset-bottom, 0px) + 12px) + 76px);
 }
 
 .offline-status-dot {
