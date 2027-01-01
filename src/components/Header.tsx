@@ -631,7 +631,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
               <DockLabel>Search</DockLabel>
               <DockIcon>
                 <div className="dock-logo-container">
-                  <img src="/dock/search.png" alt="" width={44} height={44} loading="lazy" decoding="async" className="dock-logo-img dock-logo-search" />
+                  <img src="/dock/search.webp" alt="" width={44} height={44} loading="lazy" decoding="async" className="dock-logo-img dock-logo-search" />
                 </div>
               </DockIcon>
             </DockItem>
@@ -645,7 +645,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
               <DockLabel>Categories</DockLabel>
               <DockIcon>
                 <div className="dock-logo-container">
-                  <img src="/dock/categories.png" alt="" width={44} height={44} loading="lazy" decoding="async" className="dock-logo-img dock-logo-categories" />
+                  <img src="/dock/categories.webp" alt="" width={44} height={44} loading="lazy" decoding="async" className="dock-logo-img dock-logo-categories" />
                 </div>
               </DockIcon>
             </DockItem>
@@ -659,7 +659,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
               <DockLabel>Languages</DockLabel>
               <DockIcon>
                 <div className="dock-logo-container">
-                  <img src="/dock/languages.png" alt="" width={44} height={44} loading="lazy" decoding="async" className="dock-logo-img dock-logo-languages" />
+                  <img src="/dock/languages.webp" alt="" width={44} height={44} loading="lazy" decoding="async" className="dock-logo-img dock-logo-languages" />
                 </div>
               </DockIcon>
             </DockItem>
@@ -673,7 +673,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
               <DockLabel>Watchlist</DockLabel>
               <DockIcon>
                 <div className="dock-logo-container">
-                  <img src="/dock/watchlist.png" alt="" width={44} height={44} loading="lazy" decoding="async" className="dock-logo-img dock-logo-watchlist" />
+                  <img src="/dock/watchlist.webp" alt="" width={44} height={44} loading="lazy" decoding="async" className="dock-logo-img dock-logo-watchlist" />
                   {watchlist.size > 0 && <span className="watch-count">{watchlist.size}</span>}
                 </div>
               </DockIcon>

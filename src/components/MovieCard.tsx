@@ -16,6 +16,15 @@ interface MovieCardProps {
 
 const globalLoadedPosters = new Set<string>();
 
+// Matches the rendered poster-inner width per breakpoint in MovieCard.css.
+const POSTER_SIZES = '(max-width: 380px) 140px, (max-width: 600px) 152px, (max-width: 900px) 179px, 200px';
+
+const buildPosterSrcSet = (url: string): string | undefined => {
+  const match = url.match(/^(https:\/\/image\.tmdb\.org\/t\/p\/w)500(\/.+)$/);
+  if (!match) return undefined;
+  return `${match[1]}342${match[2]} 342w, ${url} 500w`;
+};
+
 const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false, priority = false }) => {
   const { watchlist, toggleWatch } = useWatchlist();
   const isSaved = watchlist.has(movie.id);
@@ -177,6 +186,8 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
           <img
             ref={handleImgRef}
             src={currentSrc}
+            srcSet={buildPosterSrcSet(currentSrc)}
+            sizes={POSTER_SIZES}
             alt={movie.t}
             width={200}
             height={300}

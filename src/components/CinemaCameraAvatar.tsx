@@ -476,7 +476,7 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
     const img = new Image();
     img.decoding = 'async';
     const startLoadTimer = setTimeout(() => {
-      if (!cancelled) img.src = '/vintage-camera.png';
+      if (!cancelled) img.src = '/vintage-camera.webp';
     }, propsRef.current.phase === 'waiting' ? 450 : 0);
 
     img.onerror = () => {
@@ -975,10 +975,10 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
     >
       {fallbackMode ? (
         <img
-          src="/vintage-camera.png"
+          src="/vintage-camera.webp"
           alt=""
-          width={1229}
-          height={1280}
+          width={900}
+          height={938}
           loading="eager"
           decoding="async"
           className="cinema-cam-fallback"

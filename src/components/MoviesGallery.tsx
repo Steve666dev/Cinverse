@@ -91,11 +91,32 @@ function resolvePosterSrcSet(film: A24Film): string | undefined {
     .join(', ');
 }
 
-function resolveOriginalPosterUrl(film: A24Film): string {
+// The first texture on every disc only has to look right for the moment before the
+// hi-res pass replaces it, so it comes from the WebP image CDN at roughly half the
+// pixel width (TMDB's w780 JPEGs average ~160KB, these average ~60KB).
+const DISC_BASE_WIDTH = 500;
+const DISC_BASE_QUALITY = 75;
+
+function resolveDiscBaseUrl(film: A24Film): string {
+  const tmdbUrl = resolvePosterUrl(film);
+  if (!tmdbUrl.includes('image.tmdb.org/t/p/')) return tmdbUrl;
+  return `https://wsrv.nl/?url=${encodeURIComponent(tmdbUrl)}&w=${DISC_BASE_WIDTH}&output=webp&q=${DISC_BASE_QUALITY}`;
+}
+
+// Disc artwork is cropped into a 1024px square texture, so a ~1000px source is
+// already more than the GPU samples. TMDB "original" posters are multi-megabyte files,
+// so the hi-res pass goes through the WebP image CDN at poster-crop resolution instead.
+const DISC_HI_RES_WIDTH = 1000;
+const DISC_HI_RES_QUALITY = 78;
+// Only discs this close to the focused one get the sharp texture pass.
+const HI_RES_MAX_DISTANCE = 2;
+
+function resolveHiResPosterUrl(film: A24Film): string {
   const raw = (film.posterUrl || film.discArtUrl || '').trim();
   if (!raw) return '';
   if (raw.includes('image.tmdb.org/t/p/')) {
-    return raw.replace(/\/t\/p\/(w\d+|original)\//, '/t/p/original/');
+    const original = raw.replace(/\/t\/p\/(w\d+|original)\//, '/t/p/original/');
+    return `https://wsrv.nl/?url=${encodeURIComponent(original)}&w=${DISC_HI_RES_WIDTH}&output=webp&q=${DISC_HI_RES_QUALITY}`;
   }
   if (raw.includes('media-amazon.com') && /_S[XY]\d+\./i.test(raw)) {
     return raw.replace(/_S[XY]\d+\./i, '_SX1600.');
@@ -119,14 +140,12 @@ function loadPosterDiscTextures(
   initialSquareSize: number,
   onLoaded?: () => void
 ): DiscTextureBundle {
-  const rawOriginal = (film.posterUrl || film.discArtUrl || '').trim();
-  const artUrl = resolvePosterUrl(film);
-  const wsrvFallbackUrl = rawOriginal.includes('image.tmdb.org')
-    ? `https://wsrv.nl/?url=${encodeURIComponent(rawOriginal)}&w=1280&output=webp&q=92`
-    : '';
-  const proxyFallbackUrl = rawOriginal.includes('image.tmdb.org')
-    ? `/api/poster-proxy?url=${encodeURIComponent(rawOriginal)}`
-    : '';
+  const artUrl = resolveDiscBaseUrl(film);
+  const tmdbUrl = resolvePosterUrl(film);
+  const fallbackUrls = [
+    tmdbUrl,
+    tmdbUrl.includes('image.tmdb.org') ? `/api/poster-proxy?url=${encodeURIComponent(tmdbUrl)}` : '',
+  ].filter((url) => url && url !== artUrl);
 
   if (textureCache.has(artUrl)) {
     const cached = textureCache.get(artUrl)!;
@@ -191,53 +210,23 @@ function loadPosterDiscTextures(
     if (onLoaded) onLoaded();
   };
 
-  textureLoader.load(
-    artUrl,
-    (tex) => {
-      const img = tex.image as HTMLImageElement | undefined;
-      if (img) {
-        applyImageSource(img, initialSquareSize);
-      } else if (onLoaded) {
-        onLoaded();
+  const loadCandidate = (url: string, nextFallbackIndex: number) => {
+    textureLoader.load(
+      url,
+      (tex) => {
+        const img = tex.image as HTMLImageElement | undefined;
+        if (img) applyImageSource(img, initialSquareSize);
+        else if (onLoaded) onLoaded();
+      },
+      undefined,
+      () => {
+        const nextUrl = fallbackUrls[nextFallbackIndex];
+        if (nextUrl) loadCandidate(nextUrl, nextFallbackIndex + 1);
+        else if (onLoaded) onLoaded();
       }
-    },
-    undefined,
-    () => {
-      const tryProxyFallback = () => {
-        if (proxyFallbackUrl && artUrl !== proxyFallbackUrl) {
-          textureLoader.load(
-            proxyFallbackUrl,
-            (fb2) => {
-              const img = fb2.image as HTMLImageElement | undefined;
-              if (img) applyImageSource(img, initialSquareSize);
-              else if (onLoaded) onLoaded();
-            },
-            undefined,
-            () => {
-              if (onLoaded) onLoaded();
-            }
-          );
-        } else if (onLoaded) {
-          onLoaded();
-        }
-      };
-
-      if (wsrvFallbackUrl && artUrl !== wsrvFallbackUrl) {
-        textureLoader.load(
-          wsrvFallbackUrl,
-          (fb1) => {
-            const img = fb1.image as HTMLImageElement | undefined;
-            if (img) applyImageSource(img, initialSquareSize);
-            else if (onLoaded) onLoaded();
-          },
-          undefined,
-          tryProxyFallback
-        );
-      } else {
-        tryProxyFallback();
-      }
-    }
-  );
+    );
+  };
+  loadCandidate(artUrl, 0);
 
   const pair: DiscTextureBundle = { frontTexture, backTexture, applyImageSource };
   textureCache.set(artUrl, pair);
@@ -1045,7 +1034,6 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     const cores = typeof navigator !== 'undefined' ? (navigator.hardwareConcurrency || 6) : 6;
     const rawMem = typeof navigator !== 'undefined' ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory : undefined;
     const isLowEnd = cores <= 2 || (typeof rawMem === 'number' && rawMem <= 2);
-    const isTouchViewport = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
     const maxPixelRatio = isLowEnd ? 1.5 : 2;
     // Pre-probe WebGL2 before constructing THREE.WebGLRenderer so unavailable WebGL
     // degrades cleanly without Three.js logging console.error
@@ -1131,7 +1119,8 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     // 5. Build 3D Discs
     const textureLoader = new THREE.TextureLoader();
     const maxAnisotropy = Math.min(renderer.capabilities.getMaxAnisotropy() || 8, 16);
-    const hiResCanvasSize = isLowEnd ? 1024 : (isTouchViewport ? 1024 : 1536);
+    // Matches DISC_HI_RES_WIDTH — a bigger canvas would only upscale the same pixels.
+    const hiResCanvasSize = 1024;
     const localTextureCache = new Map<string, DiscTextureBundle>();
     let isEffectDisposed = false;
     let isUpgradingHiRes = false;
@@ -1180,7 +1169,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
           toneMapped: false
         });
 
-        const hiResUrl = resolveOriginalPosterUrl(film);
+        const hiResUrl = resolveHiResPosterUrl(film);
         discGroup.userData.hiResUrl = hiResUrl;
         discGroup.userData.hiResDone = !hiResUrl;
         discGroup.userData.hiResFailed = false;
@@ -1219,8 +1208,8 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
 
         if (index < 4) {
           attachDiscTextures();
-        } else {
-          const delayMs = 350 + Math.floor((index - 4) / 2) * 220;
+        } else if (index < 6) {
+          const delayMs = 350 + (index - 4) * 220;
           window.setTimeout(() => {
             if (discsRef.current.includes(discGroup)) {
               attachDiscTextures();
@@ -1307,6 +1296,11 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
           continue;
         }
         const dist = Math.abs((dg.userData.index as number) - centerIdx);
+        // Only sharpen the discs around the current focus; the rest keep their light
+        // base texture until the carousel brings them within reach.
+        if (dist > HI_RES_MAX_DISTANCE) {
+          continue;
+        }
         if (dist < bestDist) {
           bestDist = dist;
           bestDisc = dg;
