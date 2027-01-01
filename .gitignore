@@ -63,3 +63,6 @@ verify_*.mjs
 data/cache/user_feedback.json
 public/data/cache/user_feedback.json
 device-check/
+
+# Generated compat matrix output (report + screenshots)
+docs/compat-latest/
