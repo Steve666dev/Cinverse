@@ -584,7 +584,19 @@ for (const p of selectedProfiles) {
 
 for (const [key, list] of groups.entries()) {
   const [engine, mode] = key.split(':');
-  let browser = await launchBrowser(engine, mode === 'classic');
+  let browser;
+  try {
+    browser = await launchBrowser(engine, mode === 'classic');
+  } catch (e) {
+    // A host that can't run one engine (e.g. WebKit needs newer glibc than the sandbox) should still report the rest of the matrix.
+    for (const profile of list) {
+      const res = { id: profile.id, label: profile.label, engine: profile.engine, ok: false, issues: [`${engine} launch failed: ${summarizeError(e)}`], warnings: [], metrics: {} };
+      results.push(res);
+      console.log(`FAIL  [${res.engine}] ${res.label}`);
+      console.log(`        ISSUES: ${res.issues.join(' | ')}`);
+    }
+    continue;
+  }
   let count = 0;
   try {
     for (const profile of list) {
