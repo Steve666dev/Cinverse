@@ -16,7 +16,7 @@ const Footer: React.FC = () => {
           aria-label="Movies Gallery - Back to top"
         >
           <img
-            src="/movies-gallery-logo.png"
+            src="/movies-gallery-logo.webp"
             alt=""
             width={40}
             height={40}

@@ -202,7 +202,7 @@ function buildRandomTmdbDiscoverQueries(): string[] {
 const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false, onLoopComplete }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
-  const titleRef = useRef<HTMLHeadingElement>(null);
+  const titleRef = useRef<HTMLDivElement>(null);
   const isFadingOutRef = useRef(isFadingOut);
   const onLoopCompleteRef = useRef(onLoopComplete);
 
@@ -230,12 +230,15 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false, onLoopCo
         }
       );
 
-      gsap.to(titleRef.current, {
-        letterSpacing: '0.24em',
-        textIndent: '0.24em',
-        duration: 2.0,
-        ease: 'sine.out',
-      });
+      // Spread the letters with transforms: animating letter-spacing reflows the title every frame and drives CLS
+      const center = (chars.length - 1) / 2;
+      const fontSize = parseFloat(window.getComputedStyle(titleRef.current).fontSize) || 0;
+      const spreadStep = 0.08 * fontSize; // 0.24em final spacing minus 0.16em start spacing
+      gsap.fromTo(
+        chars,
+        { x: (i: number) => -(i - center) * spreadStep },
+        { x: 0, duration: 2.0, ease: 'sine.out' }
+      );
     }
 
     const c = canvasRef.current;
@@ -653,13 +656,13 @@ const IntroLoader: React.FC<IntroLoaderProps> = ({ isFadingOut = false, onLoopCo
       <canvas ref={canvasRef} className="intro-canvas" />
       <div className="intro-overlay" />
       <div className="intro-content">
-        <h1 className="intro-title" ref={titleRef} aria-label="CINEVERSE">
+        <div className="intro-title" ref={titleRef} aria-hidden="true">
           {LETTERS.map((letter, i) => (
             <span key={i} className="intro-char">
               {letter}
             </span>
           ))}
-        </h1>
+        </div>
       </div>
     </div>
   );

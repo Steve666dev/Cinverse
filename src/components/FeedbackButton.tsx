@@ -3,6 +3,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { isSoftwareWebGL } from "../utils/webgl";
 
 const RenderTarget = {
   current: () => "preview",
@@ -389,7 +390,7 @@ export function __OriginkitBase_VenomButton(props: Props) {
         const reduced = !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
         const onCanvas = RenderTarget.current() === RenderTarget.canvas
         const coarseTouch = !!window.matchMedia?.('(hover: none) and (pointer: coarse)').matches
-        if (reduced || coarseTouch) { stage.dataset.active = 'false'; stage.dataset.fallback = 'true'; setFallback(true); return }
+        if (reduced || coarseTouch || isSoftwareWebGL()) { stage.dataset.active = 'false'; stage.dataset.fallback = 'true'; setFallback(true); return }
 
         const gl = glc.getContext("webgl", {
             premultipliedAlpha: true,
@@ -567,9 +568,11 @@ export function __OriginkitBase_VenomButton(props: Props) {
 
         const fit = () => {
             const rawDpr = window.devicePixelRatio || 1
-            dpr = Math.min(2, rawDpr)
-            glDpr = Math.min(1.35, rawDpr)
             w = stage.offsetWidth; h = stage.offsetHeight
+            // Cap backing-store width so the full-width stage never allocates an 8K canvas on 4K displays
+            const widthCap = 2048 / Math.max(1, w)
+            dpr = Math.max(0.25, Math.min(2, rawDpr, widthCap))
+            glDpr = Math.max(0.25, Math.min(1.35, rawDpr, widthCap))
             baseBtn.w = btn.offsetWidth; baseBtn.h = btn.offsetHeight
             baseBtn.x = btn.offsetLeft; baseBtn.y = btn.offsetTop
             updateStageRect()

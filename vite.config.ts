@@ -1,4 +1,5 @@
 import { defineConfig } from 'vitest/config'
+import { loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import browserslist from 'browserslist'
 import { browserslistToTargets } from 'lightningcss'
@@ -6,7 +7,12 @@ import { fileURLToPath, URL } from 'node:url'
 
 const cssTargets = browserslistToTargets(browserslist())
 
-export default defineConfig({
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), '')
+  const apiProxyTarget =
+    process.env.API_PROXY_TARGET || env.API_PROXY_TARGET || 'https://cinverse-six.vercel.app'
+
+  return {
   plugins: [react()],
   resolve: {
     alias: {
@@ -23,8 +29,9 @@ export default defineConfig({
     allowedHosts: ['.vercel.run'],
     proxy: {
       '/api': {
-        target: 'http://localhost:3001',
+        target: apiProxyTarget,
         changeOrigin: true,
+        secure: true,
       },
       '/tmdb-img': {
         target: 'https://image.tmdb.org',
@@ -58,4 +65,5 @@ export default defineConfig({
     exclude: ['**/node_modules/**', '**/dist/**'],
     testTimeout: 60000,
   },
+  }
 })

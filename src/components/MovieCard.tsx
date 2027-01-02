@@ -1,8 +1,10 @@
 import React, { useRef, useState, useCallback, useEffect } from 'react';
+import { Film } from 'lucide-react';
 import type { Movie } from '../types';
 import { useWatchlist } from '../context/watchlistStore';
 import { BookmarkIcon } from './BookmarkIcon';
 import { formatDisplayRating, isMovieUnreleased } from '../utils/imdb';
+import { prefersReducedMotion } from '../utils/motionPrefs';
 import './MovieCard.css';
 
 interface MovieCardProps {
@@ -13,6 +15,15 @@ interface MovieCardProps {
 }
 
 const globalLoadedPosters = new Set<string>();
+
+// Matches the rendered poster-inner width per breakpoint in MovieCard.css.
+const POSTER_SIZES = '(max-width: 380px) 140px, (max-width: 600px) 152px, (max-width: 900px) 179px, 200px';
+
+const buildPosterSrcSet = (url: string): string | undefined => {
+  const match = url.match(/^(https:\/\/image\.tmdb\.org\/t\/p\/w)500(\/.+)$/);
+  if (!match) return undefined;
+  return `${match[1]}342${match[2]} 342w, ${url} 500w`;
+};
 
 const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false, priority = false }) => {
   const { watchlist, toggleWatch } = useWatchlist();
@@ -31,7 +42,7 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
   }, []);
 
   const handleMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (!cardRef.current || (typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches))) return;
+    if (!cardRef.current || prefersReducedMotion() || (typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)').matches))) return;
     const { clientX, clientY } = e;
     if (hoverRafRef.current !== null) return;
     hoverRafRef.current = requestAnimationFrame(() => {
@@ -175,6 +186,8 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
           <img
             ref={handleImgRef}
             src={currentSrc}
+            srcSet={buildPosterSrcSet(currentSrc)}
+            sizes={POSTER_SIZES}
             alt={movie.t}
             width={200}
             height={300}
@@ -189,7 +202,7 @@ const MovieCard: React.FC<MovieCardProps> = ({ movie, onClick, isHidden = false,
           />
         ) : (
           <div className={`poster-fallback motif-${movie.motif}`}>
-            <div className="fallback-reel-icon">🎬</div>
+            <Film className="fallback-reel-icon" size={34} strokeWidth={1.5} aria-hidden="true" />
             <div className="fallback-title">{movie.t}</div>
             <div className="fallback-genre">{movie.g}</div>
           </div>

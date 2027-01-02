@@ -44,7 +44,7 @@ LIVE_TESTS=1 npm test
 ### Phase 0 — Stop Credential & Data Leaks
 - Deleted committed `data/cache/user_feedback.json` and `public/data/cache/user_feedback.json` and gitignored both paths.
 - Deleted `encrypt-keys.js` and removed the fake client-side AES obfuscation (`SECRET` / `decryptKey` / `VITE_OMDB_API_KEY_ENC`) from `src/data/api.ts`.
-- Added `SECURITY-TODO.md` documenting key rotation (`a7d0a9ca` and prior `VITE_*` keys) and git history purge steps via `git filter-repo`.
+- Added `SECURITY-TODO.md` documenting key rotation (the leaked OMDb key and prior `VITE_*` keys) and git history purge steps via `git filter-repo`.
 
 ### Phase 1 — Keys Off the Client
 - Added Vercel serverless proxy endpoints `api/tmdb.js` and `api/omdb.js` (GET-only, strict path/query allowlists, client key stripping, `redirect: 'error'`, 6s timeout, zero URL secret logging), and mounted them in `server/index.js`.

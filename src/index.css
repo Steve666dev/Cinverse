@@ -409,12 +409,22 @@ mark { background: var(--blue); color: #fff; padding: 0 4px; border-radius: 3px;
 }
 .a24-webgl-fallback {
   position: absolute;
-  inset: 0;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
   z-index: 2;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.a24-webgl-fallback:disabled {
+  cursor: default;
 }
 .a24-webgl-fallback-disc {
   width: clamp(190px, 42vmin, 360px);
@@ -584,6 +594,14 @@ html, body, #root {
   overflow-x: clip;
 }
 
+/* Hero placeholder mounts before the lazily loaded MoviesGallery chunk ships its stylesheet;
+   reserve its final height here so the reels below never jump. */
+.a24-disc-hero {
+  min-height: 100vh;
+  min-height: 100dvh;
+  min-height: 100svh;
+}
+
 /* Portrait (vertical) phones & tablets */
 @media (orientation: portrait) {
   main {
@@ -632,7 +650,7 @@ html, body, #root {
   }
 }
 
-/* 2. Minimum 40px touch-target height on coarse touch pointers (iOS / Android phones & tablets) */
+/* 2. Minimum 44px touch-target height on coarse touch pointers (iOS / Android phones & tablets) */
 @media (pointer: coarse) {
   .glow-effect-btn,
   .hero-cta-btn,
@@ -643,12 +661,12 @@ html, body, #root {
   .a24-trailer-btn,
   button.btn-primary,
   button.btn-secondary {
-    min-height: 40px;
+    min-height: 44px;
   }
 
-  /* Guarantee any visible standard action button meets 40px vertical touch target without breaking compact icon pills */
+  /* Guarantee any visible standard action button meets 44px vertical touch target without breaking compact icon pills */
   section button:not(.search-pill-clear):not(.poster-heart-btn):not(.dock-item):not(.search-pill-close):not(.a24-dot) {
-    min-height: 40px;
+    min-height: 44px;
   }
 }
 
@@ -678,6 +696,7 @@ html, body, #root {
   display: inline-flex;
   align-items: center;
   gap: 10px;
+  width: max-content;
   max-width: calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
   padding: 10px 16px;
   border-radius: 9999px;
@@ -689,6 +708,11 @@ html, body, #root {
   box-shadow: 0 14px 34px rgba(0, 0, 0, 0.55);
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
+}
+
+/* Keep the floating dock clear of the offline banner */
+.offline-status-banner ~ .wrapper.apple-dock-wrapper {
+  bottom: calc(max(16px, env(safe-area-inset-bottom, 0px) + 12px) + 76px);
 }
 
 .offline-status-dot {

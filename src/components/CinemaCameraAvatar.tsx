@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { hasWebGL2Support } from '../utils/webgl';
 import './CinemaCameraAvatar.css';
 
 export type CameraLogoPhase = 'waiting' | 'walking' | 'powering' | 'projecting' | 'ready';
@@ -475,7 +476,7 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
     const img = new Image();
     img.decoding = 'async';
     const startLoadTimer = setTimeout(() => {
-      if (!cancelled) img.src = '/vintage-camera.png';
+      if (!cancelled) img.src = '/vintage-camera.webp';
     }, propsRef.current.phase === 'waiting' ? 450 : 0);
 
     img.onerror = () => {
@@ -484,6 +485,10 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
 
     img.onload = () => {
       if (cancelled) return;
+      if (!hasWebGL2Support()) {
+        queueMicrotask(() => setFallbackMode(true));
+        return;
+      }
 
       try {
         renderer = new THREE.WebGLRenderer({
@@ -970,8 +975,12 @@ export const CinemaCameraAvatar: React.FC<CinemaCameraAvatarProps> = ({
     >
       {fallbackMode ? (
         <img
-          src="/vintage-camera.png"
+          src="/vintage-camera.webp"
           alt=""
+          width={900}
+          height={938}
+          loading="eager"
+          decoding="async"
           className="cinema-cam-fallback"
           style={{ objectFit: 'contain' }}
         />

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { Clapperboard, Search } from 'lucide-react';
 import { formatReleaseDateDisplay, normalizeIsoDate } from '../utils/releaseDateResolver';
 import { createPortal } from 'react-dom';
 import type { Movie, Review, CastMember } from '../types';
@@ -709,7 +710,9 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                       <div className="modal-watch-quick-bar" style={{ marginTop: '30px' }}>
                         <div className="watch-quick-header">
                           <div className="watch-quick-title">
-                            <span className="verified-shield">{hasOtt ? '✓' : (inTheaters ? '🎬' : '🔍')}</span>
+                            <span className="verified-shield" aria-hidden="true">
+                              {hasOtt ? '✓' : inTheaters ? <Clapperboard size={11} /> : <Search size={11} />}
+                            </span>
                             <span>
                               {hasOtt
                                 ? 'Available on OTT'
@@ -732,7 +735,7 @@ const MovieModal: React.FC<MovieModalProps> = ({ movie, onClose, onSelectActor }
                                 onClick={e => e.stopPropagation()}
                               >
                                 {provider.logo ? (
-                                  <img src={provider.logo} alt={provider.name} className="quick-provider-logo" />
+                                  <img src={provider.logo} alt={provider.name} width={18} height={18} loading="lazy" decoding="async" className="quick-provider-logo" />
                                 ) : (
                                   <span className="quick-provider-icon">▶</span>
                                 )}

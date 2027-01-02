@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { normalizeIsoDate } from '../utils/releaseDateResolver';
 import { fetchWithTimeout } from '../utils/fetchWithTimeout';
 import * as THREE from 'three';
@@ -22,6 +23,7 @@ import { formatDisplayRating, getImdbUrl, isMovieUnreleased } from '../utils/imd
 import { A24TrailerLightbox } from './A24TrailerLightbox';
 import { ChevronLeft, ChevronRight, Play, Info, List, ExternalLink } from 'lucide-react';
 import { classifySwipe } from '../utils/swipeIntent';
+import { hasWebGL2Support, isSoftwareWebGL } from '../utils/webgl';
 
 export interface MoviesGalleryProps {
   onOpenMovieModal?: (filmOrTitle: A24Film | string) => void;
@@ -81,11 +83,40 @@ function resolvePosterUrl(film: A24Film): string {
   return raw;
 }
 
-function resolveOriginalPosterUrl(film: A24Film): string {
+function resolvePosterSrcSet(film: A24Film): string | undefined {
+  const raw = resolvePosterUrl(film);
+  if (!raw.includes('image.tmdb.org/t/p/w780/')) return undefined;
+  return ([['w342', 342], ['w500', 500], ['w780', 780]] as const)
+    .map(([size, width]) => `${raw.replace('/t/p/w780/', `/t/p/${size}/`)} ${width}w`)
+    .join(', ');
+}
+
+// The first texture on every disc only has to look right for the moment before the
+// hi-res pass replaces it, so it comes from the WebP image CDN at roughly half the
+// pixel width (TMDB's w780 JPEGs average ~160KB, these average ~60KB).
+const DISC_BASE_WIDTH = 500;
+const DISC_BASE_QUALITY = 75;
+
+function resolveDiscBaseUrl(film: A24Film): string {
+  const tmdbUrl = resolvePosterUrl(film);
+  if (!tmdbUrl.includes('image.tmdb.org/t/p/')) return tmdbUrl;
+  return `https://wsrv.nl/?url=${encodeURIComponent(tmdbUrl)}&w=${DISC_BASE_WIDTH}&output=webp&q=${DISC_BASE_QUALITY}`;
+}
+
+// Disc artwork is cropped into a 1024px square texture, so a ~1000px source is
+// already more than the GPU samples. TMDB "original" posters are multi-megabyte files,
+// so the hi-res pass goes through the WebP image CDN at poster-crop resolution instead.
+const DISC_HI_RES_WIDTH = 1000;
+const DISC_HI_RES_QUALITY = 78;
+// Only discs this close to the focused one get the sharp texture pass.
+const HI_RES_MAX_DISTANCE = 2;
+
+function resolveHiResPosterUrl(film: A24Film): string {
   const raw = (film.posterUrl || film.discArtUrl || '').trim();
   if (!raw) return '';
   if (raw.includes('image.tmdb.org/t/p/')) {
-    return raw.replace(/\/t\/p\/(w\d+|original)\//, '/t/p/original/');
+    const original = raw.replace(/\/t\/p\/(w\d+|original)\//, '/t/p/original/');
+    return `https://wsrv.nl/?url=${encodeURIComponent(original)}&w=${DISC_HI_RES_WIDTH}&output=webp&q=${DISC_HI_RES_QUALITY}`;
   }
   if (raw.includes('media-amazon.com') && /_S[XY]\d+\./i.test(raw)) {
     return raw.replace(/_S[XY]\d+\./i, '_SX1600.');
@@ -109,14 +140,12 @@ function loadPosterDiscTextures(
   initialSquareSize: number,
   onLoaded?: () => void
 ): DiscTextureBundle {
-  const rawOriginal = (film.posterUrl || film.discArtUrl || '').trim();
-  const artUrl = resolvePosterUrl(film);
-  const wsrvFallbackUrl = rawOriginal.includes('image.tmdb.org')
-    ? `https://wsrv.nl/?url=${encodeURIComponent(rawOriginal)}&w=1280&output=webp&q=92`
-    : '';
-  const proxyFallbackUrl = rawOriginal.includes('image.tmdb.org')
-    ? `/api/poster-proxy?url=${encodeURIComponent(rawOriginal)}`
-    : '';
+  const artUrl = resolveDiscBaseUrl(film);
+  const tmdbUrl = resolvePosterUrl(film);
+  const fallbackUrls = [
+    tmdbUrl,
+    tmdbUrl.includes('image.tmdb.org') ? `/api/poster-proxy?url=${encodeURIComponent(tmdbUrl)}` : '',
+  ].filter((url) => url && url !== artUrl);
 
   if (textureCache.has(artUrl)) {
     const cached = textureCache.get(artUrl)!;
@@ -181,59 +210,38 @@ function loadPosterDiscTextures(
     if (onLoaded) onLoaded();
   };
 
-  textureLoader.load(
-    artUrl,
-    (tex) => {
-      const img = tex.image as HTMLImageElement | undefined;
-      if (img) {
-        applyImageSource(img, initialSquareSize);
-      } else if (onLoaded) {
-        onLoaded();
+  const loadCandidate = (url: string, nextFallbackIndex: number) => {
+    textureLoader.load(
+      url,
+      (tex) => {
+        const img = tex.image as HTMLImageElement | undefined;
+        if (img) applyImageSource(img, initialSquareSize);
+        else if (onLoaded) onLoaded();
+      },
+      undefined,
+      () => {
+        const nextUrl = fallbackUrls[nextFallbackIndex];
+        if (nextUrl) loadCandidate(nextUrl, nextFallbackIndex + 1);
+        else if (onLoaded) onLoaded();
       }
-    },
-    undefined,
-    () => {
-      const tryProxyFallback = () => {
-        if (proxyFallbackUrl && artUrl !== proxyFallbackUrl) {
-          textureLoader.load(
-            proxyFallbackUrl,
-            (fb2) => {
-              const img = fb2.image as HTMLImageElement | undefined;
-              if (img) applyImageSource(img, initialSquareSize);
-              else if (onLoaded) onLoaded();
-            },
-            undefined,
-            () => {
-              if (onLoaded) onLoaded();
-            }
-          );
-        } else if (onLoaded) {
-          onLoaded();
-        }
-      };
-
-      if (wsrvFallbackUrl && artUrl !== wsrvFallbackUrl) {
-        textureLoader.load(
-          wsrvFallbackUrl,
-          (fb1) => {
-            const img = fb1.image as HTMLImageElement | undefined;
-            if (img) applyImageSource(img, initialSquareSize);
-            else if (onLoaded) onLoaded();
-          },
-          undefined,
-          tryProxyFallback
-        );
-      } else {
-        tryProxyFallback();
-      }
-    }
-  );
+    );
+  };
+  loadCandidate(artUrl, 0);
 
   const pair: DiscTextureBundle = { frontTexture, backTexture, applyImageSource };
   textureCache.set(artUrl, pair);
   return pair;
 }
 
+
+// Cap the WebGL drawing buffer per frame: 4K@DPR2 would otherwise render ~33MP/frame.
+const MAX_RENDER_PIXELS = 3840 * 2160;
+const MAX_RENDER_PIXELS_SOFTWARE = 1920 * 1080;
+function getRenderPixelRatio(w: number, h: number, maxPixelRatio: number) {
+  const budget = isSoftwareWebGL() ? MAX_RENDER_PIXELS_SOFTWARE : MAX_RENDER_PIXELS;
+  const areaScale = Math.sqrt(budget / Math.max(1, w * h));
+  return Math.max(0.5, Math.min(window.devicePixelRatio || 1, maxPixelRatio, areaScale));
+}
 
 function getResponsiveCameraConfig(w: number, h: number) {
   const aspect = w / h;
@@ -595,7 +603,12 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       if (e.key === 'Escape') setIsIndexOpen(false);
     };
     window.addEventListener('keydown', handleIndexKeyDown);
-    return () => window.removeEventListener('keydown', handleIndexKeyDown);
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', handleIndexKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
   }, [isIndexOpen]);
 
   // Rebuild 3D discs ONLY when film list IDs/posters change (never tear down textures on rating ticks)
@@ -1021,19 +1034,10 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     const cores = typeof navigator !== 'undefined' ? (navigator.hardwareConcurrency || 6) : 6;
     const rawMem = typeof navigator !== 'undefined' ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory : undefined;
     const isLowEnd = cores <= 2 || (typeof rawMem === 'number' && rawMem <= 2);
-    const isTouchViewport = typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
     const maxPixelRatio = isLowEnd ? 1.5 : 2;
-    // Pre-probe WebGL availability before constructing THREE.WebGLRenderer so disabled WebGL
+    // Pre-probe WebGL2 before constructing THREE.WebGLRenderer so unavailable WebGL
     // degrades cleanly without Three.js logging console.error
-    let hasWebGL = false;
-    try {
-      const probe = document.createElement('canvas');
-      const gl = probe.getContext('webgl2') || probe.getContext('webgl') || probe.getContext('experimental-webgl');
-      hasWebGL = Boolean(gl);
-    } catch {
-      hasWebGL = false;
-    }
-    if (!hasWebGL) {
+    if (!hasWebGL2Support()) {
       queueMicrotask(() => setWebglFallback(true));
       onHeroReadyRef.current?.();
       return;
@@ -1051,7 +1055,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       return;
     }
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPixelRatio));
+    renderer.setPixelRatio(getRenderPixelRatio(width, height, maxPixelRatio));
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.05;
     rendererRef.current = renderer;
@@ -1115,7 +1119,8 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
     // 5. Build 3D Discs
     const textureLoader = new THREE.TextureLoader();
     const maxAnisotropy = Math.min(renderer.capabilities.getMaxAnisotropy() || 8, 16);
-    const hiResCanvasSize = isLowEnd ? 1024 : (isTouchViewport ? 1024 : 1536);
+    // Matches DISC_HI_RES_WIDTH — a bigger canvas would only upscale the same pixels.
+    const hiResCanvasSize = 1024;
     const localTextureCache = new Map<string, DiscTextureBundle>();
     let isEffectDisposed = false;
     let isUpgradingHiRes = false;
@@ -1164,7 +1169,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
           toneMapped: false
         });
 
-        const hiResUrl = resolveOriginalPosterUrl(film);
+        const hiResUrl = resolveHiResPosterUrl(film);
         discGroup.userData.hiResUrl = hiResUrl;
         discGroup.userData.hiResDone = !hiResUrl;
         discGroup.userData.hiResFailed = false;
@@ -1203,8 +1208,8 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
 
         if (index < 4) {
           attachDiscTextures();
-        } else {
-          const delayMs = 350 + Math.floor((index - 4) / 2) * 220;
+        } else if (index < 6) {
+          const delayMs = 350 + (index - 4) * 220;
           window.setTimeout(() => {
             if (discsRef.current.includes(discGroup)) {
               attachDiscTextures();
@@ -1291,6 +1296,11 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
           continue;
         }
         const dist = Math.abs((dg.userData.index as number) - centerIdx);
+        // Only sharpen the discs around the current focus; the rest keep their light
+        // base texture until the carousel brings them within reach.
+        if (dist > HI_RES_MAX_DISTANCE) {
+          continue;
+        }
         if (dist < bestDist) {
           bestDist = dist;
           bestDisc = dg;
@@ -1559,6 +1569,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         cam.position.y = camConfig.y;
         cam.updateProjectionMatrix();
         rendererRef.current.setSize(w, h);
+        rendererRef.current.setPixelRatio(getRenderPixelRatio(w, h, maxPixelRatio));
         refreshCachedBounds();
       });
     };
@@ -1954,17 +1965,23 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
       {/* 3D WebGL Canvas */}
       <div className="a24-experience-canvas" ref={canvasMountRef} />
       {webglFallback && (
-        <div
+        <button
+          type="button"
           className="a24-webgl-fallback"
           onClick={activeFilm ? () => { setSelectedFilmForTrailer(activeFilm); setIsTrailerOpen(true); } : undefined}
+          disabled={!activeFilm}
+          aria-label={activeFilm ? `Play trailer for ${activeFilm.title}` : undefined}
         >
           {activeFilm ? (
             <img
+              srcSet={resolvePosterSrcSet(activeFilm)}
+              sizes="(max-width: 600px) 190px, 360px"
               src={resolvePosterUrl(activeFilm)}
-              alt={activeFilm.title}
+              alt=""
               width={280}
               height={280}
               decoding="async"
+              fetchPriority="high"
               className="a24-webgl-fallback-disc"
             />
           ) : (
@@ -1972,7 +1989,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
               3D preview unavailable on this device - browse featured releases below.
             </div>
           )}
-        </div>
+        </button>
       )}
       {isApiLoading && <div className="a24-hologram-disc-loader" />}
 
@@ -1996,7 +2013,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         <div className="a24-hero-body">
           {/* Left: Active Film Info */}
           {isApiLoading ? (
-            <div className="a24-experience-info a24-skeleton-wrap">
+            <div key="hero-skeleton" className="a24-experience-info a24-skeleton-wrap">
               <div className="a24-skeleton-line" style={{ width: '56px', height: '14px', marginBottom: '8px' }} />
               <div className="a24-skeleton-line a24-skeleton-title" />
               <div className="a24-info-content">
@@ -2010,7 +2027,7 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
               </div>
             </div>
           ) : activeFilm ? (
-            <div className="a24-experience-info">
+            <div key="hero-info" className="a24-experience-info">
               <div className="a24-film-count">
                 {String(clampedActiveIndex + 1).padStart(2, '0')} / {String(films.length).padStart(2, '0')}
               </div>
@@ -2192,47 +2209,64 @@ export const MoviesGallery: React.FC<MoviesGalleryProps> = ({ onOpenMovieModal, 
         </div>
       </div>
 
-      {/* Film Index Drawer */}
-      <div className={`a24-index-drawer ${isIndexOpen ? 'is-open' : ''}`}>
-        <div className="a24-index-header">
-          <h3 className="a24-index-title">UPCOMING IN THEATERS • {theatricalDate.formattedBadge} (IMDB RELEASE CALENDAR)</h3>
-          <button type="button" className="a24-index-close" onClick={() => setIsIndexOpen(false)}>
-            [ CLOSE ]
-          </button>
-        </div>
-
-        <div className="a24-index-list">
-          {films.map((film, idx) => (
-            <button
-              type="button"
-              key={film.id}
-              className={`a24-index-item ${idx === clampedActiveIndex ? 'is-active' : ''}`}
-              onClick={() => {
-                glideToIndex(idx);
-                setIsIndexOpen(false);
-              }}
+      {/* Film Index Drawer — portaled to body so it overlays the viewport (hero has layout containment) */}
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <>
+            <div
+              className={`a24-index-backdrop ${isIndexOpen ? 'is-open' : ''}`}
+              aria-hidden="true"
+              onClick={() => setIsIndexOpen(false)}
+            />
+            <div
+              ref={indexDrawerRef}
+              className={`a24-index-drawer ${isIndexOpen ? 'is-open' : ''}`}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Film index"
             >
-              <span>{String(idx + 1).padStart(2, '0')}. {film.title}</span>
-              <span className="a24-index-item-year" style={{ color: '#f5c518', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                {film.releaseDate && (
-                  <span style={{ fontSize: '0.62rem', background: 'rgba(255, 159, 67, 0.15)', color: '#ff9f43', padding: '1px 5px', borderRadius: '3px', fontWeight: 700 }}>
-                    {film.releaseDate}
-                  </span>
-                )}
-                {(() => {
-                  const unreleased = isMovieUnreleased(film.releaseDate, film.year, film.status, theatricalDate.isoDate);
-                  const idxScore = unreleased ? '' : formatDisplayRating(film.imdbRating);
-                  return idxScore ? (
-                    <span>★ {idxScore}</span>
-                  ) : (
-                    <span style={{ color: '#888', fontWeight: 500 }}>{unreleased ? 'Soon' : 'Unrated'}</span>
-                  );
-                })()}
-              </span>
-            </button>
-          ))}
-        </div>
-      </div>
+              <div className="a24-index-header">
+                <h3 className="a24-index-title">UPCOMING IN THEATERS • {theatricalDate.formattedBadge} (IMDB RELEASE CALENDAR)</h3>
+                <button type="button" className="a24-index-close" onClick={() => setIsIndexOpen(false)}>
+                  [ CLOSE ]
+                </button>
+              </div>
+
+              <div className="a24-index-list">
+                {films.map((film, idx) => (
+                  <button
+                    type="button"
+                    key={film.id}
+                    className={`a24-index-item ${idx === clampedActiveIndex ? 'is-active' : ''}`}
+                    onClick={() => {
+                      glideToIndex(idx);
+                      setIsIndexOpen(false);
+                    }}
+                  >
+                    <span>{String(idx + 1).padStart(2, '0')}. {film.title}</span>
+                    <span className="a24-index-item-year" style={{ color: '#f5c518', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                      {film.releaseDate && (
+                        <span style={{ fontSize: '0.62rem', background: 'rgba(255, 159, 67, 0.15)', color: '#ff9f43', padding: '1px 5px', borderRadius: '3px', fontWeight: 700 }}>
+                          {film.releaseDate}
+                        </span>
+                      )}
+                      {(() => {
+                        const unreleased = isMovieUnreleased(film.releaseDate, film.year, film.status, theatricalDate.isoDate);
+                        const idxScore = unreleased ? '' : formatDisplayRating(film.imdbRating);
+                        return idxScore ? (
+                          <span>★ {idxScore}</span>
+                        ) : (
+                          <span style={{ color: '#888', fontWeight: 500 }}>{unreleased ? 'Soon' : 'Unrated'}</span>
+                        );
+                      })()}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </>,
+          document.body
+        )}
 
       {/* Cinematic A24 Trailer Lightbox */}
       <A24TrailerLightbox

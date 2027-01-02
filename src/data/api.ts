@@ -305,12 +305,12 @@ const pickTrailerKey = (videos?: TmdbVideoItem[], _movieTitle?: string): string 
 
     const official = yt.find(v => v.type === 'Trailer' && (v.official || v.name?.toLowerCase().includes('official')) && !isExcluded(v.name));
     if (official) {
-      return `https://www.youtube.com/embed/${official.key}?rel=0&modestbranding=1&enablejsapi=1`;
+      return `https://www.youtube-nocookie.com/embed/${official.key}?rel=0&modestbranding=1&enablejsapi=1`;
     }
 
     const anyTrailer = yt.find(v => v.type === 'Trailer' && !isExcluded(v.name));
     if (anyTrailer) {
-      return `https://www.youtube.com/embed/${anyTrailer.key}?rel=0&modestbranding=1&enablejsapi=1`;
+      return `https://www.youtube-nocookie.com/embed/${anyTrailer.key}?rel=0&modestbranding=1&enablejsapi=1`;
     }
   }
 
@@ -681,7 +681,7 @@ const parseTMDb = (data: TmdbMovieDetail | null | undefined, index: number): Mov
   const fallbackKey = !pickedId ? pickCleanTrailerKey(data.videos?.results) : '';
   const trailerYoutubeId = pickedId || fallbackKey || undefined;
   const trailerUrl = trailerYoutubeId
-    ? `https://www.youtube.com/embed/${trailerYoutubeId}?rel=0&modestbranding=1&enablejsapi=1`
+    ? `https://www.youtube-nocookie.com/embed/${trailerYoutubeId}?rel=0&modestbranding=1&enablejsapi=1`
     : '';
 
   return {
@@ -895,7 +895,7 @@ export const fetchMovieById = async (imdbId: string, index: number): Promise<Mov
               }
               const trailerStr = pickTrailerKey(detailData.videos?.results, movie.t);
               const fallbackTrailerKey = !trailerStr ? pickCleanTrailerKey(detailData.videos?.results) : '';
-              movie.trailerUrl = trailerStr || (fallbackTrailerKey ? `https://www.youtube.com/embed/${fallbackTrailerKey}?rel=0&modestbranding=1&enablejsapi=1` : '');
+              movie.trailerUrl = trailerStr || (fallbackTrailerKey ? `https://www.youtube-nocookie.com/embed/${fallbackTrailerKey}?rel=0&modestbranding=1&enablejsapi=1` : '');
 
               if (detailData['watch/providers']) {
                 const { providers, watchUrl } = generateWatchProviders(movie.t, detailData['watch/providers']);
@@ -2606,7 +2606,11 @@ const tmdbSearch = async (query: string): Promise<Movie[]> => {
     }
   }
 
-  if (rawCandidateMovies.length === 0) return [];
+  if (rawCandidateMovies.length === 0) {
+    // Both upstream calls failed (offline / 5xx) — let callers show an outage message instead of "no results"
+    if (!(movieRes?.ok || personRes?.ok)) throw new Error('Search service unreachable');
+    return [];
+  }
 
   const rawParsed = rawCandidateMovies.map((m, i) => parseTMDBDiscoverMovie(m, i));
   return await enrichMoviesWithLiveImdb(rawParsed);
@@ -2627,10 +2631,12 @@ export const fetchMoviesFromAPI = async (query: string): Promise<Movie[]> => {
   if (!q) return [];
 
   // TMDB first via server proxy (full international coverage, includes Bollywood/Korean/etc.)
+  let tmdbFailed = false;
   try {
     const results = await tmdbSearch(q);
     if (results.length > 0) return results;
   } catch (e) {
+    tmdbFailed = true;
     console.warn('TMDB search failed, falling back to OMDb:', e);
   }
 
@@ -2638,10 +2644,12 @@ export const fetchMoviesFromAPI = async (query: string): Promise<Movie[]> => {
   try {
     const results = await omdbSearch(q);
     if (results.length > 0) return results;
+    return [];
   } catch (e) {
     console.warn('OMDb search also failed:', e);
   }
 
+  if (tmdbFailed) throw new Error('Search service unavailable');
   return [];
 };
 
@@ -2680,7 +2688,7 @@ export const fetchByGenreAndLanguage = async (
     return enriched;
   } catch (e) {
     console.warn('Discover fetch failed:', e);
-    return [];
+    throw e;
   }
 };
 

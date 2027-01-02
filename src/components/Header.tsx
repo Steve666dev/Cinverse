@@ -279,21 +279,17 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
       return currentScrollY > Math.max(window.innerHeight * 0.75, 520);
     };
 
-    let inFeedback = false;
-    const updateDockVisibility = (currentScrollY: number) => {
-      const nextVisible = hasClearedCdSection(currentScrollY) && !inFeedback;
-      setIsDockVisible((prev) => (prev === nextVisible ? prev : nextVisible));
+    const isFeedbackInView = () => {
+      const feedbackEl = document.getElementById('feedback');
+      if (!feedbackEl) return false;
+      const rect = feedbackEl.getBoundingClientRect();
+      return rect.top <= window.innerHeight * 0.7 && rect.bottom >= 0;
     };
 
-    const feedbackEl = document.getElementById('feedback');
-    const feedbackObserver = feedbackEl && typeof IntersectionObserver !== 'undefined'
-      ? new IntersectionObserver(([entry]) => {
-          inFeedback = Boolean(entry?.isIntersecting);
-          const y = window.scrollY || document.documentElement.scrollTop;
-          updateDockVisibility(y);
-        }, { rootMargin: '0px 0px -30% 0px' })
-      : null;
-    if (feedbackEl && feedbackObserver) feedbackObserver.observe(feedbackEl);
+    const updateDockVisibility = (currentScrollY: number) => {
+      const nextVisible = hasClearedCdSection(currentScrollY) && !isFeedbackInView();
+      setIsDockVisible((prev) => (prev === nextVisible ? prev : nextVisible));
+    };
 
     const onScroll = () => {
       if (rafId !== null) return;
@@ -330,7 +326,6 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
     const headerEl = headerRef.current;
     return () => {
       if (headerEl) gsap.killTweensOf(headerEl);
-      feedbackObserver?.disconnect();
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', handleResize);
       if (rafId !== null) cancelAnimationFrame(rafId);
@@ -489,6 +484,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
                   ref={inputRef}
                   type="text"
                   className="search-pill-input"
+                  aria-label="Search movies, directors, keywords"
                   placeholder="Search movies, directors, keywords..."
                   value={query}
                   onChange={e => setQuery(e.target.value)}
@@ -558,6 +554,8 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
                   {GENRES.map(g => (
                     <button
                       key={g.id}
+                      type="button"
+                      aria-pressed={activeGenre.id === g.id}
                       className={`search-quick-chip ${activeGenre.id === g.id ? 'active' : ''}`}
                       onClick={() => handleGenreSelect(g)}
                     >
@@ -572,6 +570,8 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
                   {LANGUAGES.map(l => (
                     <button
                       key={l.code}
+                      type="button"
+                      aria-pressed={activeLang.code === l.code}
                       className={`search-quick-chip ${activeLang.code === l.code ? 'active' : ''}`}
                       onClick={() => handleLangSelect(l)}
                     >
@@ -626,7 +626,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
               <DockLabel>Search</DockLabel>
               <DockIcon>
                 <div className="dock-logo-container">
-                  <img src="/dock/search.png" alt="" width={44} height={44} loading="lazy" decoding="async" className="dock-logo-img dock-logo-search" />
+                  <img src="/dock/search.webp" alt="" width={44} height={44} loading="lazy" decoding="async" className="dock-logo-img dock-logo-search" />
                 </div>
               </DockIcon>
             </DockItem>
@@ -640,7 +640,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
               <DockLabel>Categories</DockLabel>
               <DockIcon>
                 <div className="dock-logo-container">
-                  <img src="/dock/categories.png" alt="" width={44} height={44} loading="lazy" decoding="async" className="dock-logo-img dock-logo-categories" />
+                  <img src="/dock/categories.webp" alt="" width={44} height={44} loading="lazy" decoding="async" className="dock-logo-img dock-logo-categories" />
                 </div>
               </DockIcon>
             </DockItem>
@@ -654,7 +654,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
               <DockLabel>Languages</DockLabel>
               <DockIcon>
                 <div className="dock-logo-container">
-                  <img src="/dock/languages.png" alt="" width={44} height={44} loading="lazy" decoding="async" className="dock-logo-img dock-logo-languages" />
+                  <img src="/dock/languages.webp" alt="" width={44} height={44} loading="lazy" decoding="async" className="dock-logo-img dock-logo-languages" />
                 </div>
               </DockIcon>
             </DockItem>
@@ -668,7 +668,7 @@ const Header: React.FC<HeaderProps> = ({ onSearch, onDiscover, introReady = true
               <DockLabel>Watchlist</DockLabel>
               <DockIcon>
                 <div className="dock-logo-container">
-                  <img src="/dock/watchlist.png" alt="" width={44} height={44} loading="lazy" decoding="async" className="dock-logo-img dock-logo-watchlist" />
+                  <img src="/dock/watchlist.webp" alt="" width={44} height={44} loading="lazy" decoding="async" className="dock-logo-img dock-logo-watchlist" />
                   {watchlist.size > 0 && <span className="watch-count">{watchlist.size}</span>}
                 </div>
               </DockIcon>

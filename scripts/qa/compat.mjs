@@ -93,6 +93,12 @@ const selectedProfiles = FILTER
   ? PROFILES.filter((p) => p.id.toLowerCase().includes(FILTER) || p.label.toLowerCase().includes(FILTER))
   : PROFILES;
 
+function summarizeError(err) {
+  const lines = String(err?.message || err).split('\n').map((line) => line.trim()).filter(Boolean);
+  const detail = lines.slice(1).find((line) => /^(?:waiting for|element |locator |intercepts pointer events)/i.test(line));
+  return detail ? `${lines[0]} (${detail.slice(0, 140)})` : lines[0];
+}
+
 function attachStubs(ctx) {
   return ctx.route(/^https?:\/\/(?!localhost|127\.0\.0\.1)/, (route) => {
     const u = route.request().url();
@@ -161,6 +167,11 @@ async function runProfile(browser, baseUrl, profile) {
   if (profile.engine === 'firefox') {
     delete ctxOpts.isMobile;
   }
+  // Software rasterization cost scales with physical pixels; huge 4K/8K framebuffers need extra slack so a slow CI box doesn't report frame lag as a broken flow.
+  const vp = profile.context?.viewport || { width: 0, height: 0 };
+  const dpr = profile.context?.deviceScaleFactor || 1;
+  const timeoutScale = vp.width * vp.height * dpr * dpr >= 6_000_000 ? 3 : 1;
+  const t = (ms) => Math.round(ms * timeoutScale);
 
   let ctx = null;
   try {
@@ -403,57 +414,66 @@ async function runProfile(browser, baseUrl, profile) {
         else window.scrollTo(0, 600);
         window.dispatchEvent(new Event('scroll'));
       });
-      await page.waitForSelector('.apple-dock-wrapper.dock-visible', { state: 'visible', timeout: 4000 }).catch(() => {});
+      await page.waitForSelector('.apple-dock-wrapper.dock-visible', { state: 'visible', timeout: t(4000) }).catch(() => {});
       await page.waitForFunction(() => {
         const btn = document.querySelector('.apple-glass-dock .dock-item[aria-label*="Search" i], button[aria-label*="Search" i]');
         if (!btn) return false;
         const r = btn.getBoundingClientRect();
         return r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= window.innerHeight + 2;
-      }, { timeout: 4000 }).catch(() => {});
+      }, { timeout: t(4000) }).catch(() => {});
       const searchBtn = page.locator('.apple-glass-dock .dock-item[aria-label*="Search" i], button[aria-label*="Search" i]').first();
-      const searchReady = await searchBtn.waitFor({ state: 'visible', timeout: 4000 }).then(() => true).catch(() => false);
+      const searchReady = await searchBtn.waitFor({ state: 'visible', timeout: t(4000) }).then(() => true).catch(() => false);
       if (searchReady) {
         await searchBtn.click({ force: true });
         const input = page.locator('.header-motion-search-overlay.open input, .search-pill-input').first();
-        await input.waitFor({ state: 'visible', timeout: 5000 });
+        await input.waitFor({ state: 'visible', timeout: t(5000) });
         await input.fill('Fixture');
         const val = await input.inputValue();
         if (val !== 'Fixture') issues.push('search input did not accept text');
         await page.keyboard.press('Escape');
-        const stillOpen = await page.waitForSelector('.header-motion-search-overlay.open', { state: 'detached', timeout: 1500 }).then(() => false).catch(() => true);
+        const stillOpen = await page.waitForSelector('.header-motion-search-overlay.open', { state: 'detached', timeout: t(1500) }).then(() => false).catch(() => true);
         if (stillOpen) {
           await page.locator('.header-motion-search-overlay.open').click({ position: { x: 8, y: 8 }, force: true }).catch(() => {});
-          await page.waitForSelector('.header-motion-search-overlay.open', { state: 'detached', timeout: 2500 }).catch(() => {});
+          await page.waitForSelector('.header-motion-search-overlay.open', { state: 'detached', timeout: t(2500) }).catch(() => {});
         }
         await page.waitForTimeout(150);
       } else {
         issues.push('search trigger not visible after scroll');
       }
     } catch (e) {
-      issues.push(`search flow failed: ${String(e.message).split('\n')[0]}`);
+      issues.push(`search flow failed: ${summarizeError(e)}`);
     }
 
     // Functional flow 2: Movie Modal open, watchlist click, close
+    let modalStep = 'find-card';
     try {
       const card = page.locator('#india-trending .poster-card-trigger, .poster-card-trigger, .poster-card').first();
-      await card.waitFor({ state: 'visible', timeout: 5000 });
+      await card.waitFor({ state: 'visible', timeout: t(5000) });
       await card.evaluate((el) => el.scrollIntoView({ behavior: 'auto', block: 'center' }));
       await page.waitForTimeout(150);
-      await card.click({ force: true, timeout: 4000 });
-      await page.waitForSelector('#modalCard', { state: 'visible', timeout: 6000 });
+      modalStep = 'open-card-click';
+      await card.click({ force: true, timeout: t(4000) });
+      modalStep = 'wait-modal-visible';
+      await page.waitForSelector('#modalCard', { state: 'visible', timeout: t(6000) });
 
+      modalStep = 'watchlist-click';
       const wlBtn = page.locator('#modalCard button').filter({ hasText: /watchlist|my list|save/i }).first();
-      if (await wlBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
-        await wlBtn.click();
+      if (await wlBtn.isVisible({ timeout: t(2000) }).catch(() => false)) {
+        await wlBtn.click({ timeout: t(4000) });
         await page.waitForTimeout(250);
       }
 
-      await page.locator('#modalClose').click({ timeout: 4000 });
-      await page.waitForSelector('#modalCard', { state: 'hidden', timeout: 4000 }).catch(() => {
+      modalStep = 'close-click';
+      await page.locator('#modalClose').click({ timeout: t(4000) });
+      modalStep = 'wait-modal-hidden';
+      await page.waitForSelector('#modalCard', { state: 'hidden', timeout: t(4000) }).catch(() => {
         issues.push('movie modal did not close cleanly');
       });
     } catch (e) {
-      issues.push(`movie modal flow failed: ${String(e.message).split('\n')[0]}`);
+      issues.push(`movie modal flow failed at ${modalStep}: ${summarizeError(e)}`);
+      // A dialog left open locks page scroll, which would make every later flow fail for the wrong reason.
+      await page.keyboard.press('Escape').catch(() => {});
+      await page.waitForSelector('#modalCard', { state: 'hidden', timeout: t(2000) }).catch(() => {});
     }
 
     // Functional flow 3: Watchlist storage check
@@ -479,28 +499,28 @@ async function runProfile(browser, baseUrl, profile) {
         await fbSection.evaluate((el) => el.scrollIntoView({ behavior: 'auto', block: 'center' })).catch(() => {});
         await page.waitForTimeout(350);
         const fbTrigger = page.locator('#feedback button.venom-pill, #feedback button').first();
-        const fbReady = await fbTrigger.waitFor({ state: 'visible', timeout: 5000 }).then(() => true).catch(() => false);
+        const fbReady = await fbTrigger.waitFor({ state: 'visible', timeout: t(5000) }).then(() => true).catch(() => false);
         if (fbReady) {
           await fbTrigger.click({ force: true });
           const emailInput = page.locator('#feedback-email');
-          const modalOpened = await emailInput.waitFor({ state: 'visible', timeout: 6000 }).then(() => true).catch(() => false);
+          const modalOpened = await emailInput.waitFor({ state: 'visible', timeout: t(6000) }).then(() => true).catch(() => false);
           if (modalOpened) {
             await emailInput.fill('qa@example.com');
             await page.locator('#feedback-subject').fill('QA Smoke Check');
             await page.locator('#feedback-description').fill('Automated cross-device compatibility check.');
-            await page.locator('#feedback-submit-btn').click();
+            await page.locator('#feedback-submit-btn').click({ timeout: t(4000) });
             await page.waitForTimeout(400);
             const closeFb = page.locator('button[aria-label="Close feedback modal"]').first();
             if (await closeFb.isVisible().catch(() => false)) await closeFb.click();
             else await page.keyboard.press('Escape');
-            await page.waitForSelector('[role="dialog"]', { state: 'detached', timeout: 3000 }).catch(() => {});
+            await page.waitForSelector('[role="dialog"]', { state: 'detached', timeout: t(3000) }).catch(() => {});
           } else {
             warnings.push('feedback modal did not open on trigger click');
           }
         }
       }
     } catch (e) {
-      warnings.push(`feedback flow note: ${String(e.message).split('\n')[0]}`);
+      warnings.push(`feedback flow note: ${summarizeError(e)}`);
     }
 
     // Accessibility check (axe-core serious/critical)
@@ -564,7 +584,19 @@ for (const p of selectedProfiles) {
 
 for (const [key, list] of groups.entries()) {
   const [engine, mode] = key.split(':');
-  let browser = await launchBrowser(engine, mode === 'classic');
+  let browser;
+  try {
+    browser = await launchBrowser(engine, mode === 'classic');
+  } catch (e) {
+    // A host that can't run one engine (e.g. WebKit needs newer glibc than the sandbox) should still report the rest of the matrix.
+    for (const profile of list) {
+      const res = { id: profile.id, label: profile.label, engine: profile.engine, ok: false, issues: [`${engine} launch failed: ${summarizeError(e)}`], warnings: [], metrics: {} };
+      results.push(res);
+      console.log(`FAIL  [${res.engine}] ${res.label}`);
+      console.log(`        ISSUES: ${res.issues.join(' | ')}`);
+    }
+    continue;
+  }
   let count = 0;
   try {
     for (const profile of list) {
